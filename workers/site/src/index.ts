@@ -22,6 +22,7 @@ import { api2NeedsApp } from "./routes/api2/needs";
 import { api2ConstituenciesApp } from "./routes/api2/constituencies";
 import { api3App } from "./routes/api3";
 import { api1Index, api2Docs, api2Index } from "./routes/apiDocs";
+import { api2OpenApi } from "./routes/api2/openapi";
 import { wfbnIndex } from "./routes/wfbn";
 import { wfbnFoodbank } from "./routes/wfbn/foodbank";
 import { wfbnFoodbankNearby } from "./routes/wfbn/nearby";
@@ -236,6 +237,11 @@ app.route("/api/2", api2App);
 app.get("/api/1/", api1Index); // gfapi1 `api` (WP 2.7)
 app.get("/api/2/", api2Index); // gfapi2 `index` (WP 2.7)
 app.get("/api/2/docs/", api2Docs); // gfapi2 `docs` (WP 2.7)
+// New, not a port: Django never published an OpenAPI description. Versioned
+// path only -- unlike index and docs it is NOT repeated under the bare /api/
+// alias below, because the document's own `servers` entry names /api/2 and a
+// second copy would be a second URL to keep cached and correct for nothing.
+app.get("/api/2/openapi.json", api2OpenApi);
 app.get("/api/3/", (c) => c.text("Give Food API 3"));
 app.route("/api/3", api3App);
 app.route("/api", api2App);

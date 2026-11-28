@@ -159,27 +159,21 @@ function seedNeed(
 }
 
 function seed(): void {
-  // THE COMMA IS LOAD-BEARING. `slugify(foodbank_name)` gives
-  // "trussell-trust-salisbury" while the row's real slug is "salisbury", so
-  // every URL this endpoint builds for it points somewhere that does not
-  // exist -- in Django exactly as much as here (verified: Django 5.2.6's
-  // slugify returns "trussell-trust-salisbury" for this name).
+  // THE COMMA IS LOAD-BEARING. Django published `slugify(foodbank_name)`,
+  // "trussell-trust-salisbury" for this name (verified: Django 5.2.6), while
+  // the row's real slug is "salisbury" -- so Django's URLs for it were dead.
+  // The port publishes the real slug from the view instead (maintainer
+  // decision 2026-11-28), and this is the row that tells the two apart.
   seedFoodbank(SALISBURY_ID, "salisbury", "Trussell Trust, Salisbury");
-  // THE CONTROL CASE: the one name where Django's slugify, this module's
-  // reduced slugify and the real slug column all three agree. Without it,
-  // "the slug is wrong" tests below could not tell a broken slugify from a
-  // faithful one.
+  // THE CONTROL CASE: a name whose slugify and real slug agree, so a handler
+  // that slugified the name would still pass on it -- which is why it is not
+  // the only row.
   seedFoodbank(PERTH_ID, "perth-kinross-foodbank", "Perth & Kinross Foodbank");
-  // THE DIVERGENT CASE. Django 5.2.6 gives "st-marys-foodbank-andover" (which
-  // IS this row's real slug); this module's reduced slugify gives
-  // "st-mary-s-foodbank-andover", which is nobody's slug. Run, not assumed.
-  //
-  // The LEADING SPACE and the TRAILING ")" are both deliberate. Every
-  // character in this name that is not [a-z0-9] becomes a "-" before the trim
-  // runs, so without `.replace(/^-+|-+$/g, "")` the published slug would be
-  // "-st-mary-s-foodbank-andover-". A fixture of tidy names cannot tell the
-  // trim from no trim -- mutation-tested, and the first version of this file
-  // (whose names all began and ended with a letter) let that mutant live.
+  // THE APOSTROPHE CASE, the bug that prompted reading the real slug: the
+  // port's old reduced slugify gave "st-mary-s-foodbank-andover" for this
+  // name, which is nobody's slug, so the published URLs 404'd. The leading
+  // space and trailing ")" are kept from that era: a handler that went back
+  // to slugifying would publish a slug with hyphens at both ends.
   seedFoodbank(ST_MARYS_ID, "st-marys-foodbank-andover", " St. Mary's Foodbank (Andover)");
 
   // MIXED line endings inside change_text, and an excess list as well --
@@ -233,10 +227,10 @@ afterEach(() => {
 
 const SALISBURY_FOODBANK_DICT = {
   name: "Trussell Trust, Salisbury",
-  slug: "trussell-trust-salisbury",
+  slug: "salisbury",
   urls: {
-    self: `${ORIGIN}/api/2/foodbank/trussell-trust-salisbury/`,
-    html: `${ORIGIN}/needs/at/trussell-trust-salisbury/`,
+    self: `${ORIGIN}/api/2/foodbank/salisbury/`,
+    html: `${ORIGIN}/needs/at/salisbury/`,
   },
 };
 
@@ -278,15 +272,14 @@ const NEEDS_IN_ORDER = [
     id: NEED_ST_MARYS.dashed,
     found: "2026-08-29T12:00:00",
     foodbank: {
-      // The name is published RAW, leading space and all -- only the slug is
-      // trimmed, and only of hyphens.
+      // The name is published RAW, leading space and all.
       name: " St. Mary's Foodbank (Andover)",
-      // Django 5.2.6 says "st-marys-foodbank-andover" for this name, which is
-      // this row's real slug. See "slugifies a name differently from Django".
-      slug: "st-mary-s-foodbank-andover",
+      // The row's real slug, from the view. See "links a food bank with an
+      // apostrophe in its name to a URL that resolves".
+      slug: "st-marys-foodbank-andover",
       urls: {
-        self: `${ORIGIN}/api/2/foodbank/st-mary-s-foodbank-andover/`,
-        html: `${ORIGIN}/needs/at/st-mary-s-foodbank-andover/`,
+        self: `${ORIGIN}/api/2/foodbank/st-marys-foodbank-andover/`,
+        html: `${ORIGIN}/needs/at/st-marys-foodbank-andover/`,
       },
     },
     needs: "Unknown",
@@ -562,86 +555,49 @@ describe("GET /api/2/need/<id>/", () => {
 // ===========================================================================
 
 describe("the foodbank slug both endpoints build their URLs from", () => {
-  // NOT a port bug: `foodbank_name_slug()` is Django's own
-  // (givefood/models/needs.py:90-91, `slugify(self.foodbank_name)`), and it
-  // has never been the food bank's slug. For a name with a comma in it, it is
-  // nobody's URL. Reproduced deliberately, and pinned here so that "fixing" it
-  // -- by reading foodbankchange_full.foodbank_slug, which the `SELECT *`
-  // already returns even though FoodbankChangeRow does not declare it -- is a
-  // visible decision about a live API rather than a tidy-up.
-  it("derives the slug from the NAME even though the real slug is in the same row", async () => {
-    const body = (await json("/api/2/needs/")) as Array<{ foodbank: { slug: string } }>;
+  // THE REAL SLUG, NOT A GUESS FROM THE NAME -- a deliberate divergence from
+  // Django (maintainer decision 2026-11-28). Django's foodbank_name_slug() is
+  // `slugify(self.foodbank_name)` (givefood/models/needs.py:90-91), which is
+  // nobody's slug for a name with a comma in it or a food bank renamed since
+  // its slug was set, and the port's reduced slugify also hyphenated
+  // apostrophes, so a need from Bishop's Stortford linked to a 404.
+  // foodbankchange_full.foodbank_slug is what both endpoints publish now.
+  it("publishes the food bank's real slug, not one made from its name", async () => {
+    const body = (await json("/api/2/needs/")) as Array<{ foodbank: { name: string | null; slug: string } }>;
+    const salisbury = body.find((n) => n.foodbank.name === "Trussell Trust, Salisbury")!;
 
-    expect(body[0]!.foodbank.slug).toBe("trussell-trust-salisbury");
-    // The row the handler read carries the real slug, so the join is not the
-    // obstacle -- the behaviour is.
-    expect(db.prepare("SELECT foodbank_slug FROM foodbankchange_full WHERE need_id = ?").get(NEED_ISO.dashless)).toEqual({
-      foodbank_slug: "salisbury",
-    });
-    // And nothing in the database answers to the slug that was published.
-    expect(db.prepare("SELECT COUNT(*) AS n FROM foodbank WHERE slug = ?").get("trussell-trust-salisbury")).toEqual({ n: 0 });
+    expect(salisbury.foodbank.slug).toBe("salisbury");
+    // Django's slugify of the same name, which this must NOT be.
+    expect(body.some((n) => n.foodbank.slug === "trussell-trust-salisbury")).toBe(false);
   });
 
-  // SUSPECT, and a divergence from Django rather than a frozen bug -- the
-  // Django side was RUN (django.utils.text.slugify, 5.2.6, in
-  // /Users/jasoncartwright/Sites/foodcharity). This module's slugify is
-  // `[^a-z0-9]+ -> "-"`, which is not Django's: Django strips punctuation
-  // BEFORE collapsing whitespace, keeps underscores, and ASCII-folds accents.
-  //   Django "st-marys-foodbank-andover" <- " St. Mary's Foodbank (Andover)" -> port "st-mary-s-foodbank-andover"
-  //   Django "bristol_north"             <- "Bristol_North"                  -> port "bristol-north"
-  //   Django "ynys-mon-foodbank"         <- "Ynys Môn Foodbank"              -> port "ynys-m-n-foodbank"
-  // The module's own comment acknowledges the simplification; the consequence
-  // is concrete, and this fixture has the case where it bites: St Mary's real
-  // slug IS Django's answer, so Django published a working URL and the port
-  // publishes a 404. The apostrophe is what does it; how many production names
-  // carry one is not something this machine can see (the migrations in this
-  // repo carry no foodbank rows), so no count is claimed here.
-  it("slugifies a name differently from Django, publishing a URL that resolves to nothing", async () => {
+  // The case that was a live 404: an apostrophe in the name.
+  it("links a food bank with an apostrophe in its name to a URL that resolves", async () => {
     const body = (await json("/api/2/needs/")) as Array<{ foodbank: { name: string | null; slug: string; urls: { self: string; html: string } } }>;
     const stMarys = body.find((n) => n.foodbank.name === " St. Mary's Foodbank (Andover)")!;
 
-    expect(stMarys.foodbank.slug).toBe("st-mary-s-foodbank-andover");
-    expect(stMarys.foodbank.urls.self).toBe(`${ORIGIN}/api/2/foodbank/st-mary-s-foodbank-andover/`);
-    expect(stMarys.foodbank.urls.html).toBe(`${ORIGIN}/needs/at/st-mary-s-foodbank-andover/`);
-    // Django's answer for the same name is this row's real slug ...
-    expect(db.prepare("SELECT COUNT(*) AS n FROM foodbank WHERE slug = ?").get("st-marys-foodbank-andover")).toEqual({ n: 1 });
-    // ... and the port's is nobody's.
-    expect(db.prepare("SELECT COUNT(*) AS n FROM foodbank WHERE slug = ?").get("st-mary-s-foodbank-andover")).toEqual({ n: 0 });
+    expect(stMarys.foodbank.slug).toBe("st-marys-foodbank-andover");
+    expect(stMarys.foodbank.urls.self).toBe(`${ORIGIN}/api/2/foodbank/st-marys-foodbank-andover/`);
+    expect(stMarys.foodbank.urls.html).toBe(`${ORIGIN}/needs/at/st-marys-foodbank-andover/`);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM foodbank WHERE slug = ?").get(stMarys.foodbank.slug)).toEqual({ n: 1 });
   });
 
-  // THE TRIM, stated on its own. Both ends of this name are punctuation, so
-  // every character before "st" and after "andover" has already become a "-"
-  // by the time the trim runs. Without it the published slug is
-  // "-st-mary-s-foodbank-andover-", which is not merely a different slug but a
-  // URL with an empty leading path segment's worth of noise in it -- and no
-  // other assertion in this file would notice, because the name is still
-  // recognisable inside it.
-  it("trims the leading and trailing hyphens a punctuated name produces", async () => {
-    const one = (await json(`/api/2/need/${NEED_ST_MARYS.dashed}/`)) as { foodbank: { slug: string; urls: { self: string } } };
-
-    expect(one.foodbank.slug).toBe("st-mary-s-foodbank-andover");
-    expect(one.foodbank.slug.startsWith("-")).toBe(false);
-    expect(one.foodbank.slug.endsWith("-")).toBe(false);
-    expect(one.foodbank.urls.self).not.toContain("foodbank/-st-");
+  // Every slug either endpoint publishes for a need that HAS a food bank is a
+  // row in the foodbank table -- the property the old name-guess broke.
+  it("publishes only slugs that exist, on both endpoints", async () => {
+    const list = (await json("/api/2/needs/")) as Array<{ id: string; foodbank: { name: string | null; slug: string } }>;
+    for (const need of list.filter((n) => n.foodbank.name !== null)) {
+      expect(db.prepare("SELECT COUNT(*) AS n FROM foodbank WHERE slug = ?").get(need.foodbank.slug), need.foodbank.slug).toEqual({ n: 1 });
+      const one = (await json(`/api/2/need/${need.id}/`)) as { foodbank: { slug: string } };
+      expect(one.foodbank.slug).toBe(need.foodbank.slug);
+    }
   });
 
-  // The control: a name all three agree on. Without this, every assertion
-  // above is equally consistent with a slugify that mangles everything.
-  it("agrees with Django, and with the real slug, on a name with no punctuation trouble", async () => {
-    const body = (await json("/api/2/needs/")) as Array<{ foodbank: { name: string | null; slug: string } }>;
-    const perth = body.find((n) => n.foodbank.name === "Perth & Kinross Foodbank")!;
-
-    expect(perth.foodbank.slug).toBe("perth-kinross-foodbank");
-    expect(db.prepare("SELECT COUNT(*) AS n FROM foodbank WHERE slug = ?").get("perth-kinross-foodbank")).toEqual({ n: 1 });
-  });
-
-  // A need whose food bank row is gone (or was never linked). Django's
-  // slugify(None) is "none", so the real API publishes
-  // /api/2/foodbank/none/ and /needs/at/none/; this port publishes an EMPTY
-  // segment, from `need.foodbank_name ?? ""`. Both are broken URLs; they are
-  // differently broken, and the port's are the kind with an empty path segment
-  // in them, which is asserted below to really be a 404 rather than assumed to
-  // be one.
+  // A need whose food bank row is gone (or was never linked): the view's LEFT
+  // JOIN gives a NULL slug as well as a NULL name, published as an EMPTY
+  // segment (Django said "none", from slugify(None)). Both are broken URLs,
+  // because there is no food bank to link to; asserted below to really be a
+  // 404 rather than assumed to be one.
   it("publishes an empty slug for an orphaned need, where Django says 'none'", async () => {
     const one = (await json(`/api/2/need/${NEED_ORPHAN.dashed}/`)) as {
       foodbank: { name: string | null; slug: string; urls: { self: string; html: string } };
@@ -690,10 +646,10 @@ const ONE_NEED_XML_BODY =
   "    <found>2020-01-24T16:30:23.173268</found>\n" +
   "    <foodbank>\n" +
   "        <name>Trussell Trust, Salisbury</name>\n" +
-  "        <slug>trussell-trust-salisbury</slug>\n" +
+  "        <slug>salisbury</slug>\n" +
   "        <urls>\n" +
-  "            <self>https://www.givefood.org.uk/api/2/foodbank/trussell-trust-salisbury/</self>\n" +
-  "            <html>https://www.givefood.org.uk/needs/at/trussell-trust-salisbury/</html>\n" +
+  "            <self>https://www.givefood.org.uk/api/2/foodbank/salisbury/</self>\n" +
+  "            <html>https://www.givefood.org.uk/needs/at/salisbury/</html>\n" +
   "        </urls>\n" +
   "    </foodbank>\n" +
   // Newlines raw and un-indented, CR included -- see the divergence test below.
@@ -711,10 +667,10 @@ const ONE_NEED_YAML_BODY =
   'excess: "Baked beans\\r\\nPasta"\n' +
   "foodbank:\n" +
   "  name: Trussell Trust, Salisbury\n" +
-  "  slug: trussell-trust-salisbury\n" +
+  "  slug: salisbury\n" +
   "  urls:\n" +
-  "    html: https://www.givefood.org.uk/needs/at/trussell-trust-salisbury/\n" +
-  "    self: https://www.givefood.org.uk/api/2/foodbank/trussell-trust-salisbury/\n" +
+  "    html: https://www.givefood.org.uk/needs/at/salisbury/\n" +
+  "    self: https://www.givefood.org.uk/api/2/foodbank/salisbury/\n" +
   "found: 2020-01-24 16:30:23.173268\n" +
   "id: 0f2fe1cb-a1f9-47e9-b0e5-ec6d1c7f3a01\n" +
   'needs: "Tinned tomatoes\\r\\nUHT milk\\nCoffee"\n' +
@@ -789,10 +745,10 @@ describe("the ?format= parameter", () => {
         "        <found>2020-01-24T16:30:23.173268</found>\n" +
         "        <foodbank>\n" +
         "            <name>Trussell Trust, Salisbury</name>\n" +
-        "            <slug>trussell-trust-salisbury</slug>\n" +
+        "            <slug>salisbury</slug>\n" +
         "            <urls>\n" +
-        "                <self>https://www.givefood.org.uk/api/2/foodbank/trussell-trust-salisbury/</self>\n" +
-        "                <html>https://www.givefood.org.uk/needs/at/trussell-trust-salisbury/</html>\n" +
+        "                <self>https://www.givefood.org.uk/api/2/foodbank/salisbury/</self>\n" +
+        "                <html>https://www.givefood.org.uk/needs/at/salisbury/</html>\n" +
         "            </urls>\n" +
         "        </foodbank>\n" +
         "        <needs>Tinned tomatoes\r\nUHT milk\nCoffee</needs>\n" +
@@ -852,10 +808,10 @@ describe("the ?format= parameter", () => {
       '- excess: "Baked beans\\r\\nPasta"\n' +
         "  foodbank:\n" +
         "    name: Trussell Trust, Salisbury\n" +
-        "    slug: trussell-trust-salisbury\n" +
+        "    slug: salisbury\n" +
         "    urls:\n" +
-        "      html: https://www.givefood.org.uk/needs/at/trussell-trust-salisbury/\n" +
-        "      self: https://www.givefood.org.uk/api/2/foodbank/trussell-trust-salisbury/\n" +
+        "      html: https://www.givefood.org.uk/needs/at/salisbury/\n" +
+        "      self: https://www.givefood.org.uk/api/2/foodbank/salisbury/\n" +
         "  found: 2020-01-24 16:30:23.173268\n" +
         "  id: 0f2fe1cb-a1f9-47e9-b0e5-ec6d1c7f3a01\n" +
         '  needs: "Tinned tomatoes\\r\\nUHT milk\\nCoffee"\n' +
@@ -1014,8 +970,8 @@ describe("the endpoints as mounted", () => {
     const body = (await res.json()) as { self: string; foodbank: { urls: { self: string; html: string } } };
 
     expect(body.self).toBe(`${ORIGIN}/api/2/need/${NEED_SALISBURY.dashed}/`);
-    expect(body.foodbank.urls.self).toBe(`${ORIGIN}/api/2/foodbank/trussell-trust-salisbury/`);
-    expect(body.foodbank.urls.html).toBe(`${ORIGIN}/needs/at/trussell-trust-salisbury/`);
+    expect(body.foodbank.urls.self).toBe(`${ORIGIN}/api/2/foodbank/salisbury/`);
+    expect(body.foodbank.urls.html).toBe(`${ORIGIN}/needs/at/salisbury/`);
   });
 
   // Django's APPEND_SLASH, reproduced by lib/appendSlash.ts: the unslashed
@@ -1062,7 +1018,10 @@ describe("the endpoints as mounted", () => {
 // implementation is decoration, and the only evidence of the difference is
 // having tried.
 //
-// 24 mutants, 24 killed, with the number of failing tests each:
+// 24 mutants, 24 killed, with the number of failing tests each. Recorded
+// BEFORE 2026-11-28, when the handler still slugified the food bank's name:
+// the three slug mutants below are against that version, and "slug read from
+// the view's real foodbank_slug column" is now the implementation.
 //   needs.ts    SITE_DOMAIN -> the request's origin ..................... 11
 //   needs.ts    slug read from the view's real foodbank_slug column ..... 10
 //   needs.ts    slugify losing its leading/trailing hyphen trim .........  3

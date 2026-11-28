@@ -39,18 +39,6 @@ function needSelfUrl(dashedNeedId: string): string {
   return `${API_DOMAIN}/api/1/need/${dashedNeedId}/`;
 }
 
-// Django's slugify(), reproduced only as simply as gfapi1 actually needs
-// it (FoodbankChange.foodbank_name_slug() -- see PLAN.md R7: a full
-// Unicode-faithful slugify is a much bigger job that matters for the
-// *foodbank* slug used as a primary key elsewhere; this is only ever used
-// here to reconstruct a URL fragment for `needs`/`need`'s response body).
-function slugify(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-
 // Python's int(str): strict, whitespace-trimmed, digits only (optionally
 // signed) -- NOT the same as JS's `Number()`, which accepts "", "1e3",
 // leading/trailing junk-free numeric literals JS considers valid but
@@ -361,7 +349,12 @@ api1App.get("/needs/", async (c) => {
   const needs = await getPublishedNeeds(session, limit);
 
   const responseList = needs.map((need) => {
-    const foodbankSlug = slugify(need.foodbank_name ?? "");
+    // The food bank's REAL slug from the foodbankchange_full view, not
+    // Django's slugify(foodbank_name) -- the same deliberate divergence, for
+    // the same reasons, as routes/api2/needs.ts's needToResponseDict
+    // (maintainer decision 2026-11-28). "" for a need whose food bank row is
+    // gone, as before.
+    const foodbankSlug = need.foodbank_slug ?? "";
     return {
       id: toDashedUuid(need.need_id),
       created: formatDjangoJsonDatetime(need.created), // views.py:231, raw datetime -> DjangoJSONEncoder
@@ -385,7 +378,7 @@ api1App.get("/need/:id/", async (c) => {
   const need = await getNeedByUuid(session, id);
   if (!need) return c.notFound();
 
-  const foodbankSlug = slugify(need.foodbank_name ?? "");
+  const foodbankSlug = need.foodbank_slug ?? "";
   const needResponse = {
     id: toDashedUuid(need.need_id),
     created: formatDjangoJsonDatetime(need.created), // views.py:250, same as the list above

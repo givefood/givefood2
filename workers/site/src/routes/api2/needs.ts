@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { getNeedByUuid, getPublishedNeeds, toDashedUuid, type FoodbankChangeRow } from "@givefood/db";
+import { getNeedByUuid, getPublishedNeeds, toDashedUuid, type NeedWithFoodbankSlugRow } from "@givefood/db";
 import type { SerialisableValue } from "@givefood/serialise";
 import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
@@ -14,25 +14,24 @@ export const api2NeedsApp = new Hono<AppEnv>();
 // task point 12) -- reproduced as a hardcoded string here.
 const SITE_DOMAIN = "https://www.givefood.org.uk";
 
-// Django's slugify(), reduced to only what FoodbankChange.foodbank_name_slug()
-// actually needs: lowercase, collapse every run of non a-z0-9 into a single
-// "-", trim leading/trailing "-". (Same reduction api1.ts makes for the same
-// reason -- this is only ever used to rebuild a URL fragment, not the
-// canonical foodbank slug itself.)
-function slugify(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-
-// need.foodbank_name is typed nullable at the row level (packages/db), but
-// every real row has one -- FoodbankChange.foodbank_name_slug() slugifies
-// it with no null guard in the source. `?? ""` only protects slugify()'s
-// argument type here; it is not new validation logic.
-function needToResponseDict(need: FoodbankChangeRow): SerialisableValue {
+// THE FOOD BANK'S REAL SLUG, NOT ONE GUESSED FROM ITS NAME -- a deliberate
+// divergence from Django, maintainer decision 2026-11-28. Django published
+// FoodbankChange.foodbank_name_slug(), `slugify(self.foodbank_name)`, which
+// is not the food bank's slug for any food bank renamed since its slug was
+// set or whose name has a comma in it ("Trussell Trust, Salisbury" ->
+// "trussell-trust-salisbury", slug "salisbury"). This port's own reduced
+// slugify was worse again: it hyphenated apostrophes where Django deletes
+// them, so every need from Bishop's Stortford linked to a 404. The view
+// already carries the real slug, so the guess is gone rather than improved
+// -- the same upgrade the RSS feed, the articles dashboard and the beauty
+// banks dashboard already made.
+//
+// A need whose food bank row is gone has a NULL slug (and a NULL name) from
+// the view's LEFT JOIN, published as "" exactly as before, so its two URLs
+// below are still dead ends -- there is no food bank to point at.
+function needToResponseDict(need: NeedWithFoodbankSlugRow): SerialisableValue {
   const needIdStr = toDashedUuid(need.need_id);
-  const foodbankSlug = slugify(need.foodbank_name ?? "");
+  const foodbankSlug = need.foodbank_slug ?? "";
   return {
     id: needIdStr,
     found: { __datetime: need.created },

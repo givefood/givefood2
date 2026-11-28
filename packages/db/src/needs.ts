@@ -31,15 +31,24 @@ export function mapNeedRow(raw: Record<string, unknown>): FoodbankChangeRow {
   return coerceBooleans<FoodbankChangeRow>(raw, BOOLEAN_COLUMNS);
 }
 
+// A need as read from the foodbankchange_full VIEW, which LEFT JOINs the
+// food bank's real slug alongside its name. Both are NULL together for a need
+// whose food bank row is gone. FoodbankChangeRow itself does not declare
+// foodbank_slug because mapNeedRow also maps rows read from the bare
+// foodbankchange table, where the column does not exist.
+export interface NeedWithFoodbankSlugRow extends FoodbankChangeRow {
+  foodbank_slug: string | null;
+}
+
 // gfapi1 `api_needs` (caller-supplied limit, validated by the handler --
 // see frozen bug B4, PLAN.md §7.3: `?limit=abc` is a 500 there, not a 400)
 // and gfapi2 `needs` (hardcoded limit=100).
-export async function getPublishedNeeds(session: Session, limit: number): Promise<FoodbankChangeRow[]> {
+export async function getPublishedNeeds(session: Session, limit: number): Promise<NeedWithFoodbankSlugRow[]> {
   const result = await session
     .prepare("SELECT * FROM foodbankchange_full WHERE published = 1 ORDER BY created DESC LIMIT ?")
     .bind(limit)
     .all();
-  return result.results.map(mapNeedRow);
+  return result.results.map((r) => mapNeedRow(r as Record<string, unknown>) as NeedWithFoodbankSlugRow);
 }
 
 export interface RssNeedRow {
@@ -75,12 +84,12 @@ export async function getRecentPublishedNeedsForRss(session: Session, limit: num
 
 // gfapi1 `api_need` / gfapi2 `need` -- both look up by the `need_id` UUID,
 // accepting either dashed or dashless input.
-export async function getNeedByUuid(session: Session, needId: string): Promise<FoodbankChangeRow | null> {
+export async function getNeedByUuid(session: Session, needId: string): Promise<NeedWithFoodbankSlugRow | null> {
   const row = await session
     .prepare("SELECT * FROM foodbankchange_full WHERE need_id = ?")
     .bind(normalizeUuid(needId))
     .first();
-  return row ? mapNeedRow(row as Record<string, unknown>) : null;
+  return row ? (mapNeedRow(row as Record<string, unknown>) as NeedWithFoodbankSlugRow) : null;
 }
 
 // Single-row `latest_need` resolution by primary key, for the notify and
