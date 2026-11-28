@@ -5,6 +5,9 @@ import {
   getOpenDonationPointCoordinates,
   getOpenDonationPointLocationCoordinates,
   type CoordinateRow,
+  type DonationPointRow,
+  type FoodbankLocationRow,
+  type FoodbankWithLatestNeed,
   type Session,
 } from "@givefood/db";
 import { R_EARTHDISTANCE, miles, nearest, type Ranked } from "@givefood/geo";
@@ -36,6 +39,15 @@ export interface DonationpointSearchResult {
   latest_need_id: number | null;
 }
 
+// The hydrated rows behind a result, for routes/mcp.ts -- see
+// LocationSearchRows (findLocations.ts) on why they ride beside the result
+// and never inside it. Exactly one of donationpoint/location is set.
+export interface DonationpointSearchRows {
+  foodbank: FoodbankWithLatestNeed;
+  donationpoint: DonationPointRow | null;
+  location: FoodbankLocationRow | null;
+}
+
 type Candidate = { kind: "donationpoint" | "location"; coord: CoordinateRow };
 
 export async function findDonationpoints(
@@ -44,6 +56,16 @@ export async function findDonationpoints(
   lng: number,
   quantity: number,
 ): Promise<DonationpointSearchResult[]> {
+  return (await findDonationpointsWithRows(session, lat, lng, quantity)).map((r) => r.result);
+}
+
+// findDonationpoints() plus the rows behind each result.
+export async function findDonationpointsWithRows(
+  session: Session,
+  lat: number,
+  lng: number,
+  quantity: number,
+): Promise<Array<{ result: DonationpointSearchResult; rows: DonationpointSearchRows }>> {
   const [donationPointCoords, locationCoords] = await Promise.all([
     getOpenDonationPointCoordinates(session),
     getOpenDonationPointLocationCoordinates(session),
@@ -91,7 +113,7 @@ export async function findDonationpoints(
       if (row === undefined) return [];
       const parentFoodbank = foodbankById.get(row.foodbank_id);
       if (parentFoodbank === undefined) return [];
-      return {
+      const result: DonationpointSearchResult = {
         type: "donationpoint",
         name: row.name,
         slug: row.slug,
@@ -104,14 +126,15 @@ export async function findDonationpoints(
         // Django's find_donationpoints() (geo.py:407) never touches
         // latest_need either, and this page is HTML.
         latest_need_change_text: parentFoodbank.latestNeed?.change_text ?? "",
-      latest_need_id: parentFoodbank.latestNeed?.id ?? null,
+        latest_need_id: parentFoodbank.latestNeed?.id ?? null,
       };
+      return { result, rows: { foodbank: parentFoodbank, donationpoint: row, location: null } };
     }
     const row = locationById.get(item.coord.id);
     if (row === undefined) return [];
     const parentFoodbank = foodbankById.get(row.foodbank_id);
     if (parentFoodbank === undefined) return [];
-    return {
+    const result: DonationpointSearchResult = {
       type: "location",
       name: row.name,
       slug: row.slug,
@@ -123,5 +146,6 @@ export async function findDonationpoints(
       latest_need_change_text: parentFoodbank.latestNeed?.change_text ?? "",
       latest_need_id: parentFoodbank.latestNeed?.id ?? null,
     };
+    return { result, rows: { foodbank: parentFoodbank, donationpoint: null, location: row } };
   });
 }

@@ -24,6 +24,7 @@ import { api2ItemsApp } from "./routes/api2/items";
 import { api3App } from "./routes/api3";
 import { api1Index, api2Docs, api2Index } from "./routes/apiDocs";
 import { api2OpenApi } from "./routes/api2/openapi";
+import { mcp } from "./routes/mcp";
 import { wfbnIndex } from "./routes/wfbn";
 import { wfbnFoodbank } from "./routes/wfbn/foodbank";
 import { wfbnFoodbankNearby } from "./routes/wfbn/nearby";
@@ -516,6 +517,16 @@ app.get("/.well-known/security.txt", securityTxt);
 // one view) -- app.all so any other method reaches that same 405 branch
 // too, rather than a bare Hono 404.
 app.all("/whatsapp_hook/", whatsappHook);
+
+// Give Food's MCP server (new, not a Django port): public, read-only,
+// stateless Streamable HTTP -- see routes/mcp.ts and lib/mcp.ts. app.all, so
+// GET/DELETE get the protocol's 405 and OPTIONS a CORS preflight rather than
+// the HTML 404. Both spellings are registered because a POST cannot be
+// APPEND_SLASH-redirected (lib/appendSlash.ts redirects GET/HEAD only), and
+// clients are configured with whichever one someone typed. Untranslated: no
+// locale copies, like /llms.txt and /whatsapp_hook/ above.
+app.all("/mcp", mcp);
+app.all("/mcp/", mcp);
 
 // WP 4.4: givefood/urls.py:27, inside i18n_patterns. :frag is
 // regex-constrained to the exact 4-value whitelist -- Django's own
