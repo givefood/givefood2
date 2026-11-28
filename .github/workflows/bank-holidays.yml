@@ -1,0 +1,62 @@
+# Keeps workers/site/src/data/bank-holidays.json in step with gov.uk.
+# See tools/bank-holidays/refresh.mjs for why. Opens (or updates) one PR on
+# the automation/bank-holidays branch when the feed changes; does nothing
+# when it hasn't. Can also be run by hand from the Actions tab.
+#
+# Needs: Settings > Actions > General > Workflow permissions >
+# "Allow GitHub Actions to create and approve pull requests".
+name: Refresh bank holidays
+
+on:
+  schedule:
+    - cron: "23 6 1 * *" # 06:23 UTC on the 1st of each month
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: refresh-bank-holidays
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Fetch gov.uk feed
+        id: refresh
+        env:
+          SUMMARY_PATH: ${{ runner.temp }}/summary.md
+        run: node tools/bank-holidays/refresh.mjs
+
+      - name: Open or update PR
+        if: steps.refresh.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: automation/bank-holidays
+          BASE: ${{ github.event.repository.default_branch }}
+          SUMMARY_PATH: ${{ runner.temp }}/summary.md
+        run: |
+          cat "$SUMMARY_PATH" >> "$GITHUB_STEP_SUMMARY"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          git add workers/site/src/data/bank-holidays.json
+          git commit -m "Refresh bank holidays from gov.uk"
+          # The branch only ever holds this one bot commit, so overwriting it is safe.
+          git push --force origin "$BRANCH"
+          if [ -n "$(gh pr list --head "$BRANCH" --state open --json number --jq '.[].number')" ]; then
+            gh pr edit "$BRANCH" --body-file "$SUMMARY_PATH"
+          else
+            gh pr create --head "$BRANCH" --base "$BASE" \
+              --title "Refresh bank holidays from gov.uk" \
+              --body-file "$SUMMARY_PATH" \
+              --assignee jasoncartwright
+          fi
