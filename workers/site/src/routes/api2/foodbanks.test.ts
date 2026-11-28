@@ -297,6 +297,9 @@ interface DonationPointSeed {
   country?: string | null;
   inStoreOnly?: 0 | 1;
   notes?: string | null;
+  // github #89. Default Tesco/tesco.
+  company?: string | null;
+  companySlug?: string | null;
 }
 
 function seedDonationPoint(d: DonationPointSeed): void {
@@ -315,7 +318,7 @@ function seedDonationPoint(d: DonationPointSeed): void {
         41, 'Salisbury', 'salisbury',
         'John Glen', 'Conservative', 4242,
         ?, ?, '01722 333333', 'https://tesco.invalid/store/', 'Mon-Sat 08:00-20:00', ?,
-        'Tesco Stores Ltd', 'tesco', 'STORE-4471', ?, ?)`,
+        ?, ?, 'STORE-4471', ?, ?)`,
   ).run(
     d.id,
     uuidFor("d", d.id),
@@ -329,6 +332,8 @@ function seedDonationPoint(d: DonationPointSeed): void {
     d.isClosed ?? 0,
     d.inStoreOnly ?? 0,
     d.wheelchairAccessible === undefined ? null : d.wheelchairAccessible,
+    d.company === undefined ? "Tesco" : d.company,
+    d.companySlug === undefined ? "tesco" : d.companySlug,
     d.notes === undefined ? "" : d.notes,
     MODIFIED,
   );
@@ -423,6 +428,8 @@ function seed(): void {
     wheelchairAccessible: 1,
     inStoreOnly: 1,
     notes: "Pet supplies only\nAsk at the till",
+    company: "Co-op",
+    companySlug: "co-op",
   });
 
   // Only SOME neighbours carry a latest need, so the third round trip's
@@ -637,6 +644,8 @@ describe("GET /api/2/foodbank/<slug>/", () => {
           id: "d0000000-0000-0000-0000-000000000031",
           name: "Co-op Wilton",
           slug: "coop-wilton",
+          company: "Co-op",
+          company_slug: "co-op",
           address: "12 Castle Street\r\nSP1 3TA",
           postcode: "SP1 3TA",
           lat_lng: "51.077,-1.86",
@@ -664,6 +673,8 @@ describe("GET /api/2/foodbank/<slug>/", () => {
           id: "d0000000-0000-0000-0000-000000000030",
           name: "Tesco Extra",
           slug: "tesco-extra",
+          company: "Tesco",
+          company_slug: "tesco",
           address: "12 Castle Street\r\nSP1 3TA",
           postcode: "SP1 3TA",
           lat_lng: "51.065,-1.79",
@@ -1103,6 +1114,29 @@ describe("GET /api/2/foodbank/<slug>/ -- school, mobile, in-store only, notes an
     });
     it("is false, not 0, otherwise", async () => {
       expect((await onlyDp({ inStoreOnly: 0 })).in_store_only).toBe(false);
+    });
+  });
+
+  // github #89: wfbn/foodbank/donationpoints.njk's company icon,
+  // /static/img/co/{{ donation_point.company|slugify }}.png.
+  describe("company and company_slug", () => {
+    it("derives company_slug from company with Django's slugify", async () => {
+      expect(await onlyDp({ company: "Marks & Spencer", companySlug: "marks-spencer" })).toMatchObject({
+        company: "Marks & Spencer",
+        company_slug: "marks-spencer",
+      });
+    });
+    it("fills company_slug when the column is NULL, as one production Sainsbury's is", async () => {
+      expect(await onlyDp({ company: "Sainsbury's", companySlug: null })).toMatchObject({
+        company: "Sainsbury's",
+        company_slug: "sainsburys",
+      });
+    });
+    it("is null for both when the point isn't at a chain", async () => {
+      expect(await onlyDp({ company: null, companySlug: null })).toMatchObject({ company: null, company_slug: null });
+    });
+    it("is null for both when company is blank", async () => {
+      expect(await onlyDp({ company: " ", companySlug: "" })).toMatchObject({ company: null, company_slug: null });
     });
   });
 

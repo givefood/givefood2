@@ -465,7 +465,7 @@ describe("wfbnGeojson -- the response envelope", () => {
   // THE PROJECTIONS ARE THE POINT OF THESE TWO QUERIES, and nothing in the
   // response body can see them: getAllOpenLocationsFlagged replaces the
   // ~2,000 boundary_geojson blobs this feed never renders with a 0/1 flag, and
-  // getAllOpenDonationPoints names twelve columns instead of forty-odd. The
+  // getAllOpenDonationPoints names thirteen columns instead of forty-odd. The
   // savings those buy (-3.4 MB, and 10.6 MB -> 3.3 MB of result payload) are
   // the measurements recorded in those two functions' own comments in
   // packages/db, not something re-measured here. A revert to `SELECT *` on

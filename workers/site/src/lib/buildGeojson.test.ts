@@ -136,7 +136,7 @@ function makeDonationPoint(overrides: Partial<DonationPointRow> = {}): DonationP
   } as unknown as DonationPointRow;
 }
 
-// The all-items feed's donation-point row shape: the twelve columns
+// The all-items feed's donation-point row shape: the thirteen columns
 // getAllOpenDonationPoints projects, and nothing else (packages/db/src/
 // donationpoints.ts). Kept as its own factory rather than an override on
 // makeDonationPoint for the same reason makeLocationFlagged is separate --
@@ -157,6 +157,7 @@ function makeDonationPointNarrow(overrides: Partial<DonationPointRowNarrow> = {}
     foodbank_name: "Testville",
     foodbank_slug: "testville",
     foodbank_network: "Trussell Trust",
+    company: "Tesco",
     ...overrides,
   };
 }
@@ -360,7 +361,7 @@ describe("buildGeojsonResponse: the all-items feed (/needs/geo.json)", () => {
 
   it("builds a whole donation point feature from the PROJECTED row shape", async () => {
     // The donation-point mirror of the case above, and it exists for exactly
-    // the same reason: getAllOpenDonationPoints is projected to twelve
+    // the same reason: getAllOpenDonationPoints is projected to thirteen
     // columns, and a name dropped from that list arrives here as `undefined`
     // and serialises as `"name": null` on the public map rather than
     // throwing. Every field donationPointFeature touches is visible in this

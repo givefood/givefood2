@@ -851,7 +851,7 @@ describe("getDonationPointBySlugs", () => {
 
 // ---------------------------------------------------------------------------
 // getAllOpenDonationPoints -- /api/2/donationpoints/ and the all-items
-// /needs/geo.json, PROJECTED to the twelve columns those two read
+// /needs/geo.json, PROJECTED to the thirteen columns those two read
 // ---------------------------------------------------------------------------
 //
 // This was `SELECT *` over a ~41-column view for 5,727 open rows, and its two
@@ -864,7 +864,7 @@ describe("getDonationPointBySlugs", () => {
 // uses for the identical `SELECT *`; see donationpoints.ts for the runs.
 //
 // THE FAILURE MODES ARE SILENT, which is why this block is long:
-//   * a column missing from the hand-written twelve-name list vanishes from
+//   * a column missing from the hand-written thirteen-name list vanishes from
 //     the row with no error -- /api/2/donationpoints/ just publishes `null`.
 //   * a projection narrow enough to change which index the planner picks
 //     REORDERS the feed. Neither this query nor Django's queryset has an
@@ -894,11 +894,12 @@ const planFor = (sql: string): string[] =>
     .all()
     .map((r) => String((r as { detail: unknown }).detail));
 
-// The twelve columns, spelled out here as a second copy of the list in
+// The thirteen columns, spelled out here as a second copy of the list in
 // donationpoints.ts on purpose: the point of the assertions below is that
 // the two copies agree, so sharing one constant would defeat them.
 const PROJECTED_COLUMNS = [
   "address",
+  "company",
   "foodbank_name",
   "foodbank_network",
   "foodbank_slug",
@@ -965,13 +966,15 @@ describe("getAllOpenDonationPoints", () => {
   // in this block green and only the bill and the latency change; a column
   // dropped from the list reaches /api/2/donationpoints/ as `null`, not as an
   // error. Both directions fail here.
-  it("projects exactly the twelve columns its two callers read", async () => {
+  it("projects exactly the thirteen columns its two callers read", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedDonationPoint({ id: 101, foodbankId: SALISBURY, name: "Tesco Extra" });
+    seedDonationPoint({ id: 101, foodbankId: SALISBURY, name: "Tesco Extra", company: "Tesco", companySlug: "tesco" });
 
     const [row] = await getAllOpenDonationPoints(session);
 
     expect(Object.keys(row!).sort()).toEqual(PROJECTED_COLUMNS);
+    // github #89: /api/2/donationpoints/ derives company_slug from this.
+    expect(row!.company).toBe("Tesco");
     // Named individually as well, because the sorted-array comparison above
     // reads as a blob in a diff: these are the ones whose absence would be a
     // wrong FACT on a public page rather than an obviously missing field.
@@ -1050,7 +1053,7 @@ describe("getAllOpenDonationPoints", () => {
 
     expect(prepared[0]).toBe(
       "SELECT id, name, slug, address, postcode, lat_lng, phone_number, url, " +
-        "parliamentary_constituency_name, foodbank_name, foodbank_slug, foodbank_network " +
+        "parliamentary_constituency_name, foodbank_name, foodbank_slug, foodbank_network, company " +
         "FROM foodbankdonationpoint_full WHERE is_closed = 0",
     );
     // READS THE VIEW, NOT THE BASE TABLE: foodbank_name/_slug/_network were

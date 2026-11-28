@@ -19,7 +19,7 @@ import type { AppEnv } from "../../types";
 //
 // The claim that has to be defended is "no response byte moved", and the only
 // honest way to defend it is to assert the WHOLE BODY. Every field below is
-// read off a column that a hand-written twelve-name projection could silently
+// read off a column that a hand-written thirteen-name projection could silently
 // omit; a missing one does not throw, it publishes `null`. Three are worth
 // watching in particular, because they do not come off the donation-point row
 // at all -- foodbank_name, foodbank_slug and foodbank_network reach it
@@ -119,6 +119,8 @@ interface DonationPointSeed {
   isClosed?: 0 | 1;
   phone?: string | null;
   url?: string | null;
+  company?: string | null;
+  companySlug?: string | null;
 }
 
 // Every column the ETL writes, including the ones this endpoint must NOT
@@ -138,7 +140,7 @@ function seedDonationPoint(s: DonationPointSeed): void {
        'ChIJdd4hrwug2EcRmSrV3Vo6llI', 'PLUSCODECOMPOUND', 'PLUSCODEGLOBAL', 1,
        'Wiltshire', 'Salisbury District', 'Bemerton Ward', 'E01032015', 'E02006697',
        4001, 'Salisbury', 'salisbury', 'John Glen', 'Conservative', 4051,
-       ?, 1, ?, ?, 'Mon-Sat 08:00-20:00', 1, 'Tesco Stores Ltd', 'tesco', 'STORE-4471',
+       ?, 1, ?, ?, 'Mon-Sat 08:00-20:00', 1, ?, ?, 'STORE-4471',
        'Internal note, never published', '2026-08-14 11:02:03.918000')`,
   ).run(
     s.id,
@@ -151,6 +153,8 @@ function seedDonationPoint(s: DonationPointSeed): void {
     s.isClosed ?? 0,
     s.phone === undefined ? "01722 000000" : s.phone,
     s.url === undefined ? "https://tesco.invalid/store/?utm_source=spam" : s.url,
+    s.company === undefined ? "Tesco" : s.company,
+    s.companySlug === undefined ? "tesco" : s.companySlug,
   );
 }
 
@@ -175,9 +179,20 @@ function seed(): void {
   });
   seedDonationPoint({ id: 11, foodbankId: 1, slug: "tesco-extra", name: "Tesco Extra", latitude: 51.03 });
   seedDonationPoint({ id: 12, foodbankId: 1, slug: "shut-wilko", name: "Shut Wilko", latitude: 51.02, isClosed: 1 });
-  // No url and no phone: `web` falls to Python's literal `False` (not null)
-  // through urlWithRefDonationPoint, and `telephone` to null.
-  seedDonationPoint({ id: 13, foodbankId: 2, slug: "aldi", name: "Aldi Westbury", latitude: 51.01, phone: null, url: null });
+  // No url, no phone and no company: `web` falls to Python's literal `False`
+  // (not null) through urlWithRefDonationPoint, `telephone` to null, and
+  // company/company_slug (github #89) to null.
+  seedDonationPoint({
+    id: 13,
+    foodbankId: 2,
+    slug: "aldi",
+    name: "Aldi Westbury",
+    latitude: 51.01,
+    phone: null,
+    url: null,
+    company: null,
+    companySlug: null,
+  });
 }
 
 beforeEach(() => {
@@ -217,6 +232,8 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/", () => {
           properties: {
             name: "Aldi Westbury",
             slug: "aldi",
+            company: null,
+            company_slug: null,
             address: "12 Castle Street\r\nSP1 3TA", // fullAddressUnconditional joins with CRLF, verbatim from Django
             url: `${ORIGIN}/needs/at/westbury/donationpoint/aldi/`,
             // Off the parent food bank, through the view's LEFT JOIN --
@@ -237,6 +254,8 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/", () => {
           properties: {
             name: "Tesco Extra",
             slug: "tesco-extra",
+            company: "Tesco",
+            company_slug: "tesco",
             address: "12 Castle Street\r\nSP1 3TA",
             url: `${ORIGIN}/needs/at/salisbury/donationpoint/tesco-extra/`,
             network: "Trussell Trust",
@@ -255,6 +274,8 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/", () => {
           properties: {
             name: "Westbury delivery address",
             slug: "westbury",
+            company: null,
+            company_slug: null,
             address: "1 High Street\r\nSP1 1AA",
             url: `${ORIGIN}/needs/at/westbury/`,
             network: "IFAN",
@@ -289,7 +310,6 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/", () => {
       "Bemerton Ward",
       "E01032015", // lsoa
       "E02006697", // msoa
-      "Tesco Stores Ltd", // company
       "STORE-4471", // store_id
       "wheelchair_accessible",
       "in_store_only",
@@ -298,6 +318,26 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/", () => {
     ]) {
       expect(body).not.toContain(unread);
     }
+  });
+
+  // github #89. company_slug is derived from company with Django's slugify,
+  // the way the public donation points page builds the icon path, rather
+  // than read from the company_slug column: in production one open
+  // Sainsbury's has company set and company_slug NULL, and the apostrophe and
+  // ampersand are where a looser slugify would miss the icon file.
+  it("derives company_slug from company, matching the icon filenames", async () => {
+    seedDonationPoint({ id: 15, foodbankId: 1, slug: "local", name: "Sainsbury's Local", latitude: 51.004, company: "Sainsbury's", companySlug: null });
+    seedDonationPoint({ id: 16, foodbankId: 1, slug: "ms", name: "M&S Simply Food", latitude: 51.003, company: "Marks & Spencer", companySlug: "marks-spencer" });
+    seedDonationPoint({ id: 17, foodbankId: 1, slug: "blank", name: "Blank Company", latitude: 51.002, company: "", companySlug: "" });
+
+    const body = JSON.parse(await (await get("/api/2/donationpoints/")).text()) as {
+      features: Array<{ properties: Record<string, unknown> }>;
+    };
+    const props = (slug: string) => body.features.find((f) => f.properties.slug === slug)!.properties;
+
+    expect(props("local")).toMatchObject({ company: "Sainsbury's", company_slug: "sainsburys" });
+    expect(props("ms")).toMatchObject({ company: "Marks & Spencer", company_slug: "marks-spencer" });
+    expect(props("blank")).toMatchObject({ company: null, company_slug: null });
   });
 
   it("excludes closed donation points", async () => {
@@ -411,6 +451,43 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/search/ when a row va
     expect(afterDelete.map((r) => r.slug)).toEqual(whole.map((r) => r.slug).filter((slug) => slug !== "tesco-extra"));
     for (const row of afterDelete) {
       expect(row.distance_m, row.slug).toBe(whole.find((r) => r.slug === row.slug)!.distance_m);
+    }
+  });
+});
+
+// ===========================================================================
+// GET /api/2/donationpoints/search/ -- github #89, company and company_slug
+// ===========================================================================
+describe("api2 donationpoints -- GET /api/2/donationpoints/search/ company fields", () => {
+  it("gives donation points their company, and locations null for both", async () => {
+    db.exec(`
+      INSERT INTO foodbankchange (id, need_id, foodbank_id, change_text, input_method, published, created, modified)
+        VALUES (700, '00000000000000000000000000000700', 1, 'Pasta', 'manual', 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000'),
+               (701, '00000000000000000000000000000701', 2, 'Rice',  'manual', 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
+      UPDATE foodbank SET latest_need_id = 700 WHERE id = 1;
+      UPDATE foodbank SET latest_need_id = 701 WHERE id = 2;
+      INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng,
+          latitude, longitude, is_closed, is_donation_point, parliamentary_constituency_slug, modified, edited)
+        VALUES (40, '${"4".repeat(32)}', 1, 'Church Hall', 'church-hall', '10 Church Lane', 'SP2 7RB', 'England',
+          '51.025,-1.79', 51.025, -1.79, 0, 1, 'salisbury', '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
+    `);
+    seedDonationPoint({ id: 15, foodbankId: 1, slug: "local", name: "Sainsbury's Local", latitude: 51.02, company: "Sainsbury's", companySlug: null });
+
+    const res = await get("/api/2/donationpoints/search/?lat_lng=51.03,-1.79");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Array<Record<string, unknown>>;
+    const bySlug = Object.fromEntries(body.map((r) => [r.slug, r]));
+
+    expect(Object.keys(bySlug).sort()).toEqual(["aldi", "church-hall", "local", "tesco-extra"]);
+    expect(bySlug["tesco-extra"]).toMatchObject({ type: "donationpoint", company: "Tesco", company_slug: "tesco" });
+    expect(bySlug["local"]).toMatchObject({ type: "donationpoint", company: "Sainsbury's", company_slug: "sainsburys" });
+    expect(bySlug["aldi"]).toMatchObject({ type: "donationpoint", company: null, company_slug: null });
+    expect(bySlug["church-hall"]).toMatchObject({ type: "location", company: null, company_slug: null });
+    // Right after name, on both kinds, so every result has the same keys in
+    // the same order.
+    for (const row of body) {
+      const keys = Object.keys(row);
+      expect(keys.slice(keys.indexOf("name") + 1, keys.indexOf("name") + 3), String(row.slug)).toEqual(["company", "company_slug"]);
     }
   });
 });

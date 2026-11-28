@@ -14,6 +14,7 @@ import { dbSession } from "../../lib/session";
 import { geocode } from "../../lib/geocode";
 import { apiResponse, SECONDS_IN_DAY, SECONDS_IN_HOUR } from "../../lib/apiResponse";
 import { upcomingBankHolidays } from "../../lib/openingHours";
+import { donationPointCompany } from "../../lib/donationPointCompany";
 import {
   CHARITY_DETAIL_COUNTRIES,
   charityRegisterUrl,
@@ -251,6 +252,9 @@ api2FoodbanksApp.get("/foodbank/:slug/", async (c) => {
       id: toDashedUuid(donationPoint.uuid),
       name: donationPoint.name,
       slug: donationPoint.slug,
+      // github #89: the chain it's at (company, company_slug), for the apps'
+      // company icon. Both null when it isn't at one.
+      ...donationPointCompany(donationPoint.company),
       address: fullAddressUnconditional(donationPoint.address, donationPoint.postcode),
       postcode: donationPoint.postcode,
       lat_lng: donationPoint.lat_lng,

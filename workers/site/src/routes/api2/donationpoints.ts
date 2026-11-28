@@ -19,6 +19,7 @@ import { round2, type SerialisableValue } from "@givefood/serialise";
 import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
 import { geocode } from "../../lib/geocode";
+import { donationPointCompany } from "../../lib/donationPointCompany";
 import { apiResponse, SECONDS_IN_DAY, SECONDS_IN_WEEK } from "../../lib/apiResponse";
 import {
   emailOrFoodbankEmail,
@@ -106,6 +107,8 @@ api2DonationpointsApp.get("/donationpoints/", async (c) => {
       properties: {
         name: dp.name,
         slug: dp.slug,
+        // github #89, the chain it's at -- see donationPointCompany().
+        ...donationPointCompany(dp.company),
         address: fullAddressUnconditional(dp.address, dp.postcode),
         url: `${SITE_DOMAIN}/needs/at/${dp.foodbank_slug}/donationpoint/${dp.slug}/`,
         network: dp.foodbank_network,
@@ -136,6 +139,10 @@ api2DonationpointsApp.get("/donationpoints/", async (c) => {
       properties: {
         name: `${fb.name} delivery address`,
         slug: fb.slug,
+        // A delivery address is never at a chain; null keeps every feature's
+        // properties the same shape.
+        company: null,
+        company_slug: null,
         address: fullAddressUnconditional(fb.address, fb.postcode),
         url: `${SITE_DOMAIN}/needs/at/${fb.slug}/`,
         network: fb.network,
@@ -279,6 +286,11 @@ api2DonationpointsApp.get("/donationpoints/search/", async (c) => {
       type: item.kind,
       slug: row.slug,
       name: row.name,
+      // github #89: the chain a donation point is at -- see
+      // donationPointCompany(). A location is never at one, but gets the two
+      // keys as null rather than leaving them out, so every result has the
+      // same keys for the apps to decode.
+      ...(dp ? donationPointCompany(dp.company) : { company: null, company_slug: null }),
       lat_lng: row.lat_lng,
       distance_m: Math.trunc(distanceM),
       distance_mi: round2(miles(distanceM)),
