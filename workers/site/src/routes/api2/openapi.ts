@@ -782,14 +782,9 @@ export const API2_OPENAPI = {
           id: ref("NeedId"),
           found: { $ref: "#/components/schemas/Timestamp", description: "When Give Food found the need." },
           foodbank: obj({
-            name: nullable("string", "Name of the food bank."),
-            slug: str(
-              "Made from the food bank's name: lowercased, with each run of characters other than a-z and 0-9 replaced by a hyphen. Usually the same as the food bank's slug, but not always (an apostrophe becomes a hyphen, for example), and then the two URLs below return 404.",
-            ),
-            urls: obj({
-              self: url("API URL of the food bank, built from `slug`."),
-              html: url("Give Food page for the food bank, built from `slug`."),
-            }),
+            name: nullable("string", "Name of the food bank. Null for a need whose food bank no longer exists."),
+            slug: str("Slug of the food bank. An empty string for a need whose food bank no longer exists, which makes the two URLs below dead ends."),
+            urls: obj({ self: url("API URL of the food bank."), html: url("Give Food page for the food bank.") }),
           }),
           needs: str(ITEM_LIST),
           excess: nullable("string", EXCESS_LIST),
