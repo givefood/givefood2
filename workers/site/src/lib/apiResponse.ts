@@ -21,6 +21,7 @@ const ALLOWED_FORMATS: Record<string, string[]> = {
   needs: STD_FORMATS,
   constituency: STD_FORMATS_GEOJSON,
   constituencies: STD_FORMATS,
+  items: STD_FORMATS,
 };
 
 export const SECONDS_IN_HOUR = 3600;

@@ -48,17 +48,25 @@ import type { LocationSearchResult } from "./findLocations";
 // same way hid that: `coord.foodbank_id` would not compile, which is what
 // made deriving the parents from the hydrated rows look like the only
 // option.
-type Candidate =
+export type CategoryCandidate =
   | { kind: "organisation"; coord: { id: number; latitude: number; longitude: number } }
   | { kind: "location"; coord: { id: number; latitude: number; longitude: number; foodbank_id: number } };
+type Candidate = CategoryCandidate;
 
-export async function findLocationsByCategory(
+// The candidate-scan, rank and 20 km steps on their own, without the
+// hydration -- split out for /api/2/locations/search/?item= (github #81),
+// which needs exactly the same set of places, in the same order, but
+// hydrates them into gfapi2's own (much wider) result shape rather than the
+// website's LocationSearchResult. Keeping the selection in one function is
+// what guarantees the app's "By item" search and the website's /needs/?item=
+// tab never disagree about which food banks need something.
+export async function rankLocationsByCategory(
   session: Session,
   lat: number,
   lng: number,
   category: string,
   quantity: number,
-): Promise<LocationSearchResult[]> {
+): Promise<Ranked<CategoryCandidate>[]> {
   const [categoryFoodbankIds, foodbankCoords, locationCoords] = await Promise.all([
     getFoodbankIdsByCategory(session, category),
     getOpenFoodbankCoordinates(session),
@@ -87,7 +95,17 @@ export async function findLocationsByCategory(
   // The 20 km ceiling -- see this file's header comment on why applying it
   // here, after ranking/truncating, is equivalent to Django's DB-side
   // `distance__lte` filter.
-  const withinRadius = ranked.filter((r) => r.distanceM <= 20000);
+  return ranked.filter((r) => r.distanceM <= 20000);
+}
+
+export async function findLocationsByCategory(
+  session: Session,
+  lat: number,
+  lng: number,
+  category: string,
+  quantity: number,
+): Promise<LocationSearchResult[]> {
+  const withinRadius = await rankLocationsByCategory(session, lat, lng, category, quantity);
 
   const organisationIds = withinRadius.filter((r) => r.item.kind === "organisation").map((r) => r.item.coord.id);
   const locationIds = withinRadius.filter((r) => r.item.kind === "location").map((r) => r.item.coord.id);

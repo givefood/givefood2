@@ -8,12 +8,15 @@ import {
   toDashedUuid,
   type CoordinateRow,
   type FoodbankChangeRow,
+  type Session,
 } from "@givefood/db";
 import { R_EARTHDISTANCE, isUk, miles, nearest, type Ranked } from "@givefood/geo";
 import { round2, type SerialisableValue } from "@givefood/serialise";
 import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
 import { geocode } from "../../lib/geocode";
+import { rankLocationsByCategory } from "../../lib/findLocationsByCategory";
+import { ITEM_CATEGORIES } from "../../lib/itemCategories";
 import { apiResponse, SECONDS_IN_DAY, SECONDS_IN_MONTH } from "../../lib/apiResponse";
 import {
   emailOrFoodbankEmail,
@@ -162,21 +165,69 @@ api2LocationsApp.get("/locations/", async (c) => {
 // survivors are fetched afterward, by id.
 type LocationSearchCandidate = { kind: "organisation" | "location"; coord: CoordinateRow };
 
+async function rankNearest(
+  session: Session,
+  lat: number,
+  lng: number,
+): Promise<Ranked<LocationSearchCandidate>[]> {
+  const [foodbankCoords, locationCoords] = await Promise.all([
+    getOpenFoodbankCoordinates(session),
+    getOpenLocationCoordinates(session),
+  ]);
+
+  const candidates: LocationSearchCandidate[] = [
+    ...foodbankCoords.map((coord): LocationSearchCandidate => ({ kind: "organisation", coord })),
+    ...locationCoords.map((coord): LocationSearchCandidate => ({ kind: "location", coord })),
+  ];
+
+  return nearest(
+    candidates,
+    lat,
+    lng,
+    (candidate) => [candidate.coord.latitude, candidate.coord.longitude],
+    20,
+    R_EARTHDISTANCE,
+    false,
+  );
+}
+
 // --- location_search (GET /locations/search/) ------------------------------
 // geocoding, matching the sibling foodbanks.ts's foodbank_search: the real
 // view falls back to Google Maps Geocoding when only `?address=` is given
 // -- ported via lib/geocode.ts. A failed/misconfigured geocode falls back
 // to "0,0", which the isUk() check below then correctly rejects as a 400.
+//
+// `item` (github #81, new -- Django's gfapi2 never had it): the apps' "By
+// item" search, the same query as the website's /needs/?item= tab. When it
+// is given, only food banks whose CURRENT need includes that category, and
+// their locations, are candidates, and anything over 20 km is dropped -- the
+// selection is rankLocationsByCategory(), shared with wfbn/index.ts so the
+// two can't drift. The response shape is unchanged. An absent or empty
+// `item` is the original endpoint, byte for byte.
 api2LocationsApp.get("/locations/search/", async (c) => {
   const format = c.req.query("format") ?? "json";
   let latLngParam = c.req.query("lat_lng");
   const addressParam = c.req.query("address");
+  const itemParam = c.req.query("item") ?? "";
 
   if (format === "geojson") {
     return new Response("", { status: 400 });
   }
   if (!latLngParam && !addressParam) {
     return new Response("", { status: 400 });
+  }
+  // Unlike the website, which silently ignores an unknown category and
+  // shows unfiltered results, the API refuses it: a client bug sending
+  // "pasta" or a renamed category should fail loudly, not quietly show the
+  // app's user food banks that don't need the item. Checked before
+  // geocoding so a bad request costs no Google call. A short JSON body and
+  // a CORS header (which the empty 400s above don't have), so a browser
+  // client can read why.
+  if (itemParam !== "" && !ITEM_CATEGORIES.includes(itemParam)) {
+    return new Response(
+      JSON.stringify({ error: `Unknown item "${itemParam}". See /api/2/items/ for the list.` }),
+      { status: 400, headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" } },
+    );
   }
   if (addressParam && !latLngParam) {
     latLngParam = await geocode(c, addressParam);
@@ -193,25 +244,8 @@ api2LocationsApp.get("/locations/search/", async (c) => {
   }
 
   const session = dbSession(c);
-  const [foodbankCoords, locationCoords] = await Promise.all([
-    getOpenFoodbankCoordinates(session),
-    getOpenLocationCoordinates(session),
-  ]);
-
-  const candidates: LocationSearchCandidate[] = [
-    ...foodbankCoords.map((coord): LocationSearchCandidate => ({ kind: "organisation", coord })),
-    ...locationCoords.map((coord): LocationSearchCandidate => ({ kind: "location", coord })),
-  ];
-
-  const ranked: Ranked<LocationSearchCandidate>[] = nearest(
-    candidates,
-    lat,
-    lng,
-    (candidate) => [candidate.coord.latitude, candidate.coord.longitude],
-    20,
-    R_EARTHDISTANCE,
-    false,
-  );
+  const ranked: Ranked<LocationSearchCandidate>[] =
+    itemParam !== "" ? await rankLocationsByCategory(session, lat, lng, itemParam, 20) : await rankNearest(session, lat, lng);
 
   // Full rows for only the 20 survivors -- organisation ids fetch their
   // own food bank row (with latest_need attached); location ids fetch

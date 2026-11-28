@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { MIGRATIONS_SQL as SCHEMA } from "@givefood/db/src/schema.testkit";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../../index";
 import type { AppEnv } from "../../types";
 
@@ -381,5 +381,118 @@ describe("api2 locations -- GET /api/2/locations/search/ when a row vanishes mid
     for (const row of afterDelete) {
       expect(row.distance_m, row.slug).toBe(whole.find((r) => r.slug === row.slug)!.distance_m);
     }
+  });
+});
+
+// ===========================================================================
+// GET /api/2/locations/search/?item= -- github #81
+// ===========================================================================
+// The apps' "By item" search. The selection is rankLocationsByCategory(),
+// shared with the website's /needs/?item= tab and covered in depth by
+// lib/findLocationsByCategory.test.ts; what this block pins is the API's own
+// part: the filter reaches both the lat_lng and the address branch, the
+// response shape is the unfiltered endpoint's, an unknown item is a 400
+// rather than unfiltered results, and the 20 km ceiling applies.
+describe("api2 locations -- GET /api/2/locations/search/?item=", () => {
+  // Two food banks, both with a published need. Salisbury (and its two open
+  // locations) needs Pasta; Andover, a few miles away, needs only Tea. Each
+  // need's line items are what getFoodbankIdsByCategory joins on.
+  const prepareForItemSearch = (): void => {
+    seedFoodbank(2, "andover", "Andover", "01264 000000", "info@andover.invalid");
+    db.exec(`
+      INSERT INTO foodbankchange (id, need_id, foodbank_id, change_text, input_method, published, created, modified)
+        VALUES (700, '00000000000000000000000000000700', 1, 'Pasta', 'manual', 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000'),
+               (701, '00000000000000000000000000000701', 2, 'Tea', 'manual', 1, '2026-01-02 00:00:00.000000', '2026-01-02 00:00:00.000000');
+      INSERT INTO foodbankchangeline (id, need_id, foodbank_id, item, type, category, group_name, created)
+        VALUES (1, 700, 1, 'Pasta', 'need', 'Pasta', 'Food', '2026-01-01 00:00:00.000000'),
+               (2, 701, 2, 'Tea', 'need', 'Tea', 'Food', '2026-01-02 00:00:00.000000');
+      UPDATE foodbank SET latitude = 51.07, longitude = -1.79, latest_need_id = 700 WHERE id = 1;
+      UPDATE foodbank SET latitude = 51.21, longitude = -1.48, lat_lng = '51.21,-1.48', latest_need_id = 701 WHERE id = 2;
+      UPDATE foodbanklocation SET latitude = 51.08, longitude = -1.80 WHERE id = 11;
+      UPDATE foodbanklocation SET latitude = 51.09, longitude = -1.81 WHERE id = 13;
+    `);
+  };
+
+  type Row = { slug: string; type: string; distance_m: number; needs: { needs: string }; foodbank: { slug: string } };
+  const searchJson = async (query: string): Promise<Row[]> => {
+    const res = await get(`/api/2/locations/search/?${query}`);
+    expect(res.status).toBe(200);
+    return (await res.json()) as Row[];
+  };
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("without item, finds both food banks (the baseline the filter narrows)", async () => {
+    prepareForItemSearch();
+    const body = await searchJson("lat_lng=51.07,-1.79");
+    expect(body.map((r) => r.slug).sort()).toEqual(["amesbury", "andover", "salisbury", "st-johns"]);
+  });
+
+  it("with item, keeps only the food bank that needs it, and its locations, nearest first", async () => {
+    prepareForItemSearch();
+    const body = await searchJson("lat_lng=51.07,-1.79&item=Pasta");
+    expect(body.map((r) => r.slug)).toEqual(["salisbury", "amesbury", "st-johns"]);
+    expect(body.map((r) => r.distance_m)).toEqual([...body.map((r) => r.distance_m)].sort((a, b) => a - b));
+    expect(body.every((r) => r.foodbank.slug === "salisbury" && r.needs.needs === "Pasta")).toBe(true);
+  });
+
+  it("returns exactly the same row as the unfiltered search for a place both include", async () => {
+    prepareForItemSearch();
+    const unfiltered = await searchJson("lat_lng=51.07,-1.79");
+    const filtered = await searchJson("lat_lng=51.07,-1.79&item=Pasta");
+    for (const row of filtered) {
+      expect(row, row.slug).toEqual(unfiltered.find((r) => r.slug === row.slug));
+    }
+  });
+
+  it("filters the address branch too", async () => {
+    prepareForItemSearch();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ results: [{ geometry: { location: { lat: 51.21, lng: -1.48 } } }] })),
+    );
+    const body = await searchJson("address=Andover&item=Tea");
+    expect(body.map((r) => r.slug)).toEqual(["andover"]);
+  });
+
+  it("returns an empty list when no food bank nearby needs the item", async () => {
+    prepareForItemSearch();
+    expect(await searchJson("lat_lng=51.07,-1.79&item=Nappies")).toEqual([]);
+  });
+
+  it("drops a food bank that needs the item but is over 20 km away", async () => {
+    prepareForItemSearch();
+    // Andover is about 28 km from Salisbury: in the unfiltered search, out of
+    // the item one.
+    expect(await searchJson("lat_lng=51.07,-1.79&item=Tea")).toEqual([]);
+  });
+
+  it("treats an empty item as no item", async () => {
+    prepareForItemSearch();
+    const res = await get("/api/2/locations/search/?lat_lng=51.07,-1.79&item=");
+    const baseline = await get("/api/2/locations/search/?lat_lng=51.07,-1.79");
+    expect(await res.text()).toBe(await baseline.text());
+  });
+
+  it("refuses an unknown item with a 400 and a readable message, before geocoding", async () => {
+    prepareForItemSearch();
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    for (const item of ["pasta", "Other", "Spaghetti"]) {
+      const res = await get(`/api/2/locations/search/?address=Salisbury&item=${encodeURIComponent(item)}`);
+      expect(res.status, item).toBe(400);
+      expect(res.headers.get("Content-Type")).toBe("application/json");
+      expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
+      expect(await res.json()).toEqual({ error: `Unknown item "${item}". See /api/2/items/ for the list.` });
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("still needs a point: item alone is the same empty 400 as before", async () => {
+    const res = await get("/api/2/locations/search/?item=Pasta");
+    expect(res.status).toBe(400);
+    expect(await res.text()).toBe("");
   });
 });
