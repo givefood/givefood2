@@ -1,0 +1,996 @@
+import type { Context } from "hono";
+import type { AppEnv } from "../../types";
+import { SECONDS_IN_DAY, SECONDS_IN_HOUR, SECONDS_IN_MONTH, SECONDS_IN_WEEK } from "../../lib/apiResponse";
+
+// GET /api/2/openapi.json -- an OpenAPI 3.1 description of every gfapi2 data
+// endpoint (the eleven routes the five sibling files register). New: Django
+// never published one, so there is no parity to keep here, only accuracy.
+//
+// WRITTEN FROM THE HANDLERS, CHECKED AGAINST PRODUCTION. Every schema below
+// was written by reading the route file it describes, not the HTML docs page
+// (packages/templates/templates/api2/method_table/*.njk), which is wrong in
+// places -- it documents `mp`/`photo`/`parliament` fields on constituencies
+// that no handler has ever emitted. Nullability follows packages/db's row
+// types, which are wider than any one day's data: a column that happens to
+// hold no NULLs in production today is still typed nullable here if the
+// schema allows it, because the spec is a promise about tomorrow's data too.
+//
+// THE QUIRKS ARE DOCUMENTED, NOT HIDDEN. The handlers reproduce Django's
+// output exactly, frozen bugs included (PLAN.md §7.3): B2's parent-food-bank
+// mp_parl_id, B3's location slugs in a /foodbank/ URL, B9's missing fields on
+// the detail endpoint, B10's `created`/`found` split, B1's `<None>` XML tag,
+// and B5/B12's 500s on a malformed lat_lng or a food bank with no need.
+// A consumer generating a client from this file needs to know about each one,
+// so each schema says so where it applies, rather than describing the API the
+// way it would be if those bugs were fixed.
+//
+// openapi.test.ts holds this file to the router: every route the five api2
+// sub-apps register must have a path here, and every path here a route, so
+// adding an endpoint without documenting it fails the suite.
+
+const SITE_DOMAIN = "https://www.givefood.org.uk";
+
+type Schema = Record<string, unknown>;
+
+const ref = (name: string): Schema => ({ $ref: `#/components/schemas/${name}` });
+const nullable = (type: string, description?: string): Schema => ({
+  type: [type, "null"],
+  ...(description ? { description } : {}),
+});
+const str = (description: string, extra: Schema = {}): Schema => ({ type: "string", description, ...extra });
+const url = (description: string): Schema => ({ type: "string", format: "uri", description });
+const obj = (properties: Record<string, Schema>, required: string[] = Object.keys(properties), extra: Schema = {}): Schema => ({
+  type: "object",
+  ...extra,
+  properties,
+  required,
+});
+const arrayOf = (items: Schema, description?: string): Schema => ({
+  type: "array",
+  ...(description ? { description } : {}),
+  items,
+});
+
+// --- shared field descriptions ----------------------------------------------
+
+const ITEM_LIST =
+  'Newline-separated list of the items the food bank is asking for, in the food bank\'s own order. Or one of the keywords "Nothing", "Unknown" or "Facebook" in place of a list.';
+const EXCESS_LIST = "Newline-separated list of items the food bank has too much of. An empty string or null when there are none.";
+const FULL_ADDRESS =
+  "Full address, with the postcode on its own last line, joined by CRLF (\\r\\n). Line breaks within the stored address may be CRLF or bare LF.";
+const LOCATION_ADDRESS =
+  "Full address. The address and postcode are joined by CRLF (\\r\\n) when both are known; either may be missing, and the string is empty when both are. Line breaks within the stored address may be CRLF or bare LF.";
+const CONSTITUENCY_URLS_NOTE =
+  'Built from the constituency\'s slug. When the place has no constituency, the slug is null and these URLs contain the literal text "null", so they do not resolve.';
+
+// --- parameters ---------------------------------------------------------------
+
+const formatParam = (values: string[], fallback: string, description: string): Schema => ({
+  name: "format",
+  in: "query",
+  required: false,
+  description,
+  schema: { type: "string", enum: values, default: fallback },
+});
+
+const FORMAT_DESCRIPTION = "Response format. Any other value returns an empty 400.";
+
+// --- responses ----------------------------------------------------------------
+
+const cacheHeader = (maxAge: number): Schema => ({
+  description: "How long the response may be cached, by browsers and shared caches alike.",
+  schema: { type: "string", example: `public, max-age=${maxAge}, s-maxage=${maxAge}` },
+});
+
+const XML_NOTE =
+  "The same data as the JSON response, as XML. A list is wrapped in a plural element, with one singular element per item (for example <needs><need>...</need></needs>), except that donation point items are named <None>. Null values and empty strings are both empty elements. Date-times have six fractional digits, or none when the microseconds are zero.";
+const YAML_NOTE =
+  "The same data as the JSON response, as YAML. Keys are sorted alphabetically, and date-times use a space separator and six fractional digits, or none when the microseconds are zero (2026-11-28 15:19:16.847000).";
+
+function ok(description: string, json: Schema, maxAge: number, alsoXmlYaml = true): Schema {
+  const content: Record<string, Schema> = { "application/json": { schema: json } };
+  if (alsoXmlYaml) {
+    content["text/xml"] = { schema: { type: "string", description: XML_NOTE } };
+    content["text/yaml"] = { schema: { type: "string", description: YAML_NOTE } };
+  }
+  return {
+    description,
+    headers: {
+      "Cache-Control": cacheHeader(maxAge),
+      "Access-Control-Allow-Origin": { $ref: "#/components/headers/AccessControlAllowOrigin" },
+    },
+    content,
+  };
+}
+
+const BAD_REQUEST = { $ref: "#/components/responses/BadRequest" };
+const NOT_FOUND = { $ref: "#/components/responses/NotFound" };
+// OpenAPI 3.1 lets a Reference Object override the description, so each
+// endpoint says which inputs reach its 500 (all of them uncaught exceptions
+// Django raised too -- frozen bugs B5 and B12, reproduced, not fixed).
+const serverError = (description: string): Schema => ({ $ref: "#/components/responses/ServerError", description });
+const NO_NEED_500 = "a food bank in the response has never had a need published";
+const SEARCH_500_LOOSE = `Sent when \`lat_lng\` is not exactly two numbers separated by a comma (for example \`abc\` or \`51.5\`), rather than a 400, or when ${NO_NEED_500}. The body is the site's HTML error page.`;
+
+// --- reusable schema fragments ------------------------------------------------
+
+const GEO_POINT = ref("PointGeometry");
+
+const politicsProperties = (where: string): Record<string, Schema> => ({
+  parliamentary_constituency: nullable("string", `Name of the parliamentary constituency ${where} is in.`),
+  mp: nullable("string", "Name of the MP for that constituency."),
+  mp_party: nullable("string", "Political party of the MP for that constituency."),
+  mp_parl_id: nullable("integer", "UK Parliament member id of the MP, as used by members.parliament.uk."),
+  ward: nullable("string", `Name of the electoral ward ${where} is in.`),
+  district: nullable("string", `Name of the local authority district ${where} is in.`),
+  urls: ref("ConstituencyUrls"),
+});
+
+const foodbankUrls = (withMap: boolean): Schema =>
+  obj({
+    self: url("API URL of the food bank."),
+    html: url("Give Food page for the food bank."),
+    homepage: url("The food bank's own website."),
+    shopping_list: url("The food bank's page listing what it needs donated."),
+    ...(withMap ? { map: url("PNG map of the food bank and its locations.") } : {}),
+  });
+
+const charity = obj(
+  {
+    registration_id: nullable("string", "Number of the registered charity the food bank operates under."),
+    // No `format: "uri"`: the charity number is pasted into the URL
+    // unencoded, and production has one with a soft hyphen in it.
+    register_url: nullable(
+      "string",
+      "Page for the charity on its regulator's register (England and Wales, Scotland, Northern Ireland or the Isle of Man). Null when there is no charity number, or the food bank is somewhere without a supported register.",
+    ),
+  },
+  undefined,
+  { description: "The registered charity behind the food bank, if any." },
+);
+
+const needSummary = obj(
+  {
+    id: ref("NeedId"),
+    needs: str(ITEM_LIST),
+    excess: nullable("string", EXCESS_LIST),
+    found: ref("Timestamp"),
+    number: {
+      type: "integer",
+      minimum: 0,
+      description: 'Number of lines in `needs`, or 0 when it is "Nothing" or "Unknown".',
+    },
+  },
+  undefined,
+  { description: "The food bank's most recently published need." },
+);
+
+const foodbankRef = (withFacebook: boolean): Schema =>
+  obj({
+    name: str("Name of the food bank."),
+    slug: ref("FoodbankSlug"),
+    network: nullable("string", "Food bank network (Trussell, IFAN or Independent)."),
+    ...(withFacebook ? { facebook_page: nullable("string", "The food bank's Facebook page name.") } : {}),
+    urls: obj({ self: url("API URL of the food bank."), html: url("Give Food page for the food bank.") }),
+  });
+
+function featureCollection(name: string, feature: Schema, description: string): Schema {
+  return obj(
+    {
+      type: { type: "string", const: "FeatureCollection" },
+      features: arrayOf(feature),
+    },
+    undefined,
+    { title: name, description },
+  );
+}
+
+const pointFeature = (properties: Schema): Schema =>
+  obj({
+    type: { type: "string", const: "Feature" },
+    geometry: GEO_POINT,
+    properties,
+  });
+
+// --- the document -------------------------------------------------------------
+
+export const API2_OPENAPI = {
+  openapi: "3.1.0",
+  info: {
+    title: "Give Food API",
+    version: "2",
+    summary: "UK food banks, their locations and donation points, and the items they need donated.",
+    description: [
+      "Give Food maintains the largest public database of UK food banks and the items they are asking to have donated. This API gives read-only access to it over HTTPS.",
+      "",
+      "No key or sign-up is needed. Every endpoint answers GET, and all but /donationpoints/ take a `format` query parameter of `json` (the default), `xml` or `yaml`, plus `geojson` where noted. /donationpoints/ is GeoJSON only. Paths end with a slash, as written here; without it the response is a 301 redirect to the slashed path.",
+      "",
+      "Every path is also served without the version, under https://www.givefood.org.uk/api/ (for example /api/foodbanks/). The `self` URLs in responses, and `json` in GeoJSON, always point at the /api/2/ form, whichever prefix served the request. The `html` and `url` URLs are Give Food web pages, not API URLs.",
+      "",
+      "**Rules.** Do good with the data, and credit Give Food with a link when you use it. If you show a food bank's details, link to the food bank too. Treat lists of needed items as a hint rather than a definitive list, link to the food bank's shopping list where you can, and don't modify or reorder the lists. Keep your copy up to date, because the data changes many times a day. Don't bulk email, call or message the contact details. Full rules: https://www.givefood.org.uk/api/2/",
+      "",
+      "Date-times are UTC, written without an offset. Responses keep the shapes of the original Django API exactly, including a few inconsistencies between endpoints, which the schemas point out where they apply.",
+    ].join("\n"),
+    contact: { name: "Give Food", url: `${SITE_DOMAIN}/`, email: "mail@givefood.org.uk" },
+  },
+  externalDocs: { description: "Interactive API documentation", url: `${SITE_DOMAIN}/api/2/docs/` },
+  servers: [{ url: `${SITE_DOMAIN}/api/2`, description: "Production" }],
+  security: [],
+  tags: [
+    { name: "Food banks", description: "Food bank organisations." },
+    { name: "Locations", description: "Distribution sites run by food banks, other than their main address." },
+    { name: "Donation points", description: "Places that collect donations for food banks, such as supermarkets." },
+    { name: "Needs", description: "What food banks are asking to have donated." },
+    { name: "Constituencies", description: "UK parliamentary constituencies and the food banks in them." },
+  ],
+  paths: {
+    "/foodbanks/": {
+      get: {
+        operationId: "listFoodbanks",
+        tags: ["Food banks"],
+        summary: "List all open food banks",
+        description:
+          "Every open food bank, in no particular order. With `format=geojson`, a FeatureCollection with one Point per food bank instead.",
+        parameters: [formatParam(["json", "xml", "yaml", "geojson"], "json", FORMAT_DESCRIPTION)],
+        responses: {
+          "200": ok(
+            "All open food banks.",
+            { oneOf: [arrayOf(ref("Foodbank")), ref("FoodbanksFeatureCollection")] },
+            SECONDS_IN_HOUR,
+          ),
+          "400": BAD_REQUEST,
+        },
+      },
+    },
+    "/foodbank/{slug}/": {
+      get: {
+        operationId: "getFoodbank",
+        tags: ["Food banks"],
+        summary: "Get one food bank",
+        description:
+          "A food bank, including its locations, donation points, latest need and the nearest other open food banks. Closed food banks are returned too. With `format=geojson`, a FeatureCollection of the food bank, its locations and its donation points. In XML, each item of `donationpoints` is an element named `None`.",
+        parameters: [
+          { $ref: "#/components/parameters/FoodbankSlug" },
+          formatParam(["json", "xml", "yaml", "geojson"], "json", FORMAT_DESCRIPTION),
+        ],
+        responses: {
+          "200": ok(
+            "The food bank.",
+            { oneOf: [ref("FoodbankDetail"), ref("FoodbankFeatureCollection")] },
+            SECONDS_IN_DAY,
+          ),
+          "400": BAD_REQUEST,
+          "404": NOT_FOUND,
+          "500": serverError(`Sent when the food bank has never had a need published (JSON, XML and YAML only). The body is the site's HTML error page.`),
+        },
+      },
+    },
+    "/foodbanks/search/": {
+      get: {
+        operationId: "searchFoodbanks",
+        tags: ["Food banks"],
+        summary: "Find the nearest food banks",
+        description:
+          "The ten open food banks nearest a point, closest first, each with its latest need. Give the point as `lat_lng`, or as an `address` to geocode. If both are given, `lat_lng` is used. A point outside the UK returns 400.",
+        parameters: [
+          {
+            $ref: "#/components/parameters/SearchLatLng",
+          },
+          { $ref: "#/components/parameters/SearchAddress" },
+          formatParam(["json", "xml", "yaml"], "json", "Response format. GeoJSON is not available for searches. Any other value returns an empty 400."),
+        ],
+        responses: {
+          "200": ok("The nearest food banks, closest first.", arrayOf(ref("FoodbankSearchResult")), SECONDS_IN_DAY),
+          "400": BAD_REQUEST,
+          "500": serverError(
+            `Sent when \`lat_lng\` passes this endpoint's character check (a comma, and nothing but digits, commas, hyphens and full stops) but is still not two numbers, for example \`51.5,\`, or when ${NO_NEED_500}. The body is the site's HTML error page.`,
+          ),
+        },
+      },
+    },
+    "/locations/": {
+      get: {
+        operationId: "listLocations",
+        tags: ["Locations"],
+        summary: "List all food bank locations",
+        description:
+          "Every location of every open food bank. Food banks' main addresses are not included: see /foodbanks/ for those. With `format=geojson`, a FeatureCollection with one Point per location instead.",
+        parameters: [formatParam(["json", "xml", "yaml", "geojson"], "json", FORMAT_DESCRIPTION)],
+        responses: {
+          "200": ok(
+            "All locations of open food banks.",
+            { oneOf: [arrayOf(ref("Location")), ref("LocationsFeatureCollection")] },
+            SECONDS_IN_MONTH,
+          ),
+          "400": BAD_REQUEST,
+        },
+      },
+    },
+    "/locations/search/": {
+      get: {
+        operationId: "searchLocations",
+        tags: ["Locations"],
+        summary: "Find the nearest food banks and locations",
+        description:
+          "The twenty places nearest a point, closest first, mixing open food banks' main addresses (`type: organisation`) and their locations (`type: location`). Give the point as `lat_lng`, or as an `address` to geocode. If both are given, `lat_lng` is used. A point outside the UK returns 400.",
+        parameters: [
+          { $ref: "#/components/parameters/SearchLatLng" },
+          { $ref: "#/components/parameters/SearchAddress" },
+          formatParam(["json", "xml", "yaml"], "json", "Response format. GeoJSON is not available for searches. Any other value returns an empty 400."),
+        ],
+        responses: {
+          "200": ok("The nearest food banks and locations, closest first.", arrayOf(ref("LocationSearchResult")), SECONDS_IN_DAY),
+          "400": BAD_REQUEST,
+          "500": serverError(SEARCH_500_LOOSE),
+        },
+      },
+    },
+    "/donationpoints/": {
+      get: {
+        operationId: "listDonationPoints",
+        tags: ["Donation points"],
+        summary: "List all donation points",
+        description:
+          "Every open donation point as GeoJSON, followed by one feature for each open food bank that has a separate delivery address for donations. For a delivery address only the Point is at the delivery address; the other properties are the food bank's own. Only GeoJSON is available: it is the default here, and any other `format` returns 400.",
+        parameters: [formatParam(["geojson"], "geojson", "Response format. Only `geojson` is accepted; any other value returns an empty 400.")],
+        responses: {
+          "200": ok("All open donation points.", ref("DonationPointsFeatureCollection"), SECONDS_IN_WEEK, false),
+          "400": BAD_REQUEST,
+        },
+      },
+    },
+    "/donationpoints/search/": {
+      get: {
+        operationId: "searchDonationPoints",
+        tags: ["Donation points"],
+        summary: "Find the nearest donation points",
+        description:
+          "The twenty places nearest a point where food can be donated, closest first, mixing donation points (`type: donationpoint`) and food bank locations that accept donations (`type: location`). Give the point as `lat_lng`, or as an `address` to geocode. If both are given, `lat_lng` is used. A point outside the UK returns 400. In XML, each item's element is named `None`.",
+        parameters: [
+          { $ref: "#/components/parameters/SearchLatLng" },
+          { $ref: "#/components/parameters/SearchAddress" },
+          formatParam(["json", "xml", "yaml"], "json", "Response format. GeoJSON is not available for searches. Any other value returns an empty 400."),
+        ],
+        responses: {
+          "200": ok("The nearest donation points, closest first.", arrayOf(ref("DonationPointSearchResult")), SECONDS_IN_DAY),
+          "400": BAD_REQUEST,
+          "500": serverError(SEARCH_500_LOOSE),
+        },
+      },
+    },
+    "/needs/": {
+      get: {
+        operationId: "listNeeds",
+        tags: ["Needs"],
+        summary: "List the latest needs",
+        description:
+          "The 100 published needs Give Food found most recently, across all food banks, ordered by `found`, newest first. Publishing does not move a need: one found days ago and published today is placed by when it was found.",
+        parameters: [formatParam(["json", "xml", "yaml"], "json", FORMAT_DESCRIPTION)],
+        responses: {
+          "200": ok("The latest needs, newest `found` first.", arrayOf(ref("Need")), SECONDS_IN_HOUR),
+          "400": BAD_REQUEST,
+        },
+      },
+    },
+    "/need/{id}/": {
+      get: {
+        operationId: "getNeed",
+        tags: ["Needs"],
+        summary: "Get one need",
+        description: "A single need, by its id.",
+        parameters: [
+          { $ref: "#/components/parameters/NeedId" },
+          formatParam(["json", "xml", "yaml"], "json", FORMAT_DESCRIPTION),
+        ],
+        responses: {
+          "200": ok("The need.", ref("Need"), SECONDS_IN_DAY),
+          "400": BAD_REQUEST,
+          "404": NOT_FOUND,
+        },
+      },
+    },
+    "/constituencies/": {
+      get: {
+        operationId: "listConstituencies",
+        tags: ["Constituencies"],
+        summary: "List all parliamentary constituencies",
+        description: "Every UK parliamentary constituency, in no particular order.",
+        parameters: [formatParam(["json", "xml", "yaml"], "json", FORMAT_DESCRIPTION)],
+        responses: {
+          "200": ok("All parliamentary constituencies.", arrayOf(ref("ConstituencySummary")), SECONDS_IN_DAY),
+          "400": BAD_REQUEST,
+        },
+      },
+    },
+    "/constituency/{slug}/": {
+      get: {
+        operationId: "getConstituency",
+        tags: ["Constituencies"],
+        summary: "Get one parliamentary constituency",
+        description:
+          "A parliamentary constituency and the open food banks and food bank locations in it, each with its latest need. With `format=geojson`, a FeatureCollection of those places followed by the constituency's boundary.",
+        parameters: [
+          { $ref: "#/components/parameters/ConstituencySlug" },
+          formatParam(["json", "xml", "yaml", "geojson"], "json", FORMAT_DESCRIPTION),
+        ],
+        responses: {
+          "200": ok(
+            "The constituency.",
+            { oneOf: [ref("Constituency"), ref("ConstituencyFeatureCollection")] },
+            SECONDS_IN_WEEK,
+          ),
+          "400": BAD_REQUEST,
+          "404": NOT_FOUND,
+          "500": serverError(
+            `Sent when ${NO_NEED_500}, or with \`format=geojson\` when no boundary is stored for the constituency. The body is the site's HTML error page.`,
+          ),
+        },
+      },
+    },
+  },
+  components: {
+    parameters: {
+      FoodbankSlug: {
+        name: "slug",
+        in: "path",
+        required: true,
+        description: "The food bank's slug, as given in `slug` fields and in Give Food URLs.",
+        schema: ref("FoodbankSlug"),
+        example: "sid-valley",
+      },
+      ConstituencySlug: {
+        name: "slug",
+        in: "path",
+        required: true,
+        description: "The constituency's slug, as given by /constituencies/.",
+        schema: ref("Slug"),
+        example: "north-norfolk",
+      },
+      NeedId: {
+        name: "id",
+        in: "path",
+        required: true,
+        description: "The need's id, with or without dashes. An id that matches no need returns 404.",
+        schema: {
+          type: "string",
+          pattern: "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[0-9a-fA-F]{32})$",
+        },
+        example: "5bf9e5e3-0158-476f-82f6-145c547092a2",
+      },
+      SearchLatLng: {
+        name: "lat_lng",
+        in: "query",
+        required: false,
+        description:
+          "The point to search from, as latitude and longitude separated by a comma. Required unless `address` is given. Must be inside the UK (latitude 49.1 to 61.061, longitude -14.015517 to 2.0919117), or the response is 400. A value that is not two numbers separated by a comma is not always a 400: see each endpoint's 500 response.",
+        schema: ref("LatLng"),
+        example: "51.178889,-1.826111",
+      },
+      SearchAddress: {
+        name: "address",
+        in: "query",
+        required: false,
+        description:
+          "An address, place name or postcode to search from, geocoded with Google Maps. Required unless `lat_lng` is given, and ignored when it is. \",UK\" is appended before geocoding, so an address Google does not recognise usually resolves to the middle of the UK and returns the places nearest there rather than an error. Only an outright geocoding failure returns 400.",
+        schema: { type: "string" },
+        example: "12 Millbank, Westminster, London SW1P 4QE",
+      },
+    },
+    headers: {
+      AccessControlAllowOrigin: {
+        description: "Every successful response can be read cross-origin. Error responses do not carry this header.",
+        schema: { type: "string", const: "*" },
+      },
+    },
+    responses: {
+      BadRequest: {
+        description:
+          "Empty body. Sent when `format` is not allowed for the endpoint, or a search has no usable point: neither `lat_lng` nor `address`, a point outside the UK, or a geocoding failure.",
+      },
+      NotFound: {
+        description: "No such item. The body is the site's HTML 404 page.",
+        content: { "text/html": { schema: { type: "string" } } },
+      },
+      ServerError: {
+        description:
+          "Server error, for inputs the original API also failed on. The body is the site's HTML error page, and there is no CORS header.",
+        content: { "text/html": { schema: { type: "string" } } },
+      },
+    },
+    schemas: {
+      // --- scalars -----------------------------------------------------------
+      Uuid: { type: "string", format: "uuid", description: "Unique identifier.", example: "d3268f14-4e5f-4f3d-8e3a-9b0c5d6e7f8a" },
+      NeedId: { type: "string", format: "uuid", description: "Unique identifier of a need.", example: "5bf9e5e3-0158-476f-82f6-145c547092a2" },
+      Slug: { type: "string", pattern: "^[-a-zA-Z0-9_]+$", description: "URL-safe name.", example: "north-norfolk" },
+      FoodbankSlug: { type: "string", pattern: "^[-a-zA-Z0-9_]+$", description: "URL-safe name of the food bank.", example: "sid-valley" },
+      LatLng: {
+        type: "string",
+        pattern: "^-?[0-9]+(\\.[0-9]+)?,-?[0-9]+(\\.[0-9]+)?$",
+        description: "Latitude and longitude in decimal degrees, separated by a comma.",
+        example: "50.6895,-3.2405",
+      },
+      Timestamp: {
+        type: "string",
+        pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{3})?$",
+        description:
+          "UTC date and time in ISO 8601 form, without an offset, truncated to the millisecond. The fraction is left out only when the stored microseconds are all zero, so `.000` can appear.",
+        example: "2026-11-28T15:19:16.847",
+      },
+      ConstituencyUrls: obj(
+        {
+          self: url("API URL of the parliamentary constituency."),
+          html: url("Give Food page for the parliamentary constituency."),
+        },
+        undefined,
+        { description: CONSTITUENCY_URLS_NOTE },
+      ),
+      PointGeometry: obj(
+        {
+          type: { type: "string", const: "Point" },
+          coordinates: {
+            type: "array",
+            description: "Longitude then latitude, as GeoJSON requires.",
+            items: { type: "number" },
+            minItems: 2,
+            maxItems: 2,
+          },
+        },
+        undefined,
+        { description: "A GeoJSON Point." },
+      ),
+      Politics: obj(politicsProperties("the place"), undefined, {
+        description: "The place's parliamentary constituency, MP and local government areas.",
+      }),
+
+      // --- food banks --------------------------------------------------------
+      Foodbank: obj(
+        {
+          id: ref("Uuid"),
+          name: str('Full name of the food bank: the stored name with " Foodbank" appended, for example "Sid Valley Foodbank". Nine names on a fixed list, such as "Salvation Army" and "Family Food Bank", are used unchanged. Nothing else is checked, so a name can end up containing "Foodbank" twice.'),
+          alt_name: nullable("string", "Alternative name, for example in Welsh."),
+          slug: ref("FoodbankSlug"),
+          phone: nullable("string", "Phone number."),
+          secondary_phone: nullable("string", "Second phone number."),
+          email: str("Contact email address.", { format: "email" }),
+          address: str(FULL_ADDRESS),
+          postcode: str("Postcode."),
+          closed: { type: "boolean", description: "Always false here: only open food banks are listed." },
+          country: str("Country, or Crown dependency, the food bank is in.", {
+            examples: ["England", "Scotland", "Wales", "Northern Ireland", "Isle of Man", "Jersey", "Guernsey"],
+          }),
+          lat_lng: ref("LatLng"),
+          network: nullable("string", "Food bank network: Trussell, IFAN or Independent."),
+          created: { $ref: "#/components/schemas/Timestamp", description: "When Give Food first added the food bank." },
+          urls: foodbankUrls(false),
+          charity,
+          politics: { $ref: "#/components/schemas/Politics", description: "Where the food bank's main address is." },
+        },
+        undefined,
+        { description: "A food bank, as listed by /foodbanks/." },
+      ),
+      FoodbankDetail: obj(
+        {
+          id: ref("Uuid"),
+          name: str("Name of the food bank, without the \"Foodbank\" suffix that /foodbanks/ adds."),
+          alt_name: nullable("string", "Alternative name, for example in Welsh."),
+          slug: ref("FoodbankSlug"),
+          phone: nullable("string", "Phone number."),
+          secondary_phone: nullable("string", "Second phone number."),
+          email: str("Contact email address.", { format: "email" }),
+          address: str(FULL_ADDRESS),
+          postcode: str("Postcode."),
+          closed: { type: "boolean", description: "Whether the food bank has closed." },
+          lat_lng: ref("LatLng"),
+          network: nullable("string", "Food bank network: Trussell, IFAN or Independent."),
+          created: { $ref: "#/components/schemas/Timestamp", description: "When Give Food first added the food bank." },
+          urls: foodbankUrls(true),
+          charity,
+          delivery_address: nullable("string", "Separate address for delivering donations, or an empty string or null when there isn't one."),
+          delivery_lat_lng: {
+            anyOf: [ref("LatLng"), { type: "null" }],
+            description: "Latitude and longitude of the delivery address, or null.",
+          },
+          locations: arrayOf(ref("FoodbankDetailLocation"), "All of the food bank's locations, sorted by name. Closed ones are included, and nothing marks them as closed."),
+          donationpoints: arrayOf(ref("FoodbankDetailDonationPoint"), "All of the food bank's donation points, sorted by name. Closed ones are included, and nothing marks them as closed."),
+          politics: obj(
+            (({ mp_parl_id: _omitted, ...rest }) => rest)(politicsProperties("the food bank's main address")),
+            undefined,
+            { description: "Where the food bank's main address is. Unlike every other politics object, this one has no mp_parl_id." },
+          ),
+          need: obj(
+            {
+              id: ref("NeedId"),
+              needs: str(ITEM_LIST),
+              excess: nullable("string", EXCESS_LIST),
+              created: {
+                $ref: "#/components/schemas/Timestamp",
+                description: "When Give Food found the need. Called `found` on every other endpoint.",
+              },
+              self: url("API URL of the need."),
+            },
+            undefined,
+            { description: "The food bank's most recently published need." },
+          ),
+          nearby_foodbanks: arrayOf(
+            ref("NearbyFoodbank"),
+            "Up to ten nearby open food banks, closest first. The eleven open food banks nearest this one are ranked and the first is dropped, which is normally this food bank itself. A closed food bank is not among the candidates, so for one of those the list leaves out the nearest open food bank and holds the second to eleventh nearest.",
+          ),
+        },
+        undefined,
+        {
+          description:
+            "A food bank, as returned by /foodbank/{slug}/. Unlike /foodbanks/, there is no top-level `country`, and `name` has no suffix.",
+        },
+      ),
+      FoodbankDetailLocation: obj(
+        {
+          id: ref("Uuid"),
+          name: str("Name of the location."),
+          slug: ref("Slug"),
+          address: str(LOCATION_ADDRESS),
+          postcode: nullable("string", "Postcode."),
+          lat_lng: ref("LatLng"),
+          phone: nullable("string", "The location's own phone number, if it has one."),
+          is_donation_point: nullable("boolean", "Whether donations can be dropped off here."),
+          politics: {
+            $ref: "#/components/schemas/Politics",
+            description: "Where the location is. Note that `mp_parl_id` here is the parent food bank's, not the location's own.",
+          },
+        },
+        undefined,
+        { description: "A location in /foodbank/{slug}/." },
+      ),
+      FoodbankDetailDonationPoint: obj(
+        {
+          id: ref("Uuid"),
+          name: str("Name of the donation point."),
+          slug: ref("Slug"),
+          address: str(FULL_ADDRESS),
+          postcode: str("Postcode."),
+          lat_lng: ref("LatLng"),
+          phone: nullable("string", "Phone number."),
+          url: { type: ["string", "null"], format: "uri", description: "Website of the donation point." },
+          opening_hours: nullable("string", "Opening hours, one day per line."),
+          wheelchair_accessible: nullable("boolean", "Whether the donation point is wheelchair accessible, or null if unknown."),
+          politics: { $ref: "#/components/schemas/Politics", description: "Where the donation point is." },
+        },
+        undefined,
+        { description: "A donation point in /foodbank/{slug}/." },
+      ),
+      NearbyFoodbank: obj(
+        {
+          name: str("Name of the food bank."),
+          slug: ref("FoodbankSlug"),
+          urls: foodbankUrls(false),
+          address: str(FULL_ADDRESS),
+          lat_lng: ref("LatLng"),
+        },
+        undefined,
+        { description: "A nearby food bank in /foodbank/{slug}/." },
+      ),
+      FoodbankSearchResult: obj(
+        {
+          id: ref("Uuid"),
+          name: str("Name of the food bank, without a \"Foodbank\" suffix."),
+          alt_name: nullable("string", "Alternative name, for example in Welsh."),
+          slug: ref("FoodbankSlug"),
+          phone: nullable("string", "Phone number."),
+          secondary_phone: nullable("string", "Second phone number."),
+          email: str("Contact email address.", { format: "email" }),
+          address: str(FULL_ADDRESS),
+          postcode: str("Postcode."),
+          lat_lng: ref("LatLng"),
+          distance_m: { type: "integer", minimum: 0, description: "Distance from the search point in metres, rounded down." },
+          distance_mi: { type: "number", minimum: 0, description: "Distance from the search point in miles, to two decimal places." },
+          needs: needSummary,
+          urls: foodbankUrls(true),
+          charity,
+          politics: { $ref: "#/components/schemas/Politics", description: "Where the food bank's main address is." },
+        },
+        undefined,
+        { description: "A food bank found by /foodbanks/search/." },
+      ),
+
+      // --- locations ---------------------------------------------------------
+      Location: obj(
+        {
+          id: ref("Uuid"),
+          name: str("Name of the location."),
+          slug: ref("Slug"),
+          phone: nullable("string", "Phone number: the location's own, or else its food bank's."),
+          email: str("Email address: the location's own, or else its food bank's.", { format: "email" }),
+          address: str(LOCATION_ADDRESS),
+          postcode: nullable("string", "Postcode."),
+          lat_lng: ref("LatLng"),
+          urls: obj({ html: url("Give Food page for the location.") }),
+          foodbank: foodbankRef(false),
+          politics: { $ref: "#/components/schemas/Politics", description: "Where the location is." },
+        },
+        undefined,
+        { description: "A food bank location, as listed by /locations/." },
+      ),
+      LocationSearchResult: obj(
+        {
+          id: ref("Uuid"),
+          type: {
+            type: "string",
+            enum: ["organisation", "location"],
+            description: "`organisation` for a food bank's main address, `location` for one of its other locations.",
+          },
+          slug: ref("Slug"),
+          name: str("Name of the food bank or location."),
+          lat_lng: ref("LatLng"),
+          distance_m: { type: "integer", minimum: 0, description: "Distance from the search point in metres, rounded down." },
+          distance_mi: { type: "number", minimum: 0, description: "Distance from the search point in miles, to two decimal places." },
+          address: str(`For an \`organisation\`: ${FULL_ADDRESS} For a \`location\`: ${LOCATION_ADDRESS}`),
+          postcode: nullable("string", "Postcode."),
+          politics: { $ref: "#/components/schemas/Politics", description: "Where the food bank or location is." },
+          phone: nullable("string", "Phone number. For a location, its own or else its food bank's."),
+          email: str("Email address. For a location, its own or else its food bank's.", { format: "email" }),
+          needs: needSummary,
+          foodbank: {
+            ...foodbankRef(true),
+            description: "The food bank. For an `organisation` result, this is the result itself.",
+          },
+          urls: obj({
+            html: url("Give Food page for the food bank or location."),
+            homepage: url("The food bank's own website, with a ref=givefood.org.uk query parameter added."),
+          }),
+        },
+        undefined,
+        { description: "A place found by /locations/search/." },
+      ),
+
+      // --- donation points ---------------------------------------------------
+      DonationPointSearchResult: obj(
+        {
+          id: ref("Uuid"),
+          type: {
+            type: "string",
+            enum: ["donationpoint", "location"],
+            description: "`donationpoint` for a donation point, `location` for a food bank location that accepts donations.",
+          },
+          slug: ref("Slug"),
+          name: str("Name of the donation point or location."),
+          lat_lng: ref("LatLng"),
+          distance_m: { type: "integer", minimum: 0, description: "Distance from the search point in metres, rounded down." },
+          distance_mi: { type: "number", minimum: 0, description: "Distance from the search point in miles, to two decimal places." },
+          address: str(`For a \`donationpoint\`: ${FULL_ADDRESS} For a \`location\`: ${LOCATION_ADDRESS}`),
+          postcode: nullable("string", "Postcode."),
+          politics: { $ref: "#/components/schemas/Politics", description: "Where the donation point or location is." },
+          needs: { ...needSummary, description: "The latest need of the food bank the place collects for." },
+          foodbank: { ...foodbankRef(false), description: "The food bank the place collects for." },
+          phone: nullable("string", "Phone number. For a location, its own or else its food bank's."),
+          email: str("Email address: the location's own, or else its food bank's. Only present when `type` is `location`.", {
+            format: "email",
+          }),
+          urls: obj(
+            {
+              html: url("Give Food page for the donation point or location."),
+              homepage: url("Website of the donation point. Only present for a donation point that has one."),
+            },
+            ["html"],
+          ),
+        },
+        ["id", "type", "slug", "name", "lat_lng", "distance_m", "distance_mi", "address", "postcode", "politics", "needs", "foodbank", "phone", "urls"],
+        { description: "A place found by /donationpoints/search/." },
+      ),
+
+      // --- needs -------------------------------------------------------------
+      Need: obj(
+        {
+          id: ref("NeedId"),
+          found: { $ref: "#/components/schemas/Timestamp", description: "When Give Food found the need." },
+          foodbank: obj({
+            name: nullable("string", "Name of the food bank."),
+            slug: str(
+              "Made from the food bank's name: lowercased, with each run of characters other than a-z and 0-9 replaced by a hyphen. Usually the same as the food bank's slug, but not always (an apostrophe becomes a hyphen, for example), and then the two URLs below return 404.",
+            ),
+            urls: obj({
+              self: url("API URL of the food bank, built from `slug`."),
+              html: url("Give Food page for the food bank, built from `slug`."),
+            }),
+          }),
+          needs: str(ITEM_LIST),
+          excess: nullable("string", EXCESS_LIST),
+          self: url("API URL of the need."),
+        },
+        undefined,
+        { description: "A list of items a food bank asked to have donated, at one point in time." },
+      ),
+
+      // --- constituencies ----------------------------------------------------
+      ConstituencySummary: obj(
+        {
+          name: nullable("string", "Name of the parliamentary constituency."),
+          slug: ref("Slug"),
+          country: nullable("string", "Country the constituency is in."),
+          urls: obj({
+            self: url("API URL of the parliamentary constituency."),
+            html: url("Give Food page for the parliamentary constituency."),
+          }),
+        },
+        undefined,
+        { description: "A parliamentary constituency, as listed by /constituencies/." },
+      ),
+      Constituency: obj(
+        {
+          name: nullable("string", "Name of the parliamentary constituency."),
+          slug: ref("Slug"),
+          foodbanks: arrayOf(
+            ref("ConstituencyFoodbank"),
+            "Open food banks whose main address is in the constituency, followed by open food bank locations in it. Neither group is sorted.",
+          ),
+        },
+        undefined,
+        { description: "A parliamentary constituency, as returned by /constituency/{slug}/." },
+      ),
+      ConstituencyFoodbank: obj(
+        {
+          name: str("Name of the food bank or location."),
+          slug: ref("Slug"),
+          lat_lng: ref("LatLng"),
+          needs: str(`${ITEM_LIST} For a location, this is its food bank's.`),
+          excess: nullable("string", EXCESS_LIST),
+          urls: obj({
+            self: url("API URL of the food bank, built from `slug`. For a location, `slug` is the location's own, so this URL is wrong and normally returns 404."),
+            html: url("Give Food page for the food bank, built from `slug`. Wrong for a location, as with `self`."),
+            homepage: url("The food bank's own website. For a location, its food bank's."),
+            shopping_list: url("The food bank's page listing what it needs donated. For a location, its food bank's."),
+            map: url("PNG map, built from `slug`. Wrong for a location, as with `self`."),
+          }),
+        },
+        undefined,
+        { description: "A food bank or food bank location in /constituency/{slug}/. Nothing in the object says which it is." },
+      ),
+
+      // --- GeoJSON -----------------------------------------------------------
+      FoodbanksFeatureCollection: featureCollection(
+        "FoodbanksFeatureCollection",
+        pointFeature(
+          obj({
+            name: str("Name of the food bank, without a \"Foodbank\" suffix."),
+            slug: ref("FoodbankSlug"),
+            address: str(FULL_ADDRESS),
+            country: str("Country, or Crown dependency, the food bank is in."),
+            url: url("Give Food page for the food bank."),
+            json: url("API URL of the food bank."),
+            network: nullable("string", "Food bank network: Trussell, IFAN or Independent."),
+            email: str("Contact email address.", { format: "email" }),
+            telephone: nullable("string", "Phone number."),
+            parliamentary_constituency: nullable("string", "Name of the parliamentary constituency."),
+          }),
+        ),
+        "/foodbanks/?format=geojson: one Point per open food bank.",
+      ),
+      FoodbankFeatureCollection: featureCollection(
+        "FoodbankFeatureCollection",
+        { anyOf: [ref("FoodbankFeature"), ref("FoodbankLocationFeature"), ref("FoodbankDonationPointFeature")] },
+        "/foodbank/{slug}/?format=geojson: the food bank itself, then all its locations, then all its donation points. Closed locations and donation points are included, and nothing marks them as closed.",
+      ),
+      FoodbankFeature: pointFeature(
+        obj({
+          name: str("Name of the food bank."),
+          slug: ref("FoodbankSlug"),
+          address: str(FULL_ADDRESS),
+          url: url("Give Food page for the food bank."),
+          network: nullable("string", "Food bank network: Trussell, IFAN or Independent."),
+          email: str("Contact email address.", { format: "email" }),
+          telephone: nullable("string", "Phone number."),
+          parliamentary_constituency: nullable("string", "Name of the parliamentary constituency."),
+        }),
+      ),
+      FoodbankLocationFeature: pointFeature(
+        obj({
+          name: str("Name of the location."),
+          slug: ref("Slug"),
+          address: str(LOCATION_ADDRESS),
+          url: url("Give Food page for the location."),
+          network: nullable("string", "Network of the location's food bank."),
+          email: str("Email address: the location's own, or else its food bank's.", { format: "email" }),
+          telephone: nullable("string", "Phone number: the location's own, or else its food bank's."),
+          parliamentary_constituency: nullable("string", "Name of the parliamentary constituency."),
+          is_donation_point: nullable("boolean", "Whether donations can be dropped off here."),
+        }),
+      ),
+      FoodbankDonationPointFeature: pointFeature(
+        obj({
+          name: str("Name of the donation point."),
+          slug: ref("Slug"),
+          address: str(FULL_ADDRESS),
+          url: url("Give Food page for the donation point."),
+          web: { type: ["string", "null"], format: "uri", description: "Website of the donation point." },
+          network: nullable("string", "Network of the donation point's food bank."),
+          telephone: nullable("string", "Phone number."),
+          opening_hours: nullable("string", "Opening hours, one day per line."),
+          wheelchair_accessible: nullable("boolean", "Whether the donation point is wheelchair accessible, or null if unknown."),
+          parliamentary_constituency: nullable("string", "Name of the parliamentary constituency."),
+          is_donation_point: { type: "boolean", const: true, description: "Always true." },
+        }),
+      ),
+      LocationsFeatureCollection: featureCollection(
+        "LocationsFeatureCollection",
+        pointFeature(
+          obj({
+            name: str('Full name of the location, followed by its food bank\'s full name, for example "Brixton, Norwood & Brixton Foodbank".'),
+            slug: ref("Slug"),
+            address: str(LOCATION_ADDRESS),
+            url: url("Give Food page for the location."),
+            network: nullable("string", "Network of the location's food bank."),
+            email: str("Email address: the location's own, or else its food bank's.", { format: "email" }),
+            telephone: nullable("string", "Phone number: the location's own, or else its food bank's."),
+            foodbank: str("Name of the location's food bank."),
+            foodbank_slug: ref("FoodbankSlug"),
+            foodbank_url: url("Give Food page for the location's food bank."),
+            parliamentary_constituency: nullable("string", "Name of the parliamentary constituency."),
+          }),
+        ),
+        "/locations/?format=geojson: one Point per location of an open food bank.",
+      ),
+      DonationPointsFeatureCollection: featureCollection(
+        "DonationPointsFeatureCollection",
+        pointFeature(
+          obj({
+            name: str('Name of the donation point. For a delivery address, the food bank\'s name followed by " delivery address".'),
+            slug: ref("Slug"),
+            address: str(`${FULL_ADDRESS} For a delivery address, this is the food bank's main address: only the geometry is at the delivery address.`),
+            url: url("Give Food page for the donation point, or for the food bank in the case of a delivery address."),
+            network: nullable("string", "Network of the food bank collected for."),
+            telephone: nullable("string", "Phone number. For a delivery address, the food bank's main phone number."),
+            web: {
+              anyOf: [{ type: "string", format: "uri" }, { type: "boolean", const: false }],
+              description:
+                "Website, with a ref=givefood.org.uk query parameter added. `false`, not null, when a donation point has no website.",
+            },
+            foodbank: str("Name of the food bank collected for."),
+            foodbank_slug: ref("FoodbankSlug"),
+            foodbank_url: url("Give Food page for the food bank collected for."),
+            parliamentary_constituency: nullable(
+              "string",
+              "Name of the parliamentary constituency. For a delivery address, the food bank's main address's constituency.",
+            ),
+          }),
+        ),
+        "/donationpoints/: one Point per open donation point, then one per open food bank delivery address.",
+      ),
+      ConstituencyFeatureCollection: featureCollection(
+        "ConstituencyFeatureCollection",
+        { anyOf: [ref("ConstituencyFoodbankFeature"), ref("ConstituencyBoundary")] },
+        "/constituency/{slug}/?format=geojson: a Point for each food bank and location in the constituency, in the same order as the JSON response, and finally the constituency's boundary.",
+      ),
+      ConstituencyFoodbankFeature: pointFeature(
+        obj({
+          name: str("Name of the food bank or location."),
+          slug: ref("Slug"),
+          needs: str(`${ITEM_LIST} For a location, this is its food bank's.`),
+          excess: nullable("string", EXCESS_LIST),
+          url: url("Give Food page for the food bank or location."),
+        }),
+      ),
+      ConstituencyBoundary: {
+        type: "object",
+        description:
+          "The constituency's boundary, exactly as Give Food stores it from the ONS boundary data: normally a GeoJSON Feature with a Polygon or MultiPolygon geometry and the ONS's own properties.",
+        properties: { type: { type: "string" } },
+        required: ["type"],
+      },
+    },
+  },
+};
+
+const BODY = JSON.stringify(API2_OPENAPI, null, 2);
+
+// The spec only changes with a deploy, and wrangler.jsonc's
+// cross_version_cache keeps cached responses across deploys, so the TTL is
+// the bound on how long an old spec outlives the code it describes. An hour,
+// like the busiest list endpoints, rather than a day. CORS is open so that
+// Swagger UI, editors and code generators hosted elsewhere can fetch it.
+export function api2OpenApi(_c: Context<AppEnv>): Response {
+  return new Response(BODY, {
+    headers: {
+      "Content-Type": "application/json",
+      "Access-Control-Allow-Origin": "*",
+      "Cache-Control": `public, max-age=${SECONDS_IN_HOUR}, s-maxage=${SECONDS_IN_HOUR}`,
+    },
+  });
+}
