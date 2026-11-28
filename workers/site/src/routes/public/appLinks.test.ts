@@ -182,27 +182,28 @@ describe("serving apple-app-site-association", () => {
 });
 
 describe("serving assetlinks.json", () => {
-  // The configured state, pinned. ANDROID_SHA256_CERT_FINGERPRINTS is empty
-  // until the Play Console fingerprint is supplied; when it is filled in,
-  // this test flips to expecting the 200 below.
-  if (ANDROID_SHA256_CERT_FINGERPRINTS.length === 0) {
-    it("404s through the real router while no fingerprint is configured", async () => {
-      // A statement with an empty sha256_cert_fingerprints can never verify.
-      // Better to be visibly absent than to look done.
-      const res = await get(ASSETLINKS, { redirect: "manual" });
-      expect(res.status).toBe(404);
-      expect(res.headers.get("Location")).toBeNull();
-      expect(res.headers.get("Content-Type")).toBe("text/html; charset=UTF-8");
-    });
-  } else {
-    it("is a 200 application/json through the real router with the configured fingerprints", async () => {
-      const res = await get(ASSETLINKS, { redirect: "manual" });
-      expect(res.status).toBe(200);
-      expect(res.headers.get("Location")).toBeNull();
-      expect(res.headers.get("Content-Type")).toBe("application/json");
-      expect(await res.json()).toStrictEqual(ISSUE_ASSETLINKS([...ANDROID_SHA256_CERT_FINGERPRINTS]));
-    });
-  }
+  // The app signing key fingerprint, transcribed from the assetlinks.json
+  // the Play Console's Deep links page generates for uk.org.givefood.android
+  // (pasted by Jason, 2026-11-28) -- not from the module, so a slipped
+  // character there fails here.
+  const PLAY_CONSOLE_FINGERPRINT = "8C:8F:6F:98:B1:CC:10:8D:4A:5B:89:B4:DF:CE:25:50:B8:C6:31:6B:A4:42:97:72:DE:C4:FE:E0:A5:20:A8:C1";
+
+  it("is a 200 application/json through the real router, carrying the Play Console fingerprint", async () => {
+    const res = await get(ASSETLINKS, { redirect: "manual" });
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Location")).toBeNull();
+    // Exactly application/json, as Android's verifier requires.
+    expect(res.headers.get("Content-Type")).toBe("application/json");
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=3600");
+    expect(await res.json()).toStrictEqual(ISSUE_ASSETLINKS([PLAY_CONSOLE_FINGERPRINT]));
+  });
+
+  it("answers HEAD too", async () => {
+    const res = await get(ASSETLINKS, { method: "HEAD" });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("application/json");
+  });
 
   // Both states of the handler, through a Hono app of the same shape as
   // index.ts's registration.

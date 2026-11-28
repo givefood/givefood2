@@ -47,10 +47,15 @@ export const ANDROID_PACKAGE = "uk.org.givefood.android";
 // certificate"; add the upload key's too if debug/internal builds should
 // verify). Upper-case hex pairs separated by colons.
 //
-// While this is empty /.well-known/assetlinks.json 404s: a statement with no
-// fingerprint can never verify, and publishing one would only make a broken
-// setup look finished.
-export const ANDROID_SHA256_CERT_FINGERPRINTS: readonly string[] = [];
+// The app signing key (Play App Signing), as shown on the Play Console's
+// Deep links page, supplied 2026-11-28.
+//
+// If this is ever emptied, /.well-known/assetlinks.json 404s: a statement
+// with no fingerprint can never verify, and publishing one would only make a
+// broken setup look finished.
+export const ANDROID_SHA256_CERT_FINGERPRINTS: readonly string[] = [
+  "8C:8F:6F:98:B1:CC:10:8D:4A:5B:89:B4:DF:CE:25:50:B8:C6:31:6B:A4:42:97:72:DE:C4:FE:E0:A5:20:A8:C1",
+];
 
 type Component = { "/": string; exclude?: true };
 
