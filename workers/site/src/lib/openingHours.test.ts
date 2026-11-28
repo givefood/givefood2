@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isOpen, openingHoursDays } from "./openingHours";
+import { isOpen, openingHoursDays, upcomingBankHolidays } from "./openingHours";
 
 // These two functions render the "Opening hours" fragment on every donation
 // point page (wfbnFoodbankDonationpointOpeninghours in
@@ -948,5 +948,105 @@ describe("isOpen", () => {
     vi.setSystemTime(new Date("2026-09-05T12:00:00+01:00")); // Saturday: Closed
     expect(isOpen(WEEK)).toBe(false);
     expect(isOpen(everyDay("Monday: By appointment only"))).toBeNull();
+  });
+});
+
+// The `bank_holidays` list on /api/2/foodbank/<slug>/'s donation points
+// (github #85). The apps show it as the same "Hours may vary" note the
+// /openinghours/ fragment shows, so the property that matters most is that
+// the two can never disagree: same data, same country mapping, same London
+// "today". The window is [today, today + days).
+describe("upcomingBankHolidays", () => {
+  // Christmas 2026 in England: Christmas Day is Friday the 25th, Boxing Day is
+  // the substitute Monday the 28th, New Year's Day is Friday 1 January.
+  it("lists the holidays inside the window, oldest first, as {date, title}", () => {
+    expect(upcomingBankHolidays("England", 8, new Date("2026-12-24T12:00:00Z"))).toEqual([
+      { date: "2026-12-25", title: "Christmas Day" },
+      { date: "2026-12-28", title: "Boxing Day" },
+    ]);
+  });
+
+  // Day 0 is today and day 7 the last one in an 8-day window; day 8 is out.
+  // From Friday 25 December, New Year's Day is 7 days on and 2nd January's
+  // Scottish substitute (Monday 4 January) is 10.
+  it("includes a holiday on the window's last day and excludes one the day after", () => {
+    const christmas = new Date("2026-12-25T12:00:00Z");
+    expect(upcomingBankHolidays("England", 8, christmas).map((h) => h.date)).toEqual([
+      "2026-12-25",
+      "2026-12-28",
+      "2027-01-01",
+    ]);
+    // The same instant a day later moves New Year's Day to day 6 and pulls
+    // nothing else in.
+    expect(upcomingBankHolidays("England", 8, new Date("2026-12-26T12:00:00Z")).map((h) => h.date)).toEqual([
+      "2026-12-28",
+      "2027-01-01",
+    ]);
+    // A day earlier, New Year's Day is day 8: just outside.
+    expect(upcomingBankHolidays("England", 8, new Date("2026-12-24T12:00:00Z")).map((h) => h.date)).not.toContain(
+      "2027-01-01",
+    );
+  });
+
+  it("includes today's holiday", () => {
+    expect(upcomingBankHolidays("England", 8, new Date("2026-12-25T23:59:00Z"))[0]).toEqual({
+      date: "2026-12-25",
+      title: "Christmas Day",
+    });
+  });
+
+  it("uses each country's own division", () => {
+    const newYear = new Date("2026-01-01T09:00:00Z");
+    expect(upcomingBankHolidays("England", 8, newYear)).toEqual([{ date: "2026-01-01", title: "New Year’s Day" }]);
+    expect(upcomingBankHolidays("Wales", 8, newYear)).toEqual(upcomingBankHolidays("England", 8, newYear));
+    expect(upcomingBankHolidays("Scotland", 8, newYear)).toEqual([
+      { date: "2026-01-01", title: "New Year’s Day" },
+      { date: "2026-01-02", title: "2nd January" },
+    ]);
+    const stPatricks = new Date("2026-03-16T09:00:00Z");
+    expect(upcomingBankHolidays("Northern Ireland", 8, stPatricks)).toEqual([{ date: "2026-03-17", title: "St Patrick’s Day" }]);
+    expect(upcomingBankHolidays("England", 8, stPatricks)).toEqual([]);
+  });
+
+  it("returns [] for a country with no division", () => {
+    const christmas = new Date("2026-12-25T12:00:00Z");
+    for (const country of [null, "Isle of Man", "Channel Islands", "england", "", "toString"]) {
+      expect(upcomingBankHolidays(country, 8, christmas)).toEqual([]);
+    }
+  });
+
+  it("returns [] when no holiday falls in the window", () => {
+    expect(upcomingBankHolidays("England", 8, new Date("2026-11-28T12:00:00Z"))).toEqual([]);
+  });
+
+  // The same London-midnight rollover the fragment uses (issue #60): at 00:30
+  // BST on the Summer bank holiday, the holiday is today, not tomorrow, and
+  // half an hour earlier it is tomorrow.
+  it("starts the window at London midnight, not UTC midnight", () => {
+    expect(upcomingBankHolidays("England", 1, new Date("2026-08-31T00:30:00+01:00"))).toEqual([
+      { date: "2026-08-31", title: "Summer bank holiday" },
+    ]);
+    expect(upcomingBankHolidays("England", 1, new Date("2026-08-30T23:30:00+01:00"))).toEqual([]);
+    expect(() => upcomingBankHolidays("England", 8, new UtcOnlyDate("2026-12-25T00:00:00Z"))).not.toThrow();
+  });
+
+  // Agrees with the fragment on every day the two windows share.
+  it("names the same holidays as openingHoursDays over its seven days", () => {
+    for (const start of ["2026-12-21T10:00:00Z", "2026-01-01T10:00:00Z", "2026-08-30T23:30:00Z", "2026-05-01T10:00:00Z"]) {
+      for (const country of ["England", "Scotland", "Northern Ireland"]) {
+        const now = new Date(start);
+        const fragment = openingHoursDays(WEEK, country, now)!.flatMap((d) => (d.holiday ? [d.holiday.title] : []));
+        expect(upcomingBankHolidays(country, 7, now).map((h) => h.title)).toEqual(fragment);
+      }
+    }
+  });
+
+  // Only the two documented fields, and a copy, so the API can't leak
+  // `notes`/`bunting` or let a caller edit the shared JSON.
+  it("returns fresh {date, title} objects, not the shared events", () => {
+    const [first] = upcomingBankHolidays("England", 8, new Date("2026-12-25T12:00:00Z"));
+    expect(Object.keys(first!)).toEqual(["date", "title"]);
+    first!.title = "changed";
+    expect(upcomingBankHolidays("England", 8, new Date("2026-12-25T12:00:00Z"))[0]!.title).toBe("Christmas Day");
   });
 });
