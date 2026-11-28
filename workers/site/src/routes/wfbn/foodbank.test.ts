@@ -1189,6 +1189,27 @@ describe("wfbnFoodbank -- the charity, network and FSA panels", () => {
     expect(jersey).not.toContain("charity_link");
   });
 
+  // The charity page 404s without a charity_name (newsCharity.ts's guard,
+  // pinned in newsCharity.test.ts), so a number with no name must not link
+  // to it. Bath is the production
+  // shape that used to: England, a number, no name -- armagh and 25 other
+  // real food banks linked to a 404 this way until this was fixed.
+  it("prints the charity number plainly when there is no charity name, whose page would 404", async () => {
+    const bath = await body("/needs/at/bath/");
+    expect(bath).toContain("Charity Registration 1170875");
+    expect(bath).not.toContain("charity_link");
+    expect(bath).not.toContain("/needs/at/bath/charity/");
+  });
+
+  // An empty string is no name either, matching newsCharity.ts's own
+  // `!foodbank.charity_name`.
+  it("treats an empty charity name as none", async () => {
+    db.prepare("UPDATE foodbank SET charity_name = '' WHERE slug = 'salisbury'").run();
+    const html = await body("/needs/at/salisbury/");
+    expect(html).toContain("Charity Registration 1130237");
+    expect(html).not.toContain("charity_link");
+  });
+
   // The same flag gates the Charity entry in the left-hand menu, which
   // additionally needs a charity_name. Both halves matter: Truro HAS a
   // charity_name and still gets no menu entry, because its country has no

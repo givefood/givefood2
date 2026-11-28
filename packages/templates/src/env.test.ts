@@ -640,7 +640,15 @@ describe("the blocktrans and autoescape extensions", () => {
     // this one assertion covers the extension, the catalogue and the
     // per-render url() together.
     const context = {
-      foodbank: { charity_number: "1103322", name: "Salisbury Foodbank", slug: "salisbury", network: "Trussell Trust" },
+      // charity_name too: the link needs one, because the charity page 404s
+      // without it.
+      foodbank: {
+        charity_number: "1103322",
+        charity_name: "Salisbury Foodbank Trust",
+        name: "Salisbury Foodbank",
+        slug: "salisbury",
+        network: "Trussell Trust",
+      },
       has_charity_details: true,
       network_url: "https://www.trussell.org.uk",
     };
