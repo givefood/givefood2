@@ -197,6 +197,7 @@ interface FoodbankSeed {
   phoneNumber?: string | null;
   secondaryPhoneNumber?: string | null;
   facebookPage?: string | null;
+  charityName?: string | null;
   isClosed?: 0 | 1;
   latestNeedId?: number | null;
 }
@@ -208,7 +209,7 @@ function seedFoodbank(s: FoodbankSeed): void {
        charity_name, facebook_page, contact_email, phone_number, secondary_phone_number, url,
        shopping_list_url, address_is_administrative, is_closed, no_locations, no_donation_points,
        days_between_needs, latest_need_id, created, modified)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, NULL, ?, ?, ?, ?, ?, ?, 0, ?, 0, 0, 14, ?,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, 0, 14, ?,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
@@ -224,6 +225,7 @@ function seedFoodbank(s: FoodbankSeed): void {
     s.lng,
     s.deliveryAddress ?? null,
     s.network ?? null,
+    s.charityName ?? null,
     s.facebookPage ?? null,
     s.contactEmail ?? `info@${s.slug}.invalid`,
     s.phoneNumber ?? null,
@@ -330,6 +332,7 @@ function seed(): void {
     phoneNumber: "01722 580180",
     secondaryPhoneNumber: "07700 900123",
     facebookPage: "salisburyfoodbank",
+    charityName: "Salisbury Foodbank Trust",
     latestNeedId: 101,
   });
   seedNeed({ id: 101, foodbankId: 1, changeText: "Tinned soup\n\nLong life milk\nNappies (size 5)", excess: "Baked beans\n\nPasta" });
@@ -541,7 +544,8 @@ describe("mdFoodbank -- the whole document", () => {
         "- [Locations](/md/needs/at/salvation-army/locations/)\n" +
         "- [Donation points](/md/needs/at/salvation-army/donationpoints/)\n" +
         "- [News](/md/needs/at/salvation-army/news/)\n" +
-        "- [Charity](/md/needs/at/salvation-army/charity/)\n" +
+        // No Charity entry: this row has no charity_name, so its charity
+        // page 404s -- see the Links tests below.
         "- [Nearby](/md/needs/at/salvation-army/nearby/)\n" +
         "\n",
     );
@@ -589,6 +593,24 @@ describe("mdFoodbank -- the need gate, which takes the excess list down with it"
   // address and the links all still render -- which is the point of the page
   // for a food bank whose needs are unknown. The HTML twin swaps in a whole
   // different block here; the markdown one just omits two sections.
+  // The Charity entry links md/newsCharity.ts's page, which 404s unless the
+  // food bank has a charity_name AND a country in CHARITY_DETAIL_COUNTRIES.
+  // Django linked it for every food bank regardless: 222 open food banks'
+  // /md/ pages linked to a 404 on 2026-11-28.
+  it("links the charity page only when it exists", async () => {
+    expect(await body("/md/needs/at/salisbury/")).toContain("- [Charity](/md/needs/at/salisbury/charity/)\n");
+    expect(await body("/md/needs/at/wilton/")).not.toContain("[Charity]");
+
+    db.prepare("UPDATE foodbank SET charity_name = '' WHERE slug = 'salisbury'").run();
+    expect(await body("/md/needs/at/salisbury/")).not.toContain("[Charity]");
+
+    db.prepare("UPDATE foodbank SET charity_name = 'Salisbury Foodbank Trust', country = 'Jersey' WHERE slug = 'salisbury'").run();
+    const jersey = await body("/md/needs/at/salisbury/");
+    expect(jersey).not.toContain("[Charity]");
+    // The list still closes cleanly: News straight on to Nearby.
+    expect(jersey).toContain("- [News](/md/needs/at/salisbury/news/)\n- [Nearby](/md/needs/at/salisbury/nearby/)\n");
+  });
+
   it("keeps the address, contact and links sections on a sentinel page", async () => {
     const md = await body("/md/needs/at/truro/");
 

@@ -965,6 +965,25 @@ describe("wfbnFoodbankLocation -- the rendered page", () => {
   });
 });
 
+// charitynetwork.njk is shared with the food bank page, and so is its rule:
+// the charity number links to the food bank's charity page only when that
+// page exists, which needs a charity_name (newsCharity.ts 404s without one)
+// as well as a UK country.
+describe("wfbnFoodbankLocation -- the charity link", () => {
+  it("links the parent's charity number when it has a charity name", async () => {
+    expect(await body("/needs/at/salisbury/amesbury/")).toContain(
+      '<a href="/needs/at/salisbury/charity/" id="charity_link">1147244</a>',
+    );
+  });
+
+  it("prints the number plainly when the parent has no charity name, whose page would 404", async () => {
+    db.prepare("UPDATE foodbank SET charity_name = NULL WHERE slug = 'salisbury'").run();
+    const html = await body("/needs/at/salisbury/amesbury/");
+    expect(html).toContain("Charity Registration 1147244");
+    expect(html).not.toContain("charity_link");
+  });
+});
+
 describe("wfbnFoodbankLocation -- locale", () => {
   // fullNameLocaleAware, end to end and in the two shapes that differ: cy
   // PREFIXES "Banc Bwyd" when there is no alt_name, and returns the alt_name

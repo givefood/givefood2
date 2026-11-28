@@ -5,12 +5,20 @@
    branch regardless of the real name. Found only by seeding a real
    non-"Salvation Army" foodbank locally and seeing the wrong branch
    render; every "not X == Y" in a ported template needs the same
-   explicit parens. #}
+   explicit parens.
+
+   The charity link needs `foodbank.charity_name` as well as
+   has_charity_details, as the Charity entry in menu.njk already did: the
+   page it points at (routes/wfbn/newsCharity.ts) 404s without a name. Until
+   November 2026 this checked only the country, and every food bank with a
+   charity number but no name linked to a 404 -- 26 of them in production on
+   2026-11-28, four open (armagh among them). Their number is now printed as
+   plain text, like a food bank outside the register countries. #}
 {% if foodbank.charity_number %}
     <br>
     {% if not (foodbank.name == "Salvation Army") %}
         <p>
-            {% if has_charity_details %}
+            {% if foodbank.charity_name and has_charity_details %}
                 {% set charity_url = url('wfbn:foodbank_charity', foodbank.slug) %}{% blocktrans with charity_url=charity_url charity_number=foodbank.charity_number %}Charity Registration <a href="{{ charity_url }}" id="charity_link">{{ charity_number }}</a>{% endblocktrans %}<br>
             {% else %}
                 {% blocktrans with charity_number=foodbank.charity_number %}Charity Registration {{ charity_number }}{% endblocktrans %}<br>
