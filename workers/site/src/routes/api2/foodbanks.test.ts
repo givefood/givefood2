@@ -161,24 +161,31 @@ interface FoodbankSeed {
   // for why a fixture where they always agree cannot see which one the
   // handler reads.
   latLng?: string;
+  // The github #83 columns. Defaults: Trussell, England, no charity name, no
+  // Facebook page, a visitable address.
+  network?: string | null;
+  country?: string;
+  charityName?: string | null;
+  facebookPage?: string | null;
+  addressIsAdministrative?: 0 | 1;
 }
 
 function seedFoodbank(s: FoodbankSeed): void {
   db.prepare(
     `INSERT INTO foodbank
        (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng, latitude, longitude,
-        delivery_address, delivery_lat_lng, network, charity_number, contact_email,
+        delivery_address, delivery_lat_lng, network, charity_number, charity_name, facebook_page, contact_email,
         phone_number, secondary_phone_number, url, shopping_list_url,
         parliamentary_constituency_id, parliamentary_constituency_name, parliamentary_constituency_slug,
         mp, mp_party, mp_parl_id, ward, district,
         charity_just_foodbank, address_is_administrative, is_closed, no_locations, days_between_needs,
         latest_need_id, created, modified)
-     VALUES (?, ?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', ?, ?, ?,
-        '2 Depot Way', '51.0700,-1.8000', 'Trussell Trust', ?, ?,
+     VALUES (?, ?, ?, ?, ?, '1 High Street', 'SP1 1AA', ?, ?, ?, ?,
+        '2 Depot Way', '51.0700,-1.8000', ?, ?, ?, ?, ?,
         '01722 411900', '01722 411901', ?, ?,
         41, 'Salisbury', 'salisbury',
         'John Glen', 'Conservative', 4051, 'Bemerton Ward', 'Salisbury District',
-        0, 0, ?, 0, 14,
+        0, ?, ?, 0, 14,
         ?, ?, ?)`,
   ).run(
     s.id,
@@ -186,13 +193,18 @@ function seedFoodbank(s: FoodbankSeed): void {
     s.name,
     s.altName === undefined ? null : s.altName,
     s.slug,
+    s.country ?? "England",
     s.latLng ?? `${s.latitude},${s.longitude}`,
     s.latitude,
     s.longitude,
+    s.network === undefined ? "Trussell" : s.network,
     s.charityNumber === undefined ? "1130136" : s.charityNumber,
+    s.charityName === undefined ? null : s.charityName,
+    s.facebookPage === undefined ? null : s.facebookPage,
     `info@${s.slug}.invalid`,
     `https://${s.slug}.invalid/`,
     `https://${s.slug}.invalid/list/`,
+    s.addressIsAdministrative ?? 0,
     s.isClosed ?? 0,
     s.latestNeedId === undefined ? null : s.latestNeedId,
     CREATED,
@@ -343,6 +355,8 @@ function seed(): void {
     latitude: SALISBURY_LAT,
     longitude: SALISBURY_LNG,
     latestNeedId: 500,
+    charityName: "Salisbury District Food Bank",
+    facebookPage: "SalisburyFoodbank",
   });
   seedNeed(500, 1, "Tinned tomatoes\r\nUHT milk", "Baked beans");
 
@@ -486,11 +500,13 @@ describe("GET /api/2/foodbank/<slug>/", () => {
       phone: "01722 411900",
       secondary_phone: "01722 411901",
       email: "info@salisbury.invalid",
+      facebook_page: "SalisburyFoodbank",
       address: "1 High Street\r\nSP1 1AA",
       postcode: "SP1 1AA",
+      address_is_administrative: false,
       closed: false,
       lat_lng: "51.0688,-1.7945",
-      network: "Trussell Trust",
+      network: "Trussell",
       created: "2020-01-24T16:30:23.173",
       urls: {
         self: `${ORIGIN}/api/2/foodbank/salisbury/`,
@@ -498,10 +514,12 @@ describe("GET /api/2/foodbank/<slug>/", () => {
         homepage: "https://salisbury.invalid/",
         shopping_list: "https://salisbury.invalid/list/",
         map: `${ORIGIN}/needs/at/salisbury/map.png`,
+        network: "https://www.trussell.org.uk/",
       },
       charity: {
         registration_id: "1130136",
         register_url: "https://register-of-charities.charitycommission.gov.uk/charity-details/?regid=1130136&subid=0",
+        details_url: `${ORIGIN}/needs/at/salisbury/charity/`,
       },
       delivery_address: "2 Depot Way",
       delivery_lat_lng: "51.0700,-1.8000",
@@ -666,7 +684,7 @@ describe("GET /api/2/foodbank/<slug>/", () => {
             slug: "salisbury",
             address: "1 High Street\r\nSP1 1AA",
             url: `${ORIGIN}/needs/at/salisbury/`,
-            network: "Trussell Trust",
+            network: "Trussell",
             email: "info@salisbury.invalid",
             telephone: "01722 411900",
             parliamentary_constituency: "Salisbury",
@@ -680,7 +698,7 @@ describe("GET /api/2/foodbank/<slug>/", () => {
             slug: "amesbury",
             address: "10 Church Lane\r\nSP2 7RB",
             url: `${ORIGIN}/needs/at/salisbury/amesbury/`,
-            network: "Trussell Trust",
+            network: "Trussell",
             // Both fall back through the view's join: this row's own email and
             // phone_number are NULL.
             email: "info@salisbury.invalid",
@@ -697,7 +715,7 @@ describe("GET /api/2/foodbank/<slug>/", () => {
             slug: "closed-annexe",
             address: "",
             url: `${ORIGIN}/needs/at/salisbury/closed-annexe/`,
-            network: "Trussell Trust",
+            network: "Trussell",
             email: "loc@salisbury.invalid",
             telephone: "01722 222222",
             parliamentary_constituency: "Salisbury",
@@ -712,7 +730,7 @@ describe("GET /api/2/foodbank/<slug>/", () => {
             slug: "wilton-road",
             address: "10 Church Lane\r\nSP2 7RB",
             url: `${ORIGIN}/needs/at/salisbury/wilton-road/`,
-            network: "Trussell Trust",
+            network: "Trussell",
             email: "loc@salisbury.invalid",
             telephone: "01722 222222",
             parliamentary_constituency: "Salisbury",
@@ -728,7 +746,7 @@ describe("GET /api/2/foodbank/<slug>/", () => {
             address: "12 Castle Street\r\nSP1 3TA",
             url: `${ORIGIN}/needs/at/salisbury/donationpoint/coop-wilton/`,
             web: "https://tesco.invalid/store/",
-            network: "Trussell Trust",
+            network: "Trussell",
             telephone: "01722 333333",
             opening_hours: "Mon-Sat 08:00-20:00",
             wheelchair_accessible: true,
@@ -745,7 +763,7 @@ describe("GET /api/2/foodbank/<slug>/", () => {
             address: "12 Castle Street\r\nSP1 3TA",
             url: `${ORIGIN}/needs/at/salisbury/donationpoint/tesco-extra/`,
             web: "https://tesco.invalid/store/",
-            network: "Trussell Trust",
+            network: "Trussell",
             telephone: "01722 333333",
             opening_hours: "Mon-Sat 08:00-20:00",
             wheelchair_accessible: null,
@@ -818,6 +836,145 @@ describe("GET /api/2/foodbank/<slug>/", () => {
     // skip_first drops, leaving the ten nearest neighbours in order. Reading
     // the columns instead would drop nb-12 and return nb-11 .. nb-2.
     expect(body.nearby_foodbanks.map((f) => f.slug)).toEqual(NEARBY_SLUGS);
+  });
+});
+
+// ===========================================================================
+// THE APP FIELDS (github #83)
+// ===========================================================================
+
+// facebook_page, address_is_administrative, charity.details_url and
+// urls.network: four additions for the iOS and Android apps' food bank
+// screen, each mirroring something wfbn/foodbank/index.njk already shows. The
+// body test above pins them on a food bank that has all four; these pin every
+// way each one goes null or false.
+//
+// Every variant is CLOSED, like wonky-latlng above, so it can never enter the
+// open candidate set and move anyone's nearby_foodbanks. Each carries a need
+// for B12's sake.
+describe("GET /api/2/foodbank/<slug>/ -- the fields the apps asked for", () => {
+  let nextId = 200;
+  async function variant(overrides: Partial<FoodbankSeed>): Promise<Record<string, any>> {
+    const id = nextId++;
+    const slug = `variant-${id}`;
+    seedFoodbank({
+      id,
+      slug,
+      name: `Variant ${id}`,
+      latitude: SALISBURY_LAT,
+      longitude: SALISBURY_LNG,
+      isClosed: 1,
+      latestNeedId: 700 + id,
+      ...overrides,
+    });
+    seedNeed(700 + id, id, "Nothing", null);
+    const res = await get(`/api/2/foodbank/${slug}/`);
+    expect(res.status).toBe(200);
+    return JSON.parse(await res.text());
+  }
+
+  describe("facebook_page", () => {
+    it("is the stored page name, untouched", async () => {
+      // A real production value's shape, trailing slash and all: the apps
+      // append it to https://www.facebook.com/ as the website does.
+      expect((await variant({ facebookPage: "SALMA-FOOD-BANK-710838139057920/" })).facebook_page).toBe(
+        "SALMA-FOOD-BANK-710838139057920/",
+      );
+    });
+
+    it("is null when there is no page", async () => {
+      expect((await variant({ facebookPage: null })).facebook_page).toBeNull();
+    });
+
+    // The website's `{% if foodbank.facebook_page %}` hides an empty string,
+    // so publishing "" would have the apps draw a Facebook row the site does
+    // not.
+    it("is null, not an empty string, when the column is blank", async () => {
+      expect((await variant({ facebookPage: "" })).facebook_page).toBeNull();
+    });
+  });
+
+  describe("address_is_administrative", () => {
+    it("is true for an office address", async () => {
+      expect((await variant({ addressIsAdministrative: 1 })).address_is_administrative).toBe(true);
+    });
+
+    // A boolean, not SQLite's 0 -- the apps decode it as one.
+    it("is false, not 0, for a visitable address", async () => {
+      expect((await variant({ addressIsAdministrative: 0 })).address_is_administrative).toBe(false);
+    });
+  });
+
+  describe("urls.network", () => {
+    it("is the Trussell site for a Trussell food bank", async () => {
+      expect((await variant({ network: "Trussell" })).urls.network).toBe("https://www.trussell.org.uk/");
+    });
+
+    it("is the IFAN site for an IFAN food bank", async () => {
+      expect((await variant({ network: "IFAN" })).urls.network).toBe("https://www.foodaidnetwork.org.uk/");
+    });
+
+    // networkUrl() answers Python's False here, for the website's template.
+    // JSON gets null, never false.
+    it("is null for an independent food bank", async () => {
+      expect((await variant({ network: "Independent" })).urls.network).toBeNull();
+    });
+
+    it("is null when the network column is NULL", async () => {
+      expect((await variant({ network: null })).urls.network).toBeNull();
+    });
+  });
+
+  describe("charity.details_url", () => {
+    it.each(["England", "Wales", "Scotland", "Northern Ireland"])(
+      "is the food bank's charity page for one in %s with a charity number and name",
+      async (country) => {
+        const body = await variant({ country, charityNumber: "1130136", charityName: "Some Charity" });
+        expect(body.charity.details_url).toBe(`${ORIGIN}/needs/at/${body.slug}/charity/`);
+      },
+    );
+
+    // THE CASE THE ISSUE'S OWN RULE MISSES. The website links the charity
+    // number here (charitynetwork.njk checks only the number and the country),
+    // but the page 404s without a charity_name -- 26 production food banks on
+    // 2026-11-28, armagh among them. register_url still works, and is what the
+    // apps fall back to.
+    it("is null when there is a charity number but no charity name, whose page would 404", async () => {
+      const body = await variant({ country: "England", charityNumber: "1130136", charityName: null });
+      expect(body.charity.details_url).toBeNull();
+      expect(body.charity.register_url).not.toBeNull();
+    });
+
+    it("is null when there is no charity number", async () => {
+      expect((await variant({ charityNumber: null, charityName: "Some Charity" })).charity.details_url).toBeNull();
+    });
+
+    it("is null when the charity number is blank", async () => {
+      expect((await variant({ charityNumber: "", charityName: "Some Charity" })).charity.details_url).toBeNull();
+    });
+
+    // The Isle of Man has a register_url but no Give Food charity page:
+    // CHARITY_DETAIL_COUNTRIES is the four UK nations only.
+    it("is null in the Isle of Man, which still has a register_url", async () => {
+      const body = await variant({ country: "Isle of Man", charityNumber: "1148", charityName: "Some Charity" });
+      expect(body.charity.details_url).toBeNull();
+      expect(body.charity.register_url).not.toBeNull();
+    });
+
+    it.each(["Jersey", "Guernsey"])("is null in %s", async (country) => {
+      expect((await variant({ country, charityNumber: "1130136", charityName: "Some Charity" })).charity.details_url).toBeNull();
+    });
+  });
+
+  // The four are detail-endpoint only, as the issue asks. The list endpoint
+  // keeps its shape.
+  it("leaves /api/2/foodbanks/ unchanged", async () => {
+    const list = JSON.parse(await (await get("/api/2/foodbanks/")).text()) as Array<Record<string, any>>;
+    const salisbury = list.find((fb) => fb.slug === "salisbury")!;
+    expect(salisbury).not.toHaveProperty("facebook_page");
+    expect(salisbury).not.toHaveProperty("address_is_administrative");
+    expect(salisbury.urls).not.toHaveProperty("network");
+    expect(Object.keys(salisbury.charity)).toEqual(["registration_id", "register_url"]);
   });
 });
 
