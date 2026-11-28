@@ -13,6 +13,7 @@ import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
 import { geocode } from "../../lib/geocode";
 import { apiResponse, SECONDS_IN_DAY, SECONDS_IN_HOUR } from "../../lib/apiResponse";
+import { upcomingBankHolidays } from "../../lib/openingHours";
 import {
   CHARITY_DETAIL_COUNTRIES,
   charityRegisterUrl,
@@ -72,6 +73,13 @@ function charityDetailsUrl(foodbank: {
   if (!foodbank.charity_number || !foodbank.charity_name || !CHARITY_DETAIL_COUNTRIES.has(foodbank.country)) return null;
   return `${SITE_DOMAIN}/needs/at/${foodbank.slug}/charity/`;
 }
+
+// `bank_holidays` on each donation point (github #85): how many London
+// calendar days, starting today, to look ahead. Eight rather than the seven
+// the apps show because this response is cached for a day (SECONDS_IN_DAY
+// below), so a response cached late yesterday still covers the whole of the
+// coming week.
+const BANK_HOLIDAY_WINDOW_DAYS = 8;
 
 // --- foodbanks (GET /foodbanks/) ------------------------------------------
 api2FoodbanksApp.get("/foodbanks/", async (c) => {
@@ -215,6 +223,10 @@ api2FoodbanksApp.get("/foodbank/:slug/", async (c) => {
       lat_lng: location.lat_lng,
       phone: location.phone_number,
       is_donation_point: location.is_donation_point,
+      // github #85. A boolean, never null: the column is NULL on most
+      // production rows (1,748 of 1,960 on 2026-11-28), and the website's
+      // `{% if location.is_mobile %}` treats NULL as not mobile.
+      is_mobile: location.is_mobile === true,
       politics: {
         parliamentary_constituency: location.parliamentary_constituency_name,
         mp: location.mp,
@@ -231,6 +243,10 @@ api2FoodbanksApp.get("/foodbank/:slug/", async (c) => {
       },
     }));
 
+    // One clock read for the whole response, so every donation point is
+    // measured against the same "today" even if the request straddles
+    // midnight.
+    const now = new Date();
     const donationPointList = donationPoints.map((donationPoint) => ({
       id: toDashedUuid(donationPoint.uuid),
       name: donationPoint.name,
@@ -243,6 +259,16 @@ api2FoodbanksApp.get("/foodbank/:slug/", async (c) => {
       opening_hours: donationPoint.opening_hours,
       // Tri-state: true/false/null. Never coalesce.
       wheelchair_accessible: donationPoint.wheelchair_accessible,
+      // github #85, the three lines donationpoint.njk shows. `notes` is null
+      // when blank (1,319 production rows hold an empty string, which the
+      // website's `{% if donationpoint.notes %}` hides); otherwise the stored
+      // text, untouched, newlines and all.
+      in_store_only: donationPoint.in_store_only,
+      notes: donationPoint.notes?.trim() ? donationPoint.notes : null,
+      // The bank holidays in the next BANK_HOLIDAY_WINDOW_DAYS days in the
+      // donation point's own country, from the same data and mapping as the
+      // website's /openinghours/ note -- see upcomingBankHolidays().
+      bank_holidays: upcomingBankHolidays(donationPoint.country, BANK_HOLIDAY_WINDOW_DAYS, now),
       politics: {
         parliamentary_constituency: donationPoint.parliamentary_constituency_name,
         mp: donationPoint.mp,
@@ -301,6 +327,10 @@ api2FoodbanksApp.get("/foodbank/:slug/", async (c) => {
       // github #83: an office address, which the website shows without
       // directions or a photo.
       address_is_administrative: foodbank.address_is_administrative,
+      // github #85: the website's "located at a school, so may not be open to
+      // the public" note. A boolean, never null -- the column is NULL on 519
+      // production rows, which `{% if foodbank.is_school %}` treats as false.
+      is_school: foodbank.is_school === true,
       closed: foodbank.is_closed,
       // No top-level "country" here -- frozen bug B9: the detail endpoint
       // omits it even though the list endpoint includes it. Do not add it.

@@ -28,6 +28,9 @@ const SINGULAR: Record<string, string | undefined> = {
   locations: "location",
   needs: "need",
   constituencies: "constituency",
+  // github #85, new in Workers with no Django output to match, so it gets a
+  // real name rather than B1's <None>.
+  bank_holidays: "bank_holiday",
   // donationpoints is DELIBERATELY absent -> element name "None" (frozen bug B1)
 };
 export const xmlItemName = (parentKey: string): string => SINGULAR[parentKey] ?? "None";

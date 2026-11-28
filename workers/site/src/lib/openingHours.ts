@@ -141,6 +141,37 @@ export function openingHoursDays(openingHours: string | null, country: string | 
   return result;
 }
 
+// The bank holidays falling in the `days` London calendar days starting today,
+// oldest first, as `{date, title}` -- for the `bank_holidays` field on
+// /api/2/foodbank/<slug>/'s donation points (github #85), which the apps use to
+// show the same "Hours may vary because of {holiday}" note as the website.
+//
+// SAME SOURCE, SAME DAY BOUNDARY as openingHoursDays() above, deliberately:
+// bankHolidaysForCountry() (so the same BANK_HOLIDAY_DIVISION mapping, and []
+// for an unmapped or null country) and the London calendar date as "today",
+// so the apps and the /openinghours/ fragment cannot disagree about whether a
+// holiday is in the window. The window is [today, today + days), compared as
+// YYYY-MM-DD strings, which sort the same as the dates they spell.
+//
+// Returns fresh `{date, title}` objects rather than the shared JSON events,
+// so the API publishes exactly the two fields it documents -- not `notes` or
+// `bunting` -- and no caller can mutate the module's data.
+export function upcomingBankHolidays(
+  country: string | null,
+  days: number,
+  now: Date = new Date(),
+): Array<{ date: string; title: string }> {
+  const holidays = bankHolidaysForCountry(country);
+  if (holidays.length === 0) return [];
+  const todayUtc = londonMidnightUtc(londonTime(now));
+  const first = new Date(todayUtc).toISOString().slice(0, 10);
+  const end = new Date(todayUtc + days * 86400000).toISOString().slice(0, 10);
+  return holidays
+    .filter((h) => h.date >= first && h.date < end)
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+    .map((h) => ({ date: h.date, title: h.title }));
+}
+
 // Python's `%I:%M %p` (e.g. "9:00 AM") -> minutes since midnight. strptime's
 // %M, like %I, accepts 1 or 2 digits (confirmed: strptime("9:5 AM", "%I:%M
 // %p") parses fine as 09:05) -- \d{1,2} on both groups, not just the hour.
