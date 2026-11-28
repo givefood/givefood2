@@ -136,18 +136,34 @@ const foodbankUrls = (withMap: boolean): Schema =>
     ...(withMap ? { map: url("PNG map of the food bank and its locations.") } : {}),
   });
 
-const charity = obj(
+const charityProperties: Record<string, Schema> = {
+  registration_id: nullable("string", "Number of the registered charity the food bank operates under."),
+  // No `format: "uri"`: the charity number is pasted into the URL
+  // unencoded, and production has one with a soft hyphen in it.
+  register_url: nullable(
+    "string",
+    "Page for the charity on its regulator's register (England and Wales, Scotland, Northern Ireland or the Isle of Man). Null when there is no charity number, or the food bank is somewhere without a supported register.",
+  ),
+};
+
+const CHARITY_DESCRIPTION = "The registered charity behind the food bank, if any.";
+
+const charity = obj(charityProperties, undefined, { description: CHARITY_DESCRIPTION });
+
+// /foodbank/{slug}/ only (github #83). The list and search endpoints keep the
+// two-field shape above.
+const charityDetail = obj(
   {
-    registration_id: nullable("string", "Number of the registered charity the food bank operates under."),
-    // No `format: "uri"`: the charity number is pasted into the URL
-    // unencoded, and production has one with a soft hyphen in it.
-    register_url: nullable(
-      "string",
-      "Page for the charity on its regulator's register (England and Wales, Scotland, Northern Ireland or the Isle of Man). Null when there is no charity number, or the food bank is somewhere without a supported register.",
-    ),
+    ...charityProperties,
+    details_url: {
+      type: ["string", "null"],
+      format: "uri",
+      description:
+        "Give Food's page about the charity, with its finances and trustees from the regulator. Only for food banks in England, Wales, Scotland or Northern Ireland whose charity Give Food holds details of, otherwise null. Use `register_url` when this is null.",
+    },
   },
   undefined,
-  { description: "The registered charity behind the food bank, if any." },
+  { description: CHARITY_DESCRIPTION },
 );
 
 const needSummary = obj(
@@ -622,14 +638,31 @@ export const API2_OPENAPI = {
           phone: nullable("string", "Phone number."),
           secondary_phone: nullable("string", "Second phone number."),
           email: str("Contact email address.", { format: "email" }),
+          facebook_page: nullable(
+            "string",
+            "The food bank's Facebook page name or path, without the domain, or null when it has none. The page is at https://www.facebook.com/{facebook_page}.",
+          ),
           address: str(FULL_ADDRESS),
           postcode: str("Postcode."),
+          address_is_administrative: {
+            type: "boolean",
+            description: "Whether `address` is an office rather than somewhere people can visit. The website shows such an address without directions or a photo.",
+          },
           closed: { type: "boolean", description: "Whether the food bank has closed." },
           lat_lng: ref("LatLng"),
           network: nullable("string", "Food bank network: Trussell, IFAN or Independent."),
           created: { $ref: "#/components/schemas/Timestamp", description: "When Give Food first added the food bank." },
-          urls: foodbankUrls(true),
-          charity,
+          urls: obj(
+            {
+              ...(foodbankUrls(true).properties as Record<string, Schema>),
+              network: {
+                type: ["string", "null"],
+                format: "uri",
+                description: "Website of the food bank's network, for Trussell and IFAN food banks. Null for an independent food bank.",
+              },
+            },
+          ),
+          charity: charityDetail,
           delivery_address: nullable("string", "Separate address for delivering donations, or an empty string or null when there isn't one."),
           delivery_lat_lng: {
             anyOf: [ref("LatLng"), { type: "null" }],

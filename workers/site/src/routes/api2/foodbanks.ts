@@ -14,11 +14,13 @@ import { dbSession } from "../../lib/session";
 import { geocode } from "../../lib/geocode";
 import { apiResponse, SECONDS_IN_DAY, SECONDS_IN_HOUR } from "../../lib/apiResponse";
 import {
+  CHARITY_DETAIL_COUNTRIES,
   charityRegisterUrl,
   emailOrFoodbankEmail,
   fullAddressNullable,
   fullAddressUnconditional,
   fullNameFoodbank,
+  networkUrl,
   noItems,
   phoneOrFoodbankPhone,
 } from "@givefood/models";
@@ -45,6 +47,30 @@ const SITE_DOMAIN = "https://www.givefood.org.uk";
 function parseLatLng(latLng: string): [number, number] {
   const parts = latLng.split(",");
   return [parseFloat(parts[0] as string), parseFloat(parts[1] as string)];
+}
+
+// `charity.details_url` on the detail endpoint (github #83): the website's own
+// /needs/at/<slug>/charity/ page, which the apps link to from their charity
+// row, falling back to `charity.register_url` when this is null.
+//
+// STRICTER THAN THE WEBSITE'S LINK, ON PURPOSE. charitynetwork.njk links the
+// charity number to this page whenever there IS a number and the country is
+// in CHARITY_DETAIL_COUNTRIES -- but the page itself (wfbn/newsCharity.ts)
+// 404s unless `charity_name` is set too. Production on 2026-11-28 had 26 food
+// banks with a number and no name in those four countries (armagh, the-gate,
+// melvin-hall-community-centre and crossroads-community-hub among the open
+// ones), and every one of their website links 404s. Publishing that URL here
+// would hand the apps the same dead link with nothing to tell them to fall
+// back, so this requires all three: a number (the apps only show the row
+// with one), a name (the page's own 404 test) and a supported country.
+function charityDetailsUrl(foodbank: {
+  slug: string;
+  charity_number: string | null;
+  charity_name: string | null;
+  country: string;
+}): string | null {
+  if (!foodbank.charity_number || !foodbank.charity_name || !CHARITY_DETAIL_COUNTRIES.has(foodbank.country)) return null;
+  return `${SITE_DOMAIN}/needs/at/${foodbank.slug}/charity/`;
 }
 
 // --- foodbanks (GET /foodbanks/) ------------------------------------------
@@ -266,8 +292,15 @@ api2FoodbanksApp.get("/foodbank/:slug/", async (c) => {
       phone: foodbank.phone_number,
       secondary_phone: foodbank.secondary_phone_number,
       email: foodbank.contact_email,
+      // github #83, for the apps' Contact card. `||` rather than `??`: the
+      // website's `{% if foodbank.facebook_page %}` treats an empty string as
+      // no page, and so does this. Production holds no empty strings today.
+      facebook_page: foodbank.facebook_page || null,
       address: fullAddressUnconditional(foodbank.address, foodbank.postcode),
       postcode: foodbank.postcode,
+      // github #83: an office address, which the website shows without
+      // directions or a photo.
+      address_is_administrative: foodbank.address_is_administrative,
       closed: foodbank.is_closed,
       // No top-level "country" here -- frozen bug B9: the detail endpoint
       // omits it even though the list endpoint includes it. Do not add it.
@@ -280,10 +313,14 @@ api2FoodbanksApp.get("/foodbank/:slug/", async (c) => {
         homepage: foodbank.url,
         shopping_list: foodbank.shopping_list_url,
         map: `${SITE_DOMAIN}/needs/at/${foodbank.slug}/map.png`,
+        // github #83. networkUrl() returns Python's `False` for Independent,
+        // which the website's template needs; JSON consumers get null.
+        network: networkUrl(foodbank.network) || null,
       },
       charity: {
         registration_id: foodbank.charity_number,
         register_url: charityRegisterUrl(foodbank.charity_number, foodbank.country),
+        details_url: charityDetailsUrl(foodbank),
       },
       delivery_address: foodbank.delivery_address,
       delivery_lat_lng: foodbank.delivery_lat_lng,
