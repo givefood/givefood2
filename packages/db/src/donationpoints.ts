@@ -128,14 +128,17 @@ export async function getDonationPointBySlugs(
 // PROJECTED, NOT `SELECT *`. api2/donationpoints.ts:99-124 builds an explicit
 // properties object out of name, slug, address, postcode, lat_lng,
 // phone_number, url, parliamentary_constituency_name, foodbank_name,
-// foodbank_slug and foodbank_network; buildGeojson.ts's donationPointFeature
-// reads a subset of that same eleven (and its address/postcode only when
-// `includeAddress`, which the all-items scope sets false). `id` is the
-// twelfth column here: an integer that costs almost nothing and is the only
-// stable handle a caller or a test has on a row. Nothing reads
+// foodbank_slug, foodbank_network and (github #89) company; buildGeojson.ts's
+// donationPointFeature reads a subset of the first eleven (and its
+// address/postcode only when `includeAddress`, which the all-items scope sets
+// false). `id` is the thirteenth column here: an integer that costs almost
+// nothing and is the only stable handle a caller or a test has on a row.
+// company_slug is deliberately not fetched: the API derives it from company
+// (see workers/site/src/lib/donationPointCompany.ts). Nothing reads
 // opening_hours, notes, plus_code_*, place_id, county, district, ward, lsoa,
-// msoa, company, company_slug, store_id, mp*, uuid, country, latitude,
-// longitude, modified, edited, or any of the four flag columns.
+// msoa, company_slug, store_id, mp*, uuid, country, latitude, longitude,
+// modified, edited, or any of the four flag columns. The byte figures below
+// were measured before company was added; it is a short string or NULL.
 //
 // Measured against production D1 over the 5,727 open rows: 10,643,021 bytes
 // of `wrangler --remote --json` output -> 3,316,250, the same measurement
@@ -176,11 +179,12 @@ export type DonationPointRowNarrow = Pick<
   | "foodbank_name"
   | "foodbank_slug"
   | "foodbank_network"
+  | "company"
 >;
 
 const DONATION_POINT_COLUMNS_NARROW =
   "id, name, slug, address, postcode, lat_lng, phone_number, url, " +
-  "parliamentary_constituency_name, foodbank_name, foodbank_slug, foodbank_network";
+  "parliamentary_constituency_name, foodbank_name, foodbank_slug, foodbank_network, company";
 
 export async function getAllOpenDonationPoints(session: Session): Promise<DonationPointRowNarrow[]> {
   const result = await session
