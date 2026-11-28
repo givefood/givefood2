@@ -145,6 +145,27 @@ describe("the document is internally consistent", () => {
     expect(ids.every((id) => typeof id === "string" && id.length > 0)).toBe(true);
   });
 
+  it("declares every tag an operation uses, and uses every tag it declares", () => {
+    const declared = API2_OPENAPI.tags.map((t) => t.name).sort();
+    const used = [
+      ...new Set(Object.values(paths).flatMap((item) => Object.values(item).flatMap((op) => (op as { tags?: string[] }).tags ?? []))),
+    ].sort();
+    expect(used).toEqual(declared);
+  });
+
+  // The excess items ride along in the `excess` field of other responses, so
+  // the tag belongs on exactly the operations whose responses carry one.
+  it("tags Excess on the operations that return an excess field", () => {
+    const tagged = Object.values(paths)
+      .flatMap((item) => Object.values(item))
+      .filter((op) => (op as { tags?: string[] }).tags?.includes("Excess"))
+      .map((op) => op.operationId)
+      .sort();
+    expect(tagged).toEqual(
+      ["getConstituency", "getFoodbank", "getNeed", "listNeeds", "searchDonationPoints", "searchFoodbanks", "searchLocations"].sort(),
+    );
+  });
+
   it("declares every path parameter the path template names", () => {
     const parameters = API2_OPENAPI.components.parameters as Record<string, { name: string; in: string }>;
     for (const [path, item] of Object.entries(paths)) {
