@@ -6,8 +6,8 @@ import type { AppEnv } from "../../types";
 
 // routes/public/md.ts's two sitemap handlers -- /md/sitemap.xml
 // (Django's `md_sitemap()`, givefood/views.py:736-774) and /md/sitemap.md
-// (`md_sitemap_md()`, :777-815). mdIndex, the third handler in that file, is
-// untouched by this work and is not covered here.
+// (`md_sitemap_md()`, :777-815) -- plus, at the end, mdIndex's "Recently
+// updated" links, which are the only part of /md/ with logic of its own.
 //
 // WHY THIS FILE EXISTS. Both handlers used to fetch every column of every
 // open food bank and donation point to read one and two short strings off
@@ -317,6 +317,41 @@ describe("mdSitemapMd -- /md/sitemap.md", () => {
       "SELECT foodbank_slug, slug, name FROM foodbanklocation_full WHERE is_closed = 0",
       "SELECT foodbank_slug, slug, name FROM foodbankdonationpoint_full WHERE is_closed = 0",
       "SELECT slug, name FROM parliamentaryconstituency",
+    ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// mdIndex -- /md/'s "Recently updated" list
+// ---------------------------------------------------------------------------
+
+function seedChange(id: number, foodbankId: number, created: string): void {
+  db.prepare(
+    `INSERT INTO foodbankchange (id, need_id, foodbank_id, change_text, published, input_method, created, modified)
+     VALUES (?, ?, ?, 'Pasta', 1, 'scrape', ?, ?)`,
+  ).run(id, String(id).padStart(32, "c"), foodbankId, created, created);
+}
+
+describe("mdIndex -- /md/", () => {
+  // THE REAL SLUG, NOT A GUESS FROM THE NAME (2026-11-28). Django linked
+  // slugify(foodbank_name) here, and the port's reduced slugify also
+  // hyphenated apostrophes, so "Bishop's Stortford" linked to
+  // /md/needs/at/bishop-s-stortford/, a 404; a comma in the name made even
+  // Django's guess wrong. Both links now follow the stored slug.
+  it("links recently updated food banks by their real slug, not one made from their name", async () => {
+    seedFoodbank(40, "bishops-stortford", "Bishop's Stortford");
+    seedFoodbank(41, "salisbury-north", "Trussell Trust, Salisbury North");
+    seedChange(1, 40, "2026-09-07 12:00:00.000000");
+    seedChange(2, 41, "2026-09-07 11:00:00.000000");
+
+    const res = await get("/md/");
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    const section = body.slice(body.indexOf("## Recently updated"), body.indexOf("## Most viewed"));
+
+    expect(section.match(/^- .*$/gm)).toEqual([
+      "- [Bishop's Stortford](/md/needs/at/bishops-stortford/)",
+      "- [Trussell Trust, Salisbury North](/md/needs/at/salisbury-north/)",
     ]);
   });
 });

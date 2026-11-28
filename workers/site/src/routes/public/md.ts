@@ -17,7 +17,7 @@ import { render } from "@givefood/templates";
 import { url } from "@givefood/urls";
 import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
-import { isoDate, slugify } from "@givefood/models";
+import { isoDate } from "@givefood/models";
 import { COUNTRY_MAPPING } from "../../lib/countries";
 
 // givefood/views.py md_index()/md_sitemap()/md_sitemap_md() -- givefood/urls.py's
@@ -46,9 +46,8 @@ export async function mdIndex(c: Context<AppEnv>): Promise<Response> {
     getSiteStats(session),
   ]);
 
-  // FoodbankChange.foodbank_name_slug() -- slugify(), not a join to the
-  // real foodbank.slug, same as publicIndex's identical mapping.
-  const recentlyUpdated = recentlyUpdatedRows.map((r) => ({ name: r.foodbank_name, slug: slugify(r.foodbank_name) }));
+  // The real foodbank.slug, same as publicIndex's identical mapping.
+  const recentlyUpdated = recentlyUpdatedRows.map((r) => ({ name: r.foodbank_name, slug: r.foodbank_slug }));
 
   const html = await render("public/md/index.njk", {
     SITE_DOMAIN: c.env.SITE_DOMAIN,

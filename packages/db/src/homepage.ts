@@ -60,16 +60,21 @@ export async function refreshSiteStats(session: Session, computedAt: string): Pr
 
 export interface RecentlyUpdatedRow {
   foodbank_name: string;
+  foodbank_slug: string;
 }
 
-// index()'s `recently_updated` -- no join to `foodbank`, matching Django's
-// own `.only('foodbank_name')` (the template slugifies foodbank_name
-// itself, via FoodbankChange.foodbank_name_slug(), rather than reading a
-// real foodbank.slug).
+// index()'s `recently_updated`. Django read only foodbank_name and its
+// template linked to slugify(foodbank_name) (FoodbankChange.foodbank_name_slug()),
+// which is nobody's URL for a name with a comma or a renamed food bank, and
+// the port's reduced slugify also hyphenated apostrophes ("Bishop's Stortford"
+// -> bishop-s-stortford, a 404). The view's real foodbank.slug is read instead
+// -- a deliberate divergence from Django (maintainer decision 2026-11-28, the
+// same one #78 made for the API needs endpoints). `foodbank_name IS NOT NULL`
+// means the LEFT JOIN matched, so foodbank_slug is never NULL here.
 export async function getRecentlyUpdated(session: Session, limit: number): Promise<RecentlyUpdatedRow[]> {
   const result = await session
     .prepare(
-      "SELECT foodbank_name FROM foodbankchange_full " +
+      "SELECT foodbank_name, foodbank_slug FROM foodbankchange_full " +
         "WHERE published = 1 AND change_text NOT IN ('Unknown', 'Facebook', 'Nothing') AND foodbank_name IS NOT NULL " +
         "ORDER BY created DESC LIMIT ?",
     )
@@ -142,8 +147,7 @@ const ARTICLE_SELECT =
   "FROM foodbankarticle a JOIN foodbank f ON f.id = a.foodbank_id ";
 
 // index()'s `articles` -- FoodbankArticle.select_related('foodbank'),
-// joined here for the real foodbank.slug (favicon/link URLs), not a
-// slugify() of the denormalised name the way recently_updated is.
+// joined here for the real foodbank.slug (favicon/link URLs).
 export async function getFeaturedArticles(session: Session, limit: number): Promise<FeaturedArticleRow[]> {
   const result = await session
     .prepare(`${ARTICLE_SELECT}WHERE a.featured = 1 ORDER BY a.published_date DESC LIMIT ?`)
@@ -204,7 +208,7 @@ export async function getRecentlyUpdatedByCountry(
 ): Promise<RecentlyUpdatedRow[]> {
   const result = await session
     .prepare(
-      "SELECT f.name AS foodbank_name FROM foodbankchange fc " +
+      "SELECT f.name AS foodbank_name, f.slug AS foodbank_slug FROM foodbankchange fc " +
         "JOIN foodbank f ON f.id = fc.foodbank_id " +
         "WHERE fc.published = 1 AND fc.change_text NOT IN ('Unknown', 'Facebook', 'Nothing') " +
         "AND f.name IS NOT NULL AND f.country = ? " +

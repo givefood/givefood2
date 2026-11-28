@@ -5,7 +5,7 @@ import { urlForLocale } from "@givefood/urls";
 import type { AppEnv } from "../types";
 import { dbSession } from "../lib/session";
 import { elapsedMs } from "../middleware/serverTiming";
-import { ENABLE_WRITE, isoDate, mapArticleRow, slugify } from "@givefood/models";
+import { ENABLE_WRITE, isoDate, mapArticleRow } from "@givefood/models";
 
 // givefood/views.py:77-209 index() -- verbatim, not from any wfbn app
 // (see PLAN.md §10.2.2's app boundary note: "givefood" itself, ported for
@@ -50,10 +50,9 @@ export async function publicIndex(c: Context<AppEnv>): Promise<Response> {
     getSiteStats(session),
   ]);
 
-  // FoodbankChange.foodbank_name_slug() -- slugify(), not a join to the
-  // real foodbank.slug (see needs.py; the homepage query mirrors it
-  // exactly, .only('foodbank_name')).
-  const recentlyUpdated = recentlyUpdatedRows.map((r) => ({ name: r.foodbank_name, slug: slugify(r.foodbank_name) }));
+  // The real foodbank.slug, not Django's slugify(foodbank_name) -- see
+  // getRecentlyUpdated.
+  const recentlyUpdated = recentlyUpdatedRows.map((r) => ({ name: r.foodbank_name, slug: r.foodbank_slug }));
 
   const articles = articleRows.map(mapArticleRow);
 

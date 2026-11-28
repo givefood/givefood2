@@ -5,7 +5,7 @@ import { urlForLocale } from "@givefood/urls";
 import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
 import { elapsedMs } from "../../middleware/serverTiming";
-import { ENABLE_WRITE, isoDate, slugify } from "@givefood/models";
+import { ENABLE_WRITE, isoDate } from "@givefood/models";
 import { buildGeojsonResponse } from "../../lib/buildGeojson";
 import { COUNTRY_MAP_CONFIG, COUNTRY_MAPPING, COUNTRY_PLACEHOLDERS } from "../../lib/countries";
 
@@ -44,14 +44,14 @@ export async function publicCountry(c: Context<AppEnv>): Promise<Response> {
   // country()'s own dedup loop (givefood/views.py:233-241): walk
   // `recent_changes` in its `-created` order, keeping the first row for
   // each not-yet-seen foodbank_name, until 10 uniques are collected (or
-  // the fetched 50 run out). Same slugify()-not-a-real-slug reasoning as
-  // public.ts's own recentlyUpdated mapping (FoodbankChange.foodbank_name_slug()).
+  // the fetched 50 run out). Links use the real foodbank.slug, not Django's
+  // slugify(foodbank_name) -- see getRecentlyUpdated.
   const seenFoodbankNames = new Set<string>();
   const recentlyUpdated: Array<{ name: string; slug: string }> = [];
   for (const row of recentChangeRows) {
     if (seenFoodbankNames.has(row.foodbank_name)) continue;
     seenFoodbankNames.add(row.foodbank_name);
-    recentlyUpdated.push({ name: row.foodbank_name, slug: slugify(row.foodbank_name) });
+    recentlyUpdated.push({ name: row.foodbank_name, slug: row.foodbank_slug });
     if (recentlyUpdated.length >= RECENTLY_UPDATED_TARGET) break;
   }
 

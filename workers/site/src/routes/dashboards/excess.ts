@@ -4,7 +4,6 @@ import { buildPageContext, render } from "@givefood/templates";
 import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
 import { elapsedMs } from "../../middleware/serverTiming";
-import { slugify } from "@givefood/models";
 import { timesince } from "../../lib/timesince";
 
 const LIMIT = 200;
@@ -20,13 +19,14 @@ interface ExcessTemplateRow {
   created_timesince: string;
 }
 
-// FoodbankChange.foodbank_name_slug() -- slugify(), not a join to the real
-// foodbank.slug (getRecentPublishedChanges only reads foodbank_name, same
-// as the homepage's recentlyUpdated mapping in routes/public.ts).
+// The food bank's real slug from foodbankchange_full, not Django's
+// FoodbankChange.foodbank_name_slug() (slugify(foodbank_name)), which 404s
+// for names with apostrophes or commas and for renamed food banks. A need
+// whose food bank is gone keeps the old "" (a link to /needs/at//).
 function toTemplateRow(row: ExcessNeedRow, now: Date): ExcessTemplateRow {
   return {
     foodbank_name: row.foodbank_name,
-    foodbank_slug: slugify(row.foodbank_name ?? ""),
+    foodbank_slug: row.foodbank_slug ?? "",
     excess_change_text: row.excess_change_text,
     created_timesince: timesince(row.created, now),
   };

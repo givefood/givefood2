@@ -104,9 +104,8 @@ const get = async (path: string, init?: RequestInit): Promise<Response> =>
   app.fetch(new Request(`${ORIGIN}${path}`, init), env(), execCtx);
 
 // Every NOT NULL column the real migration declares, so a seeded row is one
-// production would have accepted. Only name and slug vary: the page reads the
-// name (through the view) and, as the tests below establish, pointedly does
-// NOT read the slug.
+// production would have accepted. Only name and slug vary: the page reads
+// both through the view, and links by the slug.
 function seedFoodbank(id: number, name: string, slug: string): void {
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng, charity_just_foodbank,
@@ -195,7 +194,7 @@ describe("the query behind the page", () => {
     //    "at most 200" -- this proves the number itself.
     expect(statements).toEqual([
       {
-        sql: "SELECT foodbank_name, excess_change_text, created FROM foodbankchange_full WHERE published = 1 ORDER BY created DESC LIMIT ?",
+        sql: "SELECT foodbank_name, foodbank_slug, excess_change_text, created FROM foodbankchange_full WHERE published = 1 ORDER BY created DESC LIMIT ?",
         params: [200],
       },
     ]);
@@ -421,43 +420,38 @@ describe("the rendered table", () => {
 // ---------------------------------------------------------------------------
 
 describe("the food bank link", () => {
-  it("builds the slug from the NAME, not from the foodbank.slug the view already carries", async () => {
-    // A food bank whose real slug and whose slugified name disagree. In
-    // production they nearly always agree, which is why this can go wrong
-    // unnoticed: the handler calls slugify(row.foodbank_name) and never asks
-    // for foodbank_slug, even though foodbankchange_full selects it.
-    //
-    // This is deliberate parity with Django, whose template calls
-    // `{% url 'wfbn:foodbank' excess.foodbank_name_slug %}` and whose
-    // FoodbankChange.foodbank_name_slug() (givefood/models/needs.py:90-91)
-    // is `return slugify(self.foodbank_name)`. Read, not assumed.
+  // THE REAL SLUG, NOT A GUESS FROM THE NAME (2026-11-28) -- a deliberate
+  // divergence from Django, whose template linked
+  // `{% url 'wfbn:foodbank' excess.foodbank_name_slug %}`, i.e.
+  // slugify(foodbank_name) (givefood/models/needs.py:90-91). That guess is
+  // nobody's URL for a renamed food bank, and the port's reduced slugify also
+  // hyphenated apostrophes. The slug here is one no slugify of the name gives.
+  it("links by the food bank's real slug, not one made from its name", async () => {
     seedFoodbank(1, "Salisbury Foodbank", "a-completely-different-slug");
     seedNeed({ id: 1, fb: 1, excess: "Rice", published: 1, created: django("2026-09-01T10:00:00") });
     freezeClock();
 
     const rendered = rows(await page());
-    expect(rendered[0]?.link).toBe('<a href="/needs/at/salisbury-foodbank/">Salisbury Foodbank</a>');
-    expect(rendered[0]?.link).not.toContain("a-completely-different-slug");
+    expect(rendered[0]?.link).toBe('<a href="/needs/at/a-completely-different-slug/">Salisbury Foodbank</a>');
   });
 
-  it("drops non-ASCII letters from the slug, which Django's slugify would have transliterated", async () => {
-    seedFoodbank(1, "Café & Sons Foodbank", "cafe-sons-foodbank");
-    seedNeed({ id: 1, fb: 1, excess: "Rice", published: 1, created: django("2026-09-01T10:00:00") });
+  // The three shapes a name-guess got wrong: an apostrophe (port slugify:
+  // "bishop-s-stortford"), a comma ("trussell-trust-salisbury", Django's
+  // guess too), and an accent (port: "caf-sons-foodbank").
+  it("links food banks with apostrophes, commas or accents in their names to their real pages", async () => {
+    seedFoodbank(1, "Bishop's Stortford", "bishops-stortford");
+    seedFoodbank(2, "Trussell Trust, Salisbury", "salisbury");
+    seedFoodbank(3, "Café & Sons Foodbank", "cafe-sons-foodbank");
+    seedNeed({ id: 1, fb: 1, excess: "Rice", published: 1, created: django("2026-09-01T12:00:00") });
+    seedNeed({ id: 2, fb: 2, excess: "Rice", published: 1, created: django("2026-09-01T11:00:00") });
+    seedNeed({ id: 3, fb: 3, excess: "Rice", published: 1, created: django("2026-09-01T10:00:00") });
     freezeClock();
 
-    // packages/models slugify() is `[^a-z0-9]+ -> "-"`, so "Café" becomes
-    // "caf". Django's slugify NFKD-normalises first and yields
-    // "cafe-sons-foodbank" -- run here, on this machine, against the Django
-    // 5.2.6 in /Users/jasoncartwright/Sites/foodcharity:
-    //
-    //     >>> slugify('Café & Sons Foodbank')
-    //     'cafe-sons-foodbank'
-    //
-    // so the port emits a link to a page that does not exist. The slugify
-    // header comment acknowledges the ASCII-only scope (PLAN.md R7); this
-    // pins the consequence on THIS page rather than leaving it theoretical.
-    // Current behaviour, not desired -- see suspectedBugs.
-    expect(rows(await page())[0]?.link).toBe('<a href="/needs/at/caf-sons-foodbank/">Café &amp; Sons Foodbank</a>');
+    expect(rows(await page()).map((r) => r.link)).toEqual([
+      '<a href="/needs/at/bishops-stortford/">Bishop&#39;s Stortford</a>',
+      '<a href="/needs/at/salisbury/">Trussell Trust, Salisbury</a>',
+      '<a href="/needs/at/cafe-sons-foodbank/">Café &amp; Sons Foodbank</a>',
+    ]);
   });
 
   it("renders an empty name and a link to /needs/at// when the food bank row is gone", async () => {
@@ -466,8 +460,8 @@ describe("the food bank link", () => {
     db.prepare("DELETE FROM foodbank WHERE id = 2").run();
     freezeClock();
 
-    // foodbankchange_full LEFT JOINs, so foodbank_name comes back NULL and
-    // slugify("") is "". The row still renders -- it has excess text -- as
+    // foodbankchange_full LEFT JOINs, so foodbank_name and foodbank_slug
+    // come back NULL and the slug falls back to "". The row still renders -- it has excess text -- as
     // an empty anchor pointing at /needs/at//.
     //
     // Django did not do this: its foodbank_name is a denormalised CharField
@@ -480,7 +474,7 @@ describe("the food bank link", () => {
   });
 
   it("shows the food bank's CURRENT name, because the name comes through the view's join", async () => {
-    seedFoodbank(1, "Salisbury Foodbank", "salisbury-foodbank");
+    seedFoodbank(1, "Salisbury Foodbank", "salisbury");
     seedNeed({ id: 1, fb: 1, excess: "Rice", published: 1, created: django("2026-09-01T10:00:00") });
     db.prepare("UPDATE foodbank SET name = 'Salisbury & District Foodbank' WHERE id = 1").run();
     freezeClock();
@@ -489,10 +483,9 @@ describe("the food bank link", () => {
     // with the join in foodbankchange_full. The observable difference is
     // precisely this: a renamed food bank's old needs now say the new name.
     // If someone reintroduced a cached column, this row would still say
-    // "Salisbury Foodbank" and nothing else here would notice.
-    expect(rows(await page())[0]?.link).toBe(
-      '<a href="/needs/at/salisbury-district-foodbank/">Salisbury &amp; District Foodbank</a>',
-    );
+    // "Salisbury Foodbank" and nothing else here would notice. The link
+    // keeps following the stored slug, which a rename does not change.
+    expect(rows(await page())[0]?.link).toBe('<a href="/needs/at/salisbury/">Salisbury &amp; District Foodbank</a>');
   });
 
   it("HTML-escapes the food bank name", async () => {
@@ -506,7 +499,7 @@ describe("the food bank link", () => {
     const link = rows(await page())[0]?.link as string;
     expect(link).not.toContain("<script>");
     expect(link).toBe(
-      '<a href="/needs/at/ampersand-script-alert-x-script-foodbank/">Ampersand &amp; &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; Foodbank</a>',
+      '<a href="/needs/at/ampersand/">Ampersand &amp; &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; Foodbank</a>',
     );
   });
 });
@@ -674,7 +667,7 @@ describe("the HTTP surface", () => {
     // load, invisibly. Current behaviour; see suspectedBugs.
     expect(statements).toEqual([
       {
-        sql: "SELECT foodbank_name, excess_change_text, created FROM foodbankchange_full WHERE published = 1 ORDER BY created DESC LIMIT ?",
+        sql: "SELECT foodbank_name, foodbank_slug, excess_change_text, created FROM foodbankchange_full WHERE published = 1 ORDER BY created DESC LIMIT ?",
         params: [200],
       },
     ]);
