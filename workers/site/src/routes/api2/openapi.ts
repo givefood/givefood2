@@ -54,6 +54,21 @@ const arrayOf = (items: Schema, description?: string): Schema => ({
 
 // --- shared field descriptions ----------------------------------------------
 
+// github #89: the chain a donation point is at, for showing its company icon.
+const COMPANY_ICON = "The icon is at https://www.givefood.org.uk/static/img/co/{company_slug}.png.";
+const companyFields = (whenNull: string): Record<string, Schema> => ({
+  company: {
+    type: ["string", "null"],
+    description: `Name of the supermarket or shop chain the donation point is at, such as "Tesco". Null ${whenNull}`,
+    example: "Tesco",
+  },
+  company_slug: {
+    type: ["string", "null"],
+    description: `\`company\` as a slug, such as "tesco". ${COMPANY_ICON} Null ${whenNull}`,
+    example: "tesco",
+  },
+});
+
 const ITEM_LIST =
   'Newline-separated list of the items the food bank is asking for, in the food bank\'s own order. Or one of the keywords "Nothing", "Unknown" or "Facebook" in place of a list.';
 const EXCESS_LIST = "Newline-separated list of items the food bank has too much of. An empty string or null when there are none.";
@@ -648,6 +663,10 @@ export const API2_OPENAPI = {
             type: "boolean",
             description: "Whether `address` is an office rather than somewhere people can visit. The website shows such an address without directions or a photo.",
           },
+          is_school: {
+            type: "boolean",
+            description: "Whether the food bank is at a school, and so may not be open to the public.",
+          },
           closed: { type: "boolean", description: "Whether the food bank has closed." },
           lat_lng: ref("LatLng"),
           network: nullable("string", "Food bank network: Trussell, IFAN or Independent."),
@@ -710,6 +729,7 @@ export const API2_OPENAPI = {
           lat_lng: ref("LatLng"),
           phone: nullable("string", "The location's own phone number, if it has one."),
           is_donation_point: nullable("boolean", "Whether donations can be dropped off here."),
+          is_mobile: { type: "boolean", description: "Whether this is a stop for a mobile food bank rather than a fixed building." },
           politics: {
             $ref: "#/components/schemas/Politics",
             description: "Where the location is. Note that `mp_parl_id` here is the parent food bank's, not the location's own.",
@@ -723,6 +743,7 @@ export const API2_OPENAPI = {
           id: ref("Uuid"),
           name: str("Name of the donation point."),
           slug: ref("Slug"),
+          ...companyFields("when it isn't at a chain."),
           address: str(FULL_ADDRESS),
           postcode: str("Postcode."),
           lat_lng: ref("LatLng"),
@@ -730,6 +751,22 @@ export const API2_OPENAPI = {
           url: { type: ["string", "null"], format: "uri", description: "Website of the donation point." },
           opening_hours: nullable("string", "Opening hours, one day per line."),
           wheelchair_accessible: nullable("boolean", "Whether the donation point is wheelchair accessible, or null if unknown."),
+          in_store_only: {
+            type: "boolean",
+            description: "Whether the donation point only accepts items bought in the store. Some will still take other items, so it is worth checking.",
+          },
+          notes: nullable("string", "Notes about the donation point, such as who it is for, or null when there are none. May contain newlines."),
+          bank_holidays: arrayOf(
+            obj(
+              {
+                date: str("The bank holiday's date.", { format: "date", example: "2026-12-28" }),
+                title: str("Name of the bank holiday.", { example: "Boxing Day" }),
+              },
+              undefined,
+              { description: "A bank holiday." },
+            ),
+            "Bank holidays in the next 8 days (today and the 7 days after it, UK time) in the donation point's country, oldest first, when opening hours may vary. Empty when there are none, and always empty outside England, Wales, Scotland and Northern Ireland. Eight days rather than seven because this response may be cached for up to a day.",
+          ),
           politics: { $ref: "#/components/schemas/Politics", description: "Where the donation point is." },
         },
         undefined,
@@ -830,6 +867,7 @@ export const API2_OPENAPI = {
           },
           slug: ref("Slug"),
           name: str("Name of the donation point or location."),
+          ...companyFields("when a donation point isn't at a chain, and always null for a location."),
           lat_lng: ref("LatLng"),
           distance_m: { type: "integer", minimum: 0, description: "Distance from the search point in metres, rounded down." },
           distance_mi: { type: "number", minimum: 0, description: "Distance from the search point in miles, to two decimal places." },
@@ -850,7 +888,7 @@ export const API2_OPENAPI = {
             ["html"],
           ),
         },
-        ["id", "type", "slug", "name", "lat_lng", "distance_m", "distance_mi", "address", "postcode", "politics", "needs", "foodbank", "phone", "urls"],
+        ["id", "type", "slug", "name", "company", "company_slug", "lat_lng", "distance_m", "distance_mi", "address", "postcode", "politics", "needs", "foodbank", "phone", "urls"],
         { description: "A place found by /donationpoints/search/." },
       ),
 
@@ -1006,6 +1044,7 @@ export const API2_OPENAPI = {
           obj({
             name: str('Name of the donation point. For a delivery address, the food bank\'s name followed by " delivery address".'),
             slug: ref("Slug"),
+            ...companyFields("when the donation point isn't at a chain, and always null for a delivery address."),
             address: str(`${FULL_ADDRESS} For a delivery address, this is the food bank's main address: only the geometry is at the delivery address.`),
             url: url("Give Food page for the donation point, or for the food bank in the case of a delivery address."),
             network: nullable("string", "Network of the food bank collected for."),

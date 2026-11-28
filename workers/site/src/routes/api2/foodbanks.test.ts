@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { MIGRATIONS_SQL as SCHEMA } from "@givefood/db/src/schema.testkit";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../../index";
 import type { AppEnv } from "../../types";
 
@@ -168,6 +168,8 @@ interface FoodbankSeed {
   charityName?: string | null;
   facebookPage?: string | null;
   addressIsAdministrative?: 0 | 1;
+  // github #85. Default NULL, which is what 519 production rows hold.
+  isSchool?: 0 | 1 | null;
 }
 
 function seedFoodbank(s: FoodbankSeed): void {
@@ -178,14 +180,14 @@ function seedFoodbank(s: FoodbankSeed): void {
         phone_number, secondary_phone_number, url, shopping_list_url,
         parliamentary_constituency_id, parliamentary_constituency_name, parliamentary_constituency_slug,
         mp, mp_party, mp_parl_id, ward, district,
-        charity_just_foodbank, address_is_administrative, is_closed, no_locations, days_between_needs,
+        charity_just_foodbank, address_is_administrative, is_closed, is_school, no_locations, days_between_needs,
         latest_need_id, created, modified)
      VALUES (?, ?, ?, ?, ?, '1 High Street', 'SP1 1AA', ?, ?, ?, ?,
         '2 Depot Way', '51.0700,-1.8000', ?, ?, ?, ?, ?,
         '01722 411900', '01722 411901', ?, ?,
         41, 'Salisbury', 'salisbury',
         'John Glen', 'Conservative', 4051, 'Bemerton Ward', 'Salisbury District',
-        0, ?, ?, 0, 14,
+        0, ?, ?, ?, 0, 14,
         ?, ?, ?)`,
   ).run(
     s.id,
@@ -206,6 +208,7 @@ function seedFoodbank(s: FoodbankSeed): void {
     `https://${s.slug}.invalid/list/`,
     s.addressIsAdministrative ?? 0,
     s.isClosed ?? 0,
+    s.isSchool === undefined ? null : s.isSchool,
     s.latestNeedId === undefined ? null : s.latestNeedId,
     CREATED,
     MODIFIED,
@@ -233,12 +236,13 @@ interface LocationSeed {
   email?: string | null;
   address?: string | null;
   postcode?: string | null;
+  // github #85. Default NULL, which is what most production rows hold.
+  isMobile?: 0 | 1 | null;
 }
 
 // Every column the ETL writes, including the ones neither branch of this
 // handler may publish: boundary_geojson (the 2.3 MB blob the projection
-// drops), place_id, plus_code_*, lsoa/msoa, county, is_mobile and the
-// timestamps are all filled with recognisable values so a body that leaks one
+// drops), place_id, plus_code_*, lsoa/msoa, county and the timestamps are all filled with recognisable values so a body that leaks one
 // says so by name.
 function seedLocation(l: LocationSeed): void {
   db.prepare(
@@ -255,7 +259,7 @@ function seedLocation(l: LocationSeed): void {
         'Wiltshire', 'Salisbury LocDistrict', 'Bemerton LocWard', 'E01032015', 'E02006697',
         41, 'Salisbury', 'salisbury',
         'John Glen', 'Conservative', 9999,
-        ?, ?, 1, ?,
+        ?, ?, ?, ?,
         ?, ?, ?, '2026-08-15 10:00:00.000000')`,
   ).run(
     l.id,
@@ -270,6 +274,7 @@ function seedLocation(l: LocationSeed): void {
     l.longitude,
     l.isClosed ?? 0,
     l.isDonationPoint === undefined ? 0 : l.isDonationPoint,
+    l.isMobile === undefined ? null : l.isMobile,
     BOUNDARY,
     l.phone === undefined ? "01722 222222" : l.phone,
     l.email === undefined ? "loc@salisbury.invalid" : l.email,
@@ -286,6 +291,15 @@ interface DonationPointSeed {
   longitude: number;
   isClosed?: 0 | 1;
   wheelchairAccessible?: 0 | 1 | null;
+  // The github #85 columns. Defaults: England, not in-store only, and notes
+  // as an empty string -- the commonest blank in production (1,319 rows),
+  // which must publish as null.
+  country?: string | null;
+  inStoreOnly?: 0 | 1;
+  notes?: string | null;
+  // github #89. Default Tesco/tesco.
+  company?: string | null;
+  companySlug?: string | null;
 }
 
 function seedDonationPoint(d: DonationPointSeed): void {
@@ -298,24 +312,29 @@ function seedDonationPoint(d: DonationPointSeed): void {
         mp, mp_party, mp_parl_id,
         is_closed, in_store_only, phone_number, url, opening_hours, wheelchair_accessible,
         company, company_slug, store_id, notes, modified)
-     VALUES (?, ?, ?, ?, ?, '12 Castle Street', 'SP1 3TA', 'England', ?, ?, ?,
+     VALUES (?, ?, ?, ?, ?, '12 Castle Street', 'SP1 3TA', ?, ?, ?, ?,
         'ChIJ68J3tUsbdkgRDVK5UPlkX4A', 'DPPLUSCOMPOUND', 'DPPLUSGLOBAL', 1,
         'Wiltshire', 'Salisbury DpDistrict', 'Bemerton DpWard', 'E01032099', 'E02006699',
         41, 'Salisbury', 'salisbury',
         'John Glen', 'Conservative', 4242,
-        ?, 0, '01722 333333', 'https://tesco.invalid/store/', 'Mon-Sat 08:00-20:00', ?,
-        'Tesco Stores Ltd', 'tesco', 'STORE-4471', 'Internal note, never published', ?)`,
+        ?, ?, '01722 333333', 'https://tesco.invalid/store/', 'Mon-Sat 08:00-20:00', ?,
+        ?, ?, 'STORE-4471', ?, ?)`,
   ).run(
     d.id,
     uuidFor("d", d.id),
     d.foodbankId,
     d.name,
     d.slug,
+    d.country === undefined ? "England" : d.country,
     `${d.latitude},${d.longitude}`,
     d.latitude,
     d.longitude,
     d.isClosed ?? 0,
+    d.inStoreOnly ?? 0,
     d.wheelchairAccessible === undefined ? null : d.wheelchairAccessible,
+    d.company === undefined ? "Tesco" : d.company,
+    d.companySlug === undefined ? "tesco" : d.companySlug,
+    d.notes === undefined ? "" : d.notes,
     MODIFIED,
   );
 }
@@ -357,6 +376,7 @@ function seed(): void {
     latestNeedId: 500,
     charityName: "Salisbury District Food Bank",
     facebookPage: "SalisburyFoodbank",
+    isSchool: 0,
   });
   seedNeed(500, 1, "Tinned tomatoes\r\nUHT milk", "Baked beans");
 
@@ -364,7 +384,15 @@ function seed(): void {
   // order: both lists are name-sorted by packages/db (Django's own
   // `.order_by("name")`), and a lost sort would show up here rather than in a
   // test that happened to seed alphabetically.
-  seedLocation({ id: 20, foodbankId: 1, slug: "wilton-road", name: "Wilton Road Centre", latitude: 51.08, longitude: -1.82 });
+  seedLocation({
+    id: 20,
+    foodbankId: 1,
+    slug: "wilton-road",
+    name: "Wilton Road Centre",
+    latitude: 51.08,
+    longitude: -1.82,
+    isMobile: 1,
+  });
   seedLocation({
     id: 21,
     foodbankId: 1,
@@ -375,6 +403,7 @@ function seed(): void {
     isDonationPoint: 1,
     phone: null,
     email: null,
+    isMobile: 0,
   });
   seedLocation({
     id: 22,
@@ -397,6 +426,10 @@ function seed(): void {
     latitude: 51.077,
     longitude: -1.86,
     wheelchairAccessible: 1,
+    inStoreOnly: 1,
+    notes: "Pet supplies only\nAsk at the till",
+    company: "Co-op",
+    companySlug: "co-op",
   });
 
   // Only SOME neighbours carry a latest need, so the third round trip's
@@ -459,6 +492,10 @@ beforeEach(() => {
   seed();
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 // The nearby list, in the order the ranking must produce it. Written out
 // rather than derived from NEIGHBOURS so that a change to the ranking, the
 // slice or the id-order re-sort inside getFoodbanksByIds cannot quietly
@@ -488,7 +525,14 @@ describe("GET /api/2/foodbank/<slug>/", () => {
   // `politics.mp_parl_id`) and B10 (`need.created`, not `need.found`) are all
   // asserted here by being written into the expectation exactly as the handler
   // emits them -- this endpoint's parity with Django is these details.
+  //
+  // The clock is pinned because each donation point's bank_holidays depends on
+  // today. Sunday 20 December 2026 puts Christmas Day (Friday) at day 5 of the
+  // 8-day window and the substitute Boxing Day (Monday the 28th) at day 8,
+  // just outside it.
   it("returns the documented json body, field for field", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-20T12:00:00Z"));
     const res = await get("/api/2/foodbank/salisbury/");
 
     expect(res.status).toBe(200);
@@ -504,6 +548,7 @@ describe("GET /api/2/foodbank/<slug>/", () => {
       address: "1 High Street\r\nSP1 1AA",
       postcode: "SP1 1AA",
       address_is_administrative: false,
+      is_school: false,
       closed: false,
       lat_lng: "51.0688,-1.7945",
       network: "Trussell",
@@ -533,6 +578,7 @@ describe("GET /api/2/foodbank/<slug>/", () => {
           lat_lng: "51.17,-1.78",
           phone: null,
           is_donation_point: true,
+          is_mobile: false,
           politics: {
             parliamentary_constituency: "Salisbury",
             mp: "John Glen",
@@ -555,6 +601,7 @@ describe("GET /api/2/foodbank/<slug>/", () => {
           lat_lng: "51.09,-1.75",
           phone: "01722 222222",
           is_donation_point: false,
+          is_mobile: false, // NULL in the column
           politics: {
             parliamentary_constituency: "Salisbury",
             mp: "John Glen",
@@ -577,6 +624,7 @@ describe("GET /api/2/foodbank/<slug>/", () => {
           lat_lng: "51.08,-1.82",
           phone: "01722 222222",
           is_donation_point: false,
+          is_mobile: true,
           politics: {
             parliamentary_constituency: "Salisbury",
             mp: "John Glen",
@@ -596,6 +644,8 @@ describe("GET /api/2/foodbank/<slug>/", () => {
           id: "d0000000-0000-0000-0000-000000000031",
           name: "Co-op Wilton",
           slug: "coop-wilton",
+          company: "Co-op",
+          company_slug: "co-op",
           address: "12 Castle Street\r\nSP1 3TA",
           postcode: "SP1 3TA",
           lat_lng: "51.077,-1.86",
@@ -603,6 +653,9 @@ describe("GET /api/2/foodbank/<slug>/", () => {
           url: "https://tesco.invalid/store/",
           opening_hours: "Mon-Sat 08:00-20:00",
           wheelchair_accessible: true,
+          in_store_only: true,
+          notes: "Pet supplies only\nAsk at the till",
+          bank_holidays: [{ date: "2026-12-25", title: "Christmas Day" }],
           politics: {
             parliamentary_constituency: "Salisbury",
             mp: "John Glen",
@@ -620,6 +673,8 @@ describe("GET /api/2/foodbank/<slug>/", () => {
           id: "d0000000-0000-0000-0000-000000000030",
           name: "Tesco Extra",
           slug: "tesco-extra",
+          company: "Tesco",
+          company_slug: "tesco",
           address: "12 Castle Street\r\nSP1 3TA",
           postcode: "SP1 3TA",
           lat_lng: "51.065,-1.79",
@@ -628,6 +683,10 @@ describe("GET /api/2/foodbank/<slug>/", () => {
           opening_hours: "Mon-Sat 08:00-20:00",
           // Tri-state, never coalesced: this row's column is NULL.
           wheelchair_accessible: null,
+          in_store_only: false,
+          // An empty string in the column.
+          notes: null,
+          bank_holidays: [{ date: "2026-12-25", title: "Christmas Day" }],
           politics: {
             parliamentary_constituency: "Salisbury",
             mp: "John Glen",
@@ -975,6 +1034,221 @@ describe("GET /api/2/foodbank/<slug>/ -- the fields the apps asked for", () => {
     expect(salisbury).not.toHaveProperty("address_is_administrative");
     expect(salisbury.urls).not.toHaveProperty("network");
     expect(Object.keys(salisbury.charity)).toEqual(["registration_id", "register_url"]);
+  });
+});
+
+// ===========================================================================
+// github #85 -- school, mobile, in-store only, notes, bank holidays
+// ===========================================================================
+// More of what the website's food bank, location and donation point pages
+// show, for the apps. Each field is pinned on its own, with the website's
+// template condition it mirrors, because a wrong value here is quiet: the
+// apps would just draw a note the site doesn't, or miss one it does.
+describe("GET /api/2/foodbank/<slug>/ -- school, mobile, in-store only, notes and bank holidays", () => {
+  let nextId = 300;
+  // A closed food bank of its own (so it never joins anyone's nearby list),
+  // with whatever locations and donation points the test hands it.
+  async function variant(opts: {
+    foodbank?: Partial<FoodbankSeed>;
+    locations?: Array<Partial<LocationSeed>>;
+    donationPoints?: Array<Partial<DonationPointSeed>>;
+  }): Promise<Record<string, any>> {
+    const id = nextId++;
+    const slug = `v85-${id}`;
+    seedFoodbank({
+      id,
+      slug,
+      name: `V85 ${id}`,
+      latitude: SALISBURY_LAT,
+      longitude: SALISBURY_LNG,
+      isClosed: 1,
+      latestNeedId: 800 + id,
+      ...opts.foodbank,
+    });
+    seedNeed(800 + id, id, "Nothing", null);
+    (opts.locations ?? []).forEach((l, i) =>
+      seedLocation({ id: id * 10 + i, foodbankId: id, slug: `loc-${i}`, name: `Loc ${i}`, latitude: 51.1, longitude: -1.8, ...l }),
+    );
+    (opts.donationPoints ?? []).forEach((d, i) =>
+      seedDonationPoint({ id: id * 10 + i, foodbankId: id, slug: `dp-${i}`, name: `DP ${i}`, latitude: 51.1, longitude: -1.8, ...d }),
+    );
+    const res = await get(`/api/2/foodbank/${slug}/`);
+    expect(res.status).toBe(200);
+    return JSON.parse(await res.text());
+  }
+  const onlyDp = async (d: Partial<DonationPointSeed>) => (await variant({ donationPoints: [d] })).donationpoints[0];
+  const atTime = (iso: string) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(iso));
+  };
+
+  // wfbn/foodbank/index.njk: `{% if foodbank.is_school %}`.
+  describe("is_school", () => {
+    it("is true for a food bank at a school", async () => {
+      expect((await variant({ foodbank: { isSchool: 1 } })).is_school).toBe(true);
+    });
+    it("is false, not 0, otherwise", async () => {
+      expect((await variant({ foodbank: { isSchool: 0 } })).is_school).toBe(false);
+    });
+    it("is false, not null, when the column is NULL", async () => {
+      expect((await variant({ foodbank: { isSchool: null } })).is_school).toBe(false);
+    });
+  });
+
+  // wfbn/foodbank/location.njk: `{% if location.is_mobile %}`.
+  describe("is_mobile", () => {
+    it("is true, false and false for 1, 0 and NULL, on each location", async () => {
+      const body = await variant({ locations: [{ isMobile: 1 }, { isMobile: 0 }, { isMobile: null }] });
+      expect(body.locations.map((l: any) => [l.slug, l.is_mobile])).toEqual([
+        ["loc-0", true],
+        ["loc-1", false],
+        ["loc-2", false],
+      ]);
+    });
+  });
+
+  // wfbn/foodbank/donationpoint.njk: `{% if donationpoint.in_store_only %}`.
+  describe("in_store_only", () => {
+    it("is true for a point that only takes in-store purchases", async () => {
+      expect((await onlyDp({ inStoreOnly: 1 })).in_store_only).toBe(true);
+    });
+    it("is false, not 0, otherwise", async () => {
+      expect((await onlyDp({ inStoreOnly: 0 })).in_store_only).toBe(false);
+    });
+  });
+
+  // github #89: wfbn/foodbank/donationpoints.njk's company icon,
+  // /static/img/co/{{ donation_point.company|slugify }}.png.
+  describe("company and company_slug", () => {
+    it("derives company_slug from company with Django's slugify", async () => {
+      expect(await onlyDp({ company: "Marks & Spencer", companySlug: "marks-spencer" })).toMatchObject({
+        company: "Marks & Spencer",
+        company_slug: "marks-spencer",
+      });
+    });
+    it("fills company_slug when the column is NULL, as one production Sainsbury's is", async () => {
+      expect(await onlyDp({ company: "Sainsbury's", companySlug: null })).toMatchObject({
+        company: "Sainsbury's",
+        company_slug: "sainsburys",
+      });
+    });
+    it("is null for both when the point isn't at a chain", async () => {
+      expect(await onlyDp({ company: null, companySlug: null })).toMatchObject({ company: null, company_slug: null });
+    });
+    it("is null for both when company is blank", async () => {
+      expect(await onlyDp({ company: " ", companySlug: "" })).toMatchObject({ company: null, company_slug: null });
+    });
+  });
+
+  // wfbn/foodbank/donationpoint.njk: `{% if donationpoint.notes %}`.
+  describe("notes", () => {
+    it("is the stored text, untouched, newlines included", async () => {
+      // A real production value, plus line breaks the website renders with
+      // linebreaksbr. Not trimmed: blankness is tested on a trimmed copy,
+      // but what is published is the column as stored, like every other
+      // text field here.
+      const notes = "Parents and guardians only\r\nMon-Fri\r\n";
+      expect((await onlyDp({ notes })).notes).toBe(notes);
+    });
+    it("is null when the column is NULL", async () => {
+      expect((await onlyDp({ notes: null })).notes).toBeNull();
+    });
+    it("is null, not an empty string, when the column is blank", async () => {
+      expect((await onlyDp({ notes: "" })).notes).toBeNull();
+    });
+    it("is null when the column is only whitespace", async () => {
+      expect((await onlyDp({ notes: " \n " })).notes).toBeNull();
+    });
+  });
+
+  // lib/openingHours.ts's upcomingBankHolidays: the next 8 London days,
+  // today included. Each window is pinned with the clock.
+  describe("bank_holidays", () => {
+    it("lists a holiday on the window's last day (today + 7)", async () => {
+      // Friday 18 December: Christmas Day is day 7.
+      atTime("2026-12-18T12:00:00Z");
+      expect((await onlyDp({ country: "England" })).bank_holidays).toEqual([{ date: "2026-12-25", title: "Christmas Day" }]);
+    });
+
+    it("leaves out a holiday the day after the window (today + 8)", async () => {
+      // Thursday 17 December: Christmas Day is day 8.
+      atTime("2026-12-17T12:00:00Z");
+      expect((await onlyDp({ country: "England" })).bank_holidays).toEqual([]);
+    });
+
+    it("lists today's holiday, and every one in the window, oldest first", async () => {
+      atTime("2026-12-25T08:00:00Z");
+      expect((await onlyDp({ country: "Wales" })).bank_holidays).toEqual([
+        { date: "2026-12-25", title: "Christmas Day" },
+        { date: "2026-12-28", title: "Boxing Day" },
+        { date: "2027-01-01", title: "New Year’s Day" },
+      ]);
+    });
+
+    it("uses each point's own country, not the food bank's", async () => {
+      // Scotland's 2nd January (substitute Monday 4 January) is day 3 from
+      // New Year's Day; England has no such holiday.
+      atTime("2027-01-01T12:00:00Z");
+      const body = await variant({
+        foodbank: { country: "England" },
+        donationPoints: [{ country: "England" }, { country: "Scotland" }],
+      });
+      expect(body.donationpoints.map((d: any) => d.bank_holidays)).toEqual([
+        [{ date: "2027-01-01", title: "New Year’s Day" }],
+        [
+          { date: "2027-01-01", title: "New Year’s Day" },
+          { date: "2027-01-04", title: "2nd January" },
+        ],
+      ]);
+    });
+
+    it("gives Northern Ireland its own holidays", async () => {
+      atTime("2027-03-15T12:00:00Z");
+      const body = await variant({ donationPoints: [{ country: "Northern Ireland" }, { country: "England" }] });
+      expect(body.donationpoints.map((d: any) => d.bank_holidays)).toEqual([
+        [{ date: "2027-03-17", title: "St Patrick’s Day" }],
+        [],
+      ]);
+    });
+
+    it.each(["Isle of Man", "Channel Islands", null])("is [] for a point in %s", async (country) => {
+      atTime("2026-12-24T12:00:00Z");
+      expect((await onlyDp({ country })).bank_holidays).toEqual([]);
+    });
+
+    it("is [] when no holiday is coming up", async () => {
+      atTime("2026-11-28T12:00:00Z");
+      expect((await onlyDp({ country: "England" })).bank_holidays).toEqual([]);
+    });
+
+    // Workers run on UTC. 23:30 UTC on 24 December is still the 24th in
+    // London in winter, but in summer 23:30 UTC on the 30th of August is
+    // already the Summer bank holiday in London.
+    it("counts days on the London calendar", async () => {
+      atTime("2026-08-23T23:30:00Z"); // 00:30 BST on Monday 24 August
+      // London's today is the 24th, so the window ends on the 31st (day 7).
+      expect((await onlyDp({ country: "England" })).bank_holidays).toEqual([{ date: "2026-08-31", title: "Summer bank holiday" }]);
+    });
+
+    it("renders as <bank_holiday> elements in XML", async () => {
+      atTime("2026-12-24T12:00:00Z");
+      const id = nextId;
+      await variant({ donationPoints: [{ country: "England" }] });
+      const xml = await (await get(`/api/2/foodbank/v85-${id}/?format=xml`)).text();
+      expect(xml.replace(/>\s+</g, "><")).toContain(
+        "<bank_holidays><bank_holiday><date>2026-12-25</date><title>Christmas Day</title></bank_holiday>" +
+          "<bank_holiday><date>2026-12-28</date><title>Boxing Day</title></bank_holiday></bank_holidays>",
+      );
+    });
+  });
+
+  // Detail endpoint only. The list endpoint, the donation point search and
+  // the geojson branch keep their shapes.
+  it("leaves /api/2/foodbanks/ and the geojson format unchanged", async () => {
+    const list = JSON.parse(await (await get("/api/2/foodbanks/")).text()) as Array<Record<string, any>>;
+    expect(list.find((fb) => fb.slug === "salisbury")).not.toHaveProperty("is_school");
+    const geo = await (await get("/api/2/foodbank/salisbury/?format=geojson")).text();
+    for (const key of ["is_school", "is_mobile", "in_store_only", "bank_holidays", '"notes"']) expect(geo).not.toContain(key);
   });
 });
 

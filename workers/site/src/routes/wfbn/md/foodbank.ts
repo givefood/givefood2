@@ -4,7 +4,7 @@ import { render } from "@givefood/templates";
 import type { AppEnv } from "../../../types";
 import { dbSession } from "../../../lib/session";
 import { findLocations } from "../../../lib/findLocations";
-import { fullNameFoodbank, networkUrl, nonEmptyLines } from "@givefood/models";
+import { CHARITY_DETAIL_COUNTRIES, fullNameFoodbank, networkUrl, nonEmptyLines } from "@givefood/models";
 
 // gfwfbn `md_foodbank` (GET /md/needs/at/<slug>/, untranslated -- outside
 // i18n_patterns, see givefood/urls.py's "Markdown versions" block). Same
@@ -41,6 +41,13 @@ export async function mdFoodbank(c: Context<AppEnv>): Promise<Response> {
     full_name: fullName,
     excess_text_list: excessTextList,
     network_url: networkUrl(foodbank.network),
+    // The Links list's Charity entry is gated on `foodbank.charity_name and
+    // has_charity_details`, the same test as the HTML page's menu.njk and
+    // charitynetwork.njk, because md/newsCharity.ts 404s the charity page
+    // on exactly that. Django's template linked it for every food bank, so
+    // 266 of production's /md/ pages (222 of them open) linked to a 404 on
+    // 2026-11-28. A deliberate divergence.
+    has_charity_details: CHARITY_DETAIL_COUNTRIES.has(foodbank.country),
   });
   return new Response(html, { headers: { "Content-Type": "text/markdown; charset=utf-8" } });
 }

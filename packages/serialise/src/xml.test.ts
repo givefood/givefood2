@@ -46,6 +46,12 @@ describe("xmlItemName", () => {
     expect(xmlItemName("constituencies")).toBe("constituency");
   });
 
+  // Not from Django: /api/2/foodbank/<slug>/'s donation points gained a
+  // bank_holidays list in Workers (github #85), so there is no <None> to keep.
+  it("names bank_holidays items bank_holiday", () => {
+    expect(xmlItemName("bank_holidays")).toBe("bank_holiday");
+  });
+
   it("returns 'None' for donationpoints -- frozen bug B1, do not fix", () => {
     // Django's `singular.get(plural)` returns Python's None for an unmapped
     // key and dicttoxml stringifies it into the tag, so the live API really
