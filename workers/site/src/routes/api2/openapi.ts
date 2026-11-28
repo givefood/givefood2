@@ -209,7 +209,7 @@ export const API2_OPENAPI = {
       "",
       "**Rules.** Do good with the data, and credit Give Food with a link when you use it. If you show a food bank's details, link to the food bank too. Treat lists of needed items as a hint rather than a definitive list, link to the food bank's shopping list where you can, and don't modify or reorder the lists. Keep your copy up to date, because the data changes many times a day. Don't bulk email, call or message the contact details. Full rules: https://www.givefood.org.uk/api/2/",
       "",
-      "Date-times are UTC, written without an offset. Responses keep the shapes of the original Django API exactly, including a few inconsistencies between endpoints, which the schemas point out where they apply.",
+      "Date-times are UTC, written without an offset.",
     ].join("\n"),
     contact: { name: "Give Food", url: `${SITE_DOMAIN}/`, email: "mail@givefood.org.uk" },
   },
