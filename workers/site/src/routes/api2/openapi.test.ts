@@ -101,8 +101,8 @@ describe("the document covers exactly the routes /api/2 serves", () => {
 
   // A floor, so that a router refactor that hid every route from app.routes
   // could not make the equality below pass vacuously.
-  it("finds all eleven gfapi2 data routes in the router", () => {
-    expect(mounted).toHaveLength(11);
+  it("finds all twelve gfapi2 data routes in the router", () => {
+    expect(mounted).toHaveLength(12);
   });
 
   it("documents every route, and nothing that is not a route", () => {

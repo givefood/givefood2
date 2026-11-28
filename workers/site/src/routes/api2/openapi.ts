@@ -1,9 +1,10 @@
 import type { Context } from "hono";
 import type { AppEnv } from "../../types";
 import { SECONDS_IN_DAY, SECONDS_IN_HOUR, SECONDS_IN_MONTH, SECONDS_IN_WEEK } from "../../lib/apiResponse";
+import { ITEM_CATEGORIES } from "../../lib/itemCategories";
 
 // GET /api/2/openapi.json -- an OpenAPI 3.1 description of every gfapi2 data
-// endpoint (the eleven routes the five sibling files register). New: Django
+// endpoint (the twelve routes the six sibling files register). New: Django
 // never published one, so there is no parity to keep here, only accuracy.
 //
 // WRITTEN FROM THE HANDLERS, CHECKED AGAINST PRODUCTION. Every schema below
@@ -24,7 +25,7 @@ import { SECONDS_IN_DAY, SECONDS_IN_HOUR, SECONDS_IN_MONTH, SECONDS_IN_WEEK } fr
 // so each schema says so where it applies, rather than describing the API the
 // way it would be if those bugs were fixed.
 //
-// openapi.test.ts holds this file to the router: every route the five api2
+// openapi.test.ts holds this file to the router: every route the six api2
 // sub-apps register must have a path here, and every path here a route, so
 // adding an endpoint without documenting it fails the suite.
 
@@ -227,6 +228,7 @@ export const API2_OPENAPI = {
         "Items food banks have too much of, so would rather not be given. Not an endpoint of its own: these operations return them in an `excess` field beside the needs.",
     },
     { name: "Constituencies", description: "UK parliamentary constituencies and the food banks in them." },
+    { name: "Items", description: "The categories needed items are sorted into, for searching by item." },
   ],
   paths: {
     "/foodbanks/": {
@@ -317,15 +319,33 @@ export const API2_OPENAPI = {
         tags: ["Locations", "Excess"],
         summary: "Find the nearest food banks and locations",
         description:
-          "The twenty places nearest a point, closest first, mixing open food banks' main addresses (`type: organisation`) and their locations (`type: location`). Give the point as `lat_lng`, or as an `address` to geocode. If both are given, `lat_lng` is used. A point outside the UK returns 400.",
+          "The twenty places nearest a point, closest first, mixing open food banks' main addresses (`type: organisation`) and their locations (`type: location`). Give the point as `lat_lng`, or as an `address` to geocode. If both are given, `lat_lng` is used. A point outside the UK returns 400.\n\nWith `item`, only food banks whose latest need includes that item category, and those food banks' locations, are returned, and only those within 20 km: up to twenty of them, closest first, or an empty list when none nearby needs it. This is the same search as the \"By item\" tab on https://www.givefood.org.uk/needs/.",
         parameters: [
           { $ref: "#/components/parameters/SearchLatLng" },
           { $ref: "#/components/parameters/SearchAddress" },
+          {
+            name: "item",
+            in: "query",
+            required: false,
+            description:
+              "Only return places whose food bank currently needs an item in this category. One of the names /items/ lists, matched exactly, including case. An empty value is the same as leaving it out. Any other value returns 400 with a JSON error message.",
+            schema: ref("ItemCategory"),
+            example: "Pasta",
+          },
           formatParam(["json", "xml", "yaml"], "json", "Response format. GeoJSON is not available for searches. Any other value returns an empty 400."),
         ],
         responses: {
           "200": ok("The nearest food banks and locations, closest first.", arrayOf(ref("LocationSearchResult")), SECONDS_IN_DAY),
-          "400": BAD_REQUEST,
+          "400": {
+            description:
+              "Sent for the same reasons as the other endpoints' empty 400 (see BadRequest), with an empty body, or when `item` is not a known category, with a JSON body saying so. The unknown-item response carries the CORS header; the empty one does not.",
+            content: {
+              "application/json": {
+                schema: obj({ error: str("What was wrong with the request.") }),
+                example: { error: 'Unknown item "pasta". See /api/2/items/ for the list.' },
+              },
+            },
+          },
           "500": serverError(SEARCH_500_LOOSE),
         },
       },
@@ -432,6 +452,20 @@ export const API2_OPENAPI = {
         },
       },
     },
+    "/items/": {
+      get: {
+        operationId: "listItems",
+        tags: ["Items"],
+        summary: "List the item categories",
+        description:
+          "Every category `item` accepts on /locations/search/, in display order (alphabetical). The same list as the \"By item\" tab on https://www.givefood.org.uk/needs/. The list changes rarely, but it can change, so fetch it rather than copying it.",
+        parameters: [formatParam(["json", "xml", "yaml"], "json", FORMAT_DESCRIPTION)],
+        responses: {
+          "200": ok("The item categories, in display order.", arrayOf(ref("ItemCategory")), SECONDS_IN_DAY),
+          "400": BAD_REQUEST,
+        },
+      },
+    },
   },
   components: {
     parameters: {
@@ -507,6 +541,12 @@ export const API2_OPENAPI = {
       Uuid: { type: "string", format: "uuid", description: "Unique identifier.", example: "d3268f14-4e5f-4f3d-8e3a-9b0c5d6e7f8a" },
       NeedId: { type: "string", format: "uuid", description: "Unique identifier of a need.", example: "5bf9e5e3-0158-476f-82f6-145c547092a2" },
       Slug: { type: "string", pattern: "^[-a-zA-Z0-9_]+$", description: "URL-safe name.", example: "north-norfolk" },
+      ItemCategory: {
+        type: "string",
+        enum: [...ITEM_CATEGORIES],
+        description: "An item category, as listed by /items/. New categories may be added, so treat the list here as a snapshot.",
+        example: "Pasta",
+      },
       FoodbankSlug: { type: "string", pattern: "^[-a-zA-Z0-9_]+$", description: "URL-safe name of the food bank.", example: "sid-valley" },
       LatLng: {
         type: "string",
