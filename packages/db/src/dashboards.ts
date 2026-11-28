@@ -209,16 +209,20 @@ export async function getBeautyBankProductNeeds(session: Session): Promise<Beaut
 
 export interface ExcessNeedRow {
   foodbank_name: string | null;
+  // The view's real foodbank.slug; NULL together with foodbank_name for a
+  // need whose food bank row is gone.
+  foodbank_slug: string | null;
   excess_change_text: string | null;
   created: string;
 }
 
 // gfdash `excess` (views.py:338-344) --
 // `FoodbankChange.objects.filter(published=True).order_by("-created")[:200]`,
-// narrowed to the three columns excess.html reads.
+// narrowed to the columns excess.html reads, plus the real slug its link
+// uses in place of Django's slugify(foodbank_name).
 export async function getRecentPublishedChanges(session: Session, limit: number): Promise<ExcessNeedRow[]> {
   const result = await session
-    .prepare("SELECT foodbank_name, excess_change_text, created FROM foodbankchange_full WHERE published = 1 ORDER BY created DESC LIMIT ?")
+    .prepare("SELECT foodbank_name, foodbank_slug, excess_change_text, created FROM foodbankchange_full WHERE published = 1 ORDER BY created DESC LIMIT ?")
     .bind(limit)
     .all<ExcessNeedRow>();
   return result.results;

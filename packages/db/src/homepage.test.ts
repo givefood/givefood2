@@ -624,13 +624,30 @@ describe("getRecentlyUpdated", () => {
     expect((await getRecentlyUpdated(session, 8)).map((r) => r.foodbank_name)).toEqual(["Salisbury Foodbank"]);
   });
 
-  // Django's `.only('foodbank_name')`. The view hands out `c.*` plus
-  // foodbank_name and foodbank_slug, so this projection is a real narrowing
-  // and not an accident -- and RecentlyUpdatedRow declares exactly one field.
-  it("projects only foodbank_name", async () => {
+  // Django's `.only('foodbank_name')`, plus the real slug the links now use.
+  // The view hands out `c.*` as well, so this projection is a real narrowing
+  // and not an accident.
+  it("projects only foodbank_name and foodbank_slug", async () => {
     seedChange({ foodbank_id: SALISBURY, created: "2026-09-05 12:00:00.000000" });
 
-    expect(Object.keys((await getRecentlyUpdated(session, 8))[0]!)).toEqual(["foodbank_name"]);
+    expect(Object.keys((await getRecentlyUpdated(session, 8))[0]!)).toEqual(["foodbank_name", "foodbank_slug"]);
+  });
+
+  // THE REAL SLUG, NOT A GUESS FROM THE NAME (2026-11-28). Django linked to
+  // slugify(foodbank_name), and the port's reduced slugify also hyphenated
+  // apostrophes, so "Bishop's Stortford" linked to bishop-s-stortford, a 404.
+  // Its slug and its name's slugify disagree in BOTH implementations, so the
+  // test cannot pass by accident.
+  it("returns the food bank's real slug, not one made from its name", async () => {
+    seedFoodbank({ id: 99, name: "Bishop's Stortford", slug: "bishops-stortford" });
+    seedFoodbank({ id: 98, name: "Trussell Trust, Salisbury", slug: "trussell-salisbury" });
+    seedChange({ foodbank_id: 99, created: "2026-09-05 12:00:00.000000" });
+    seedChange({ foodbank_id: 98, created: "2026-09-05 11:00:00.000000" });
+
+    expect(await getRecentlyUpdated(session, 8)).toEqual([
+      { foodbank_name: "Bishop's Stortford", foodbank_slug: "bishops-stortford" },
+      { foodbank_name: "Trussell Trust, Salisbury", foodbank_slug: "trussell-salisbury" },
+    ]);
   });
 
   // index() does NOT deduplicate -- country() does (givefood/views.py:233-241),
@@ -1262,10 +1279,20 @@ describe("getRecentlyUpdatedByCountry", () => {
     ]);
   });
 
-  it("projects only foodbank_name", async () => {
+  it("projects only foodbank_name and foodbank_slug", async () => {
     seedChange({ foodbank_id: SALISBURY, created: "2026-09-05 12:00:00.000000" });
 
-    expect(Object.keys((await getRecentlyUpdatedByCountry(session, "England", 50))[0]!)).toEqual(["foodbank_name"]);
+    expect(Object.keys((await getRecentlyUpdatedByCountry(session, "England", 50))[0]!)).toEqual(["foodbank_name", "foodbank_slug"]);
+  });
+
+  // Same as getRecentlyUpdated's: the real slug, not slugify(name).
+  it("returns the food bank's real slug, not one made from its name", async () => {
+    seedFoodbank({ id: 99, name: "Bishop's Stortford", slug: "bishops-stortford", country: "England" });
+    seedChange({ foodbank_id: 99, created: "2026-09-05 12:00:00.000000" });
+
+    expect(await getRecentlyUpdatedByCountry(session, "England", 50)).toEqual([
+      { foodbank_name: "Bishop's Stortford", foodbank_slug: "bishops-stortford" },
+    ]);
   });
 });
 

@@ -446,7 +446,7 @@ describe("publicCountry -- the response envelope", () => {
       ["2026-09-01", "2026-09-08", "England", 10],
     ]);
     expect(prepared.map((p) => p.sql)).toEqual([
-      "SELECT f.name AS foodbank_name FROM foodbankchange fc JOIN foodbank f ON f.id = fc.foodbank_id WHERE fc.published = 1 AND fc.change_text NOT IN ('Unknown', 'Facebook', 'Nothing') AND f.name IS NOT NULL AND f.country = ? ORDER BY fc.created DESC LIMIT ?",
+      "SELECT f.name AS foodbank_name, f.slug AS foodbank_slug FROM foodbankchange fc JOIN foodbank f ON f.id = fc.foodbank_id WHERE fc.published = 1 AND fc.change_text NOT IN ('Unknown', 'Facebook', 'Nothing') AND f.name IS NOT NULL AND f.country = ? ORDER BY fc.created DESC LIMIT ?",
       "SELECT f.name, f.slug FROM (SELECT h.foodbank_id AS foodbank_id, SUM(h.hits) AS total_hits FROM foodbankhit h JOIN foodbank fb ON fb.id = h.foodbank_id WHERE h.day >= ? AND h.day <= ? AND fb.country = ? GROUP BY h.foodbank_id ORDER BY total_hits DESC LIMIT ?) t JOIN foodbank f ON f.id = t.foodbank_id ORDER BY t.total_hits DESC",
     ]);
   });
@@ -685,33 +685,31 @@ describe("publicCountry -- the recently updated panel", () => {
     expect(rows.map((a) => a.text)).not.toContain("Bath");
   });
 
-  // THE LINKING RULE, AND IT IS NOT THE OBVIOUS ONE. Django's template calls
-  // FoodbankChange.foodbank_name_slug() -- slugify() of the name -- and never
-  // reaches the real slug. This port reproduces that: food bank id 2 is
-  // stored with slug "vineyard" and the panel still links
-  // /needs/at/st-mary-s-pantry/. Joining to foodbank.slug here would be an
-  // improvement and a divergence.
-  it("links by slugify(name), never by the food bank's real slug", async () => {
+  // THE LINKING RULE: the food bank's real slug (2026-11-28). Django's
+  // template linked FoodbankChange.foodbank_name_slug() -- slugify() of the
+  // name -- and the port's reduced slugify also hyphenated apostrophes, so a
+  // name with punctuation linked to a 404. Food bank id 2 is stored with slug
+  // "vineyard", which no slugify of its name produces.
+  it("links by the food bank's real slug, never by a slug made from its name", async () => {
     const rows = panel(await getBody("/england/"), "recently-updated");
 
-    expect(rows.map((a) => a.href)).toEqual(["/needs/at/st-mary-s-pantry/", "/needs/at/salisbury/", "/needs/at/bath/"]);
-    // "vineyard" is the real slug of the food bank at the top of the panel,
-    // and it is the one URL this panel must never emit.
-    expect(rows.map((a) => a.href)).not.toContain("/needs/at/vineyard/");
+    expect(rows.map((a) => a.href)).toEqual(["/needs/at/vineyard/", "/needs/at/salisbury/", "/needs/at/bath/"]);
+    // What the old name-guess emitted for the top row: a 404.
+    expect(rows.map((a) => a.href)).not.toContain("/needs/at/st-mary-s-pantry/");
   });
 
-  // SUSPECT, PINNED AS-IS. @givefood/models' slugify() replaces every run of
-  // non-[a-z0-9] with a hyphen, where django.utils.text.slugify() first
-  // DELETES apostrophes and full stops and only then hyphenates whitespace.
-  // So the href above is "/needs/at/st-mary-s-pantry/" where Django emitted
-  // "/needs/at/st-marys-pantry/", and for any food bank whose name carries
-  // punctuation the country page's link 404s. Identical to the defect
-  // routes/public.test.ts records on the homepage -- same helper, same
-  // consequence -- and asserting Django's answer instead would leave the
-  // suite red and fix nothing. Not verified against a Django checkout in this
-  // session; the divergence is read off @givefood/models' own source.
-  it("hyphenates punctuation where Django would have deleted it (suspect, pinned)", async () => {
-    expect(panel(await getBody("/england/"), "recently-updated")[0]?.href).toBe("/needs/at/st-mary-s-pantry/");
+  // The case that was reported: an apostrophe the port's slugify turned into
+  // a hyphen ("bishop-s-stortford"), and a comma Django's slugify would also
+  // have kept in the guess ("trussell-trust-salisbury-north").
+  it("links food banks with apostrophes or commas in their names to their real pages", async () => {
+    seedFoodbank({ id: 40, slug: "bishops-stortford", name: "Bishop's Stortford", country: "England" });
+    seedFoodbank({ id: 41, slug: "salisbury-north", name: "Trussell Trust, Salisbury North", country: "England" });
+    seedChange({ id: 40, foodbankId: 40, created: "2026-09-07 23:00:00.000000" });
+    seedChange({ id: 41, foodbankId: 41, created: "2026-09-07 22:00:00.000000" });
+
+    const hrefs = panel(await getBody("/england/"), "recently-updated").map((a) => a.href);
+
+    expect(hrefs.slice(0, 2)).toEqual(["/needs/at/bishops-stortford/", "/needs/at/salisbury-north/"]);
   });
 
   // NO is_closed FILTER, on either panel. Django's country() filters

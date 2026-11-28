@@ -322,7 +322,7 @@ describe("publicIndex -- GET /", () => {
     expect(sessions).toBe(1);
     expect(prepared.map((p) => p.params)).toEqual([[8], ["2026-09-01", "2026-09-08", 8], [5], []]);
     expect(prepared.map((p) => p.sql)).toEqual([
-      "SELECT foodbank_name FROM foodbankchange_full WHERE published = 1 AND change_text NOT IN ('Unknown', 'Facebook', 'Nothing') AND foodbank_name IS NOT NULL ORDER BY created DESC LIMIT ?",
+      "SELECT foodbank_name, foodbank_slug FROM foodbankchange_full WHERE published = 1 AND change_text NOT IN ('Unknown', 'Facebook', 'Nothing') AND foodbank_name IS NOT NULL ORDER BY created DESC LIMIT ?",
       "SELECT f.name, f.slug FROM (SELECT foodbank_id, SUM(hits) AS total_hits FROM foodbankhit WHERE day >= ? AND day <= ? GROUP BY foodbank_id ORDER BY total_hits DESC LIMIT ?) t JOIN foodbank f ON f.id = t.foodbank_id ORDER BY t.total_hits DESC",
       "SELECT a.id, a.foodbank_id, f.name AS foodbank_name, f.slug AS foodbank_slug, a.published_date, a.title, a.url, a.featured FROM foodbankarticle a JOIN foodbank f ON f.id = a.foodbank_id WHERE a.featured = 1 ORDER BY a.published_date DESC LIMIT ?",
       "SELECT foodbanks, donationpoints, items, meals, computed_at FROM site_stats WHERE id = 1",
@@ -368,11 +368,9 @@ describe("publicIndex -- the recently updated panel", () => {
   //   foodbank_id NULL / dangling   -- foodbankchange_full LEFT JOINs, so both
   //                                    arrive with a NULL foodbank_name
   //
-  // That last one is not cosmetic: the handler feeds foodbank_name straight to
-  // slugify(), which does value.toLowerCase(), so a NULL name throws and the
-  // WHOLE HOMEPAGE 500s. Verified by deleting "AND foodbank_name IS NOT NULL"
-  // from getRecentlyUpdated in a scratch copy of the repo -- GET / came back
-  // 500, not a page with one blank row in it.
+  // That last one is not cosmetic: a row with a NULL name would render as a
+  // nameless link to /needs/at// (and before 2026-11-28, when the handler
+  // still fed the name to slugify(), it 500ed the whole homepage).
   it("shows neither unpublished changes, sentinel change_texts, nor changes whose food bank has gone", async () => {
     const rows = panel(await getBody("/"), "recently-updated");
 
@@ -413,44 +411,36 @@ describe("publicIndex -- the recently updated panel", () => {
     ]);
   });
 
-  // THE LINKING RULE, AND IT IS NOT THE OBVIOUS ONE. Django's template calls
-  // FoodbankChange.foodbank_name_slug() -- slugify() of the denormalised name
-  // -- and the query is .only('foodbank_name') with no join to reach the real
-  // slug. This port reproduces that: food bank id 2 is stored with slug
-  // "vineyard" and the panel still links /needs/at/st-mary-s-foodbank-pantry/.
-  // Joining to foodbank.slug here would be an improvement and a divergence.
-  it("links by slugify(name), never by the food bank's real slug", async () => {
+  // THE LINKING RULE: the food bank's real slug (2026-11-28). Django's
+  // template linked FoodbankChange.foodbank_name_slug() -- slugify() of the
+  // name -- which is nobody's URL for a renamed food bank or one with a comma
+  // in its name, and the port's reduced slugify also hyphenated apostrophes
+  // ("Bishop's Stortford" -> bishop-s-stortford, a 404). Food bank id 2 is
+  // stored with slug "vineyard", which no slugify of its name produces, so
+  // the panel can only get it right by reading the real one.
+  it("links by the food bank's real slug, never by a slug made from its name", async () => {
     const rows = panel(await getBody("/"), "recently-updated");
 
-    expect(rows.map((a) => a.href)).toEqual(["/needs/at/st-mary-s-foodbank-pantry/", "/needs/at/salisbury-foodbank/", "/needs/at/bath-foodbank/"]);
-    // "vineyard" is the real slug of the food bank at the top of the panel,
-    // and it is the one URL this panel must never emit.
-    expect(rows.map((a) => a.href)).not.toContain("/needs/at/vineyard/");
+    expect(rows.map((a) => a.href)).toEqual(["/needs/at/vineyard/", "/needs/at/salisbury-foodbank/", "/needs/at/bath-foodbank/"]);
+    // What the old name-guess emitted for the top row: a 404.
+    expect(rows.map((a) => a.href)).not.toContain("/needs/at/st-mary-s-foodbank-pantry/");
   });
 
-  // SUSPECT, PINNED AS-IS. @givefood/models' slugify() replaces every run of
-  // non-[a-z0-9] with a hyphen, where Django's django.utils.text.slugify()
-  // first DELETES apostrophes, full stops and ampersands and only then
-  // hyphenates whitespace -- and transliterates accented letters rather than
-  // dropping them. Run on this machine against the reference checkout
-  // (Django 5.2.6):
-  //     "St. Mary's Foodbank & Pantry" -> 'st-marys-foodbank-pantry'
-  //     'Ynys Môn Foodbank'            -> 'ynys-mon-foodbank'
-  // This port yields "st-mary-s-foodbank-pantry" and "ynys-m-n-foodbank", so
-  // for any food bank whose name carries punctuation or an accent the homepage
-  // link does not match the real slug and 404s. models/index.ts documents the
-  // simplification (PLAN.md R7) as acceptable "to reconstruct a URL fragment";
-  // this test records what it actually costs on the highest-traffic page.
-  // Asserting Django's answer instead would leave the suite red and fix
-  // nothing.
-  it("hyphenates punctuation and accents where Django would have deleted or transliterated them (suspect, pinned)", async () => {
+  // Names with an apostrophe, a comma, or an accent: the three shapes that
+  // made a name-guess 404 (the port's slugify gave "bishop-s-stortford",
+  // "trussell-trust-salisbury" and "ynys-m-n-foodbank"). The links follow
+  // each food bank's stored slug whatever its name says.
+  it("links food banks with apostrophes, commas or accents in their names to their real pages", async () => {
     seedFoodbank(40, "ynys-mon", "Ynys Môn Foodbank");
+    seedFoodbank(41, "bishops-stortford", "Bishop's Stortford");
+    seedFoodbank(42, "salisbury", "Trussell Trust, Salisbury");
     seedChange({ id: 40, foodbankId: 40, created: "2026-09-07 23:00:00.000000" });
+    seedChange({ id: 41, foodbankId: 41, created: "2026-09-07 22:00:00.000000" });
+    seedChange({ id: 42, foodbankId: 42, created: "2026-09-07 21:00:00.000000" });
 
     const hrefs = panel(await getBody("/"), "recently-updated").map((a) => a.href);
 
-    expect(hrefs[0]).toBe("/needs/at/ynys-m-n-foodbank/");
-    expect(hrefs).toContain("/needs/at/st-mary-s-foodbank-pantry/");
+    expect(hrefs.slice(0, 3)).toEqual(["/needs/at/ynys-mon/", "/needs/at/bishops-stortford/", "/needs/at/salisbury/"]);
   });
 
   // `created` is TEXT compared lexicographically, and 'T' (0x54) sorts after

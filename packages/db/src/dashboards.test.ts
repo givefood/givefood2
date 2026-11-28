@@ -1165,13 +1165,18 @@ describe("getBeautyBankProductNeeds", () => {
 // ===========================================================================
 
 describe("getRecentPublishedChanges", () => {
-  it("reads the foodbankchange_full view and takes foodbank_name from its LEFT JOIN", async () => {
-    const foodbank = seedFoodbank({ name: "Salisbury", slug: "salisbury" });
+  // The slug is the food bank's real one, which the excess page links to
+  // instead of Django's slugify(foodbank_name) (2026-11-28). The apostrophe
+  // makes the two disagree.
+  it("reads the foodbankchange_full view and takes foodbank_name and foodbank_slug from its LEFT JOIN", async () => {
+    const foodbank = seedFoodbank({ name: "Bishop's Stortford", slug: "bishops-stortford" });
     seedChange({ foodbank_id: foodbank, excess_change_text: "Beans" });
 
     const rows = await getRecentPublishedChanges(session, 200);
 
-    expect(rows).toEqual([{ foodbank_name: "Salisbury", excess_change_text: "Beans", created: "2024-01-01 12:00:00.000000" }]);
+    expect(rows).toEqual([
+      { foodbank_name: "Bishop's Stortford", foodbank_slug: "bishops-stortford", excess_change_text: "Beans", created: "2024-01-01 12:00:00.000000" },
+    ]);
   });
 
   // THE INNER-VS-LEFT SWAP, made to fail. foodbankchange.foodbank_id is
@@ -1181,11 +1186,11 @@ describe("getRecentPublishedChanges", () => {
   // rebuilt with a plain JOIN, those rows would vanish from the excess
   // dashboard with no error anywhere -- which is precisely the class of
   // failure 0019 introduced.
-  it("keeps a change whose foodbank_id is NULL, with a NULL name", async () => {
+  it("keeps a change whose foodbank_id is NULL, with a NULL name and slug", async () => {
     seedChange({ foodbank_id: null, excess_change_text: "Orphan excess" });
 
     expect(await getRecentPublishedChanges(session, 200)).toEqual([
-      { foodbank_name: null, excess_change_text: "Orphan excess", created: "2024-01-01 12:00:00.000000" },
+      { foodbank_name: null, foodbank_slug: null, excess_change_text: "Orphan excess", created: "2024-01-01 12:00:00.000000" },
     ]);
   });
 
@@ -1215,13 +1220,13 @@ describe("getRecentPublishedChanges", () => {
     expect((await getRecentPublishedChanges(session, 2)).map((r) => r.excess_change_text)).toEqual(["Newest", "Middle"]);
   });
 
-  it("returns only the three columns excess.html reads", async () => {
+  it("returns only the four columns excess.html reads", async () => {
     seedChange({ excess_change_text: "Beans" });
 
     // The view is `SELECT c.*` plus two joined columns -- 18 columns per row,
-    // 200 rows, on a page that renders three of them. Naming the three is the
-    // difference between 600 values and 3,600 crossing the wire.
-    expect(Object.keys((await getRecentPublishedChanges(session, 200))[0]!)).toEqual(["foodbank_name", "excess_change_text", "created"]);
+    // 200 rows, on a page that uses four of them. Naming the four is the
+    // difference between 800 values and 3,600 crossing the wire.
+    expect(Object.keys((await getRecentPublishedChanges(session, 200))[0]!)).toEqual(["foodbank_name", "foodbank_slug", "excess_change_text", "created"]);
   });
 });
 

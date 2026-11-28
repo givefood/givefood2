@@ -238,13 +238,13 @@ export function resolveNeedText(rawText: string | null, translatedText: string |
   return nonEmptyLines(text).join("\n");
 }
 
-// Django's slugify(), reproduced only as simply as this codebase actually
-// needs it -- same scope note as api1.ts's own copy (PLAN.md R7: a full
-// Unicode-faithful slugify is a much bigger job that matters for the
-// *foodbank* slug used as a primary key elsewhere). Used by the homepage's
-// "recently updated" list, which -- like gfapi1 -- only ever needs to
-// reconstruct a URL fragment from a denormalised name, never to assign a
-// real slug.
+// Django's slugify(), reproduced only roughly (PLAN.md R7: a full
+// Unicode-faithful slugify is a much bigger job). It hyphenates punctuation
+// where Django deletes it ("Bishop's" -> "bishop-s", Django "bishops"), so it
+// must NOT be used to guess a food bank's URL from its name -- read the real
+// foodbank.slug (every *_full view carries it). Its remaining callers only
+// need a stable label: the need email's utm_campaign and the articles dump's
+// organisation_slug.
 export function slugify(value: string): string {
   return value
     .toLowerCase()
