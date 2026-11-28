@@ -55,6 +55,7 @@ import { robotsTxt } from "./routes/public/robots";
 import { manifestJson } from "./routes/public/manifest";
 import { sitemapXml } from "./routes/public/sitemaps";
 import { llmsTxt, securityTxt } from "./routes/public/textFiles";
+import { appleAppSiteAssociation, assetLinks } from "./routes/public/appLinks";
 import { frag } from "./routes/public/frag";
 import { mdIndex, mdSitemapMd, mdSitemapXml } from "./routes/public/md";
 import { addressAutocomplete, addressAutocompleteNext } from "./routes/public/aac";
@@ -509,6 +510,11 @@ for (const locale of LOCALES) {
 // PLAN.md's own recommendation since its content is 100% static.
 app.get("/llms.txt", llmsTxt);
 app.get("/.well-known/security.txt", securityTxt);
+// givefood/givefood2#91: the app-link verification files for the iOS and
+// Android apps. Slashless and untranslated like security.txt, and for the
+// same reason: both OSes fetch exactly these paths and refuse a redirect.
+app.get("/.well-known/apple-app-site-association", appleAppSiteAssociation);
+app.get("/.well-known/assetlinks.json", assetLinks);
 
 // WP 4.8: givefood/urls.py:70, in the same untranslated block as the two
 // lines above -- no locale loop. GET/POST both reach whatsappHook, which
