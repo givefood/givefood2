@@ -221,6 +221,11 @@ export const API2_OPENAPI = {
     { name: "Locations", description: "Distribution sites run by food banks, other than their main address." },
     { name: "Donation points", description: "Places that collect donations for food banks, such as supermarkets." },
     { name: "Needs", description: "What food banks are asking to have donated." },
+    {
+      name: "Excess",
+      description:
+        "Items food banks have too much of, so would rather not be given. Not an endpoint of its own: these operations return them in an `excess` field beside the needs.",
+    },
     { name: "Constituencies", description: "UK parliamentary constituencies and the food banks in them." },
   ],
   paths: {
@@ -245,7 +250,7 @@ export const API2_OPENAPI = {
     "/foodbank/{slug}/": {
       get: {
         operationId: "getFoodbank",
-        tags: ["Food banks"],
+        tags: ["Food banks", "Excess"],
         summary: "Get one food bank",
         description:
           "A food bank, including its locations, donation points, latest need and the nearest other open food banks. Closed food banks are returned too. With `format=geojson`, a FeatureCollection of the food bank, its locations and its donation points. In XML, each item of `donationpoints` is an element named `None`.",
@@ -268,7 +273,7 @@ export const API2_OPENAPI = {
     "/foodbanks/search/": {
       get: {
         operationId: "searchFoodbanks",
-        tags: ["Food banks"],
+        tags: ["Food banks", "Excess"],
         summary: "Find the nearest food banks",
         description:
           "The ten open food banks nearest a point, closest first, each with its latest need. Give the point as `lat_lng`, or as an `address` to geocode. If both are given, `lat_lng` is used. A point outside the UK returns 400.",
@@ -309,7 +314,7 @@ export const API2_OPENAPI = {
     "/locations/search/": {
       get: {
         operationId: "searchLocations",
-        tags: ["Locations"],
+        tags: ["Locations", "Excess"],
         summary: "Find the nearest food banks and locations",
         description:
           "The twenty places nearest a point, closest first, mixing open food banks' main addresses (`type: organisation`) and their locations (`type: location`). Give the point as `lat_lng`, or as an `address` to geocode. If both are given, `lat_lng` is used. A point outside the UK returns 400.",
@@ -342,7 +347,7 @@ export const API2_OPENAPI = {
     "/donationpoints/search/": {
       get: {
         operationId: "searchDonationPoints",
-        tags: ["Donation points"],
+        tags: ["Donation points", "Excess"],
         summary: "Find the nearest donation points",
         description:
           "The twenty places nearest a point where food can be donated, closest first, mixing donation points (`type: donationpoint`) and food bank locations that accept donations (`type: location`). Give the point as `lat_lng`, or as an `address` to geocode. If both are given, `lat_lng` is used. A point outside the UK returns 400. In XML, each item's element is named `None`.",
@@ -361,7 +366,7 @@ export const API2_OPENAPI = {
     "/needs/": {
       get: {
         operationId: "listNeeds",
-        tags: ["Needs"],
+        tags: ["Needs", "Excess"],
         summary: "List the latest needs",
         description:
           "The 100 published needs Give Food found most recently, across all food banks, ordered by `found`, newest first. Publishing does not move a need: one found days ago and published today is placed by when it was found.",
@@ -375,7 +380,7 @@ export const API2_OPENAPI = {
     "/need/{id}/": {
       get: {
         operationId: "getNeed",
-        tags: ["Needs"],
+        tags: ["Needs", "Excess"],
         summary: "Get one need",
         description: "A single need, by its id.",
         parameters: [
@@ -405,7 +410,7 @@ export const API2_OPENAPI = {
     "/constituency/{slug}/": {
       get: {
         operationId: "getConstituency",
-        tags: ["Constituencies"],
+        tags: ["Constituencies", "Excess"],
         summary: "Get one parliamentary constituency",
         description:
           "A parliamentary constituency and the open food banks and food bank locations in it, each with its latest need. With `format=geojson`, a FeatureCollection of those places followed by the constituency's boundary.",
