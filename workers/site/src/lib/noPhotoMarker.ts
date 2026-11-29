@@ -8,7 +8,7 @@ import { timedR2 } from "./timings";
 // media-backfill job left for the old one no longer says anything true: the
 // new place_id may well have a photo. Deleting it sends the next request for
 // the photo back through routes/media.ts's ordinary miss, which queues the
-// backfill straight away instead of after the marker's 30 days.
+// backfill straight away instead of after the marker's 90 days.
 //
 // A changed slug counts too: the marker is keyed by URL path, so a place
 // renamed onto a path that once belonged to something else would otherwise

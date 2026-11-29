@@ -22,13 +22,20 @@
 //   media/needs/at/<slug>/donationpoint/<dp>/photo.jpg   -> nophoto/needs/at/<slug>/donationpoint/<dp>/photo.jpg
 //
 // EXPIRY IS AN R2 LIFECYCLE RULE on the givefood-media bucket, not code:
-// objects under `nophoto/` are deleted 30 days after they were written, so a
-// place is asked about again roughly once a month. Set it with
+// objects under `nophoto/` are deleted NO_PHOTO_TTL_DAYS after they were
+// written, so a place is asked about again about every three months. The rule
+// is infra/r2/givefood-media.lifecycle.json, applied with
+// `pnpm r2:lifecycle:media` (see infra/r2/README.md); noPhoto.test.ts holds
+// the file to the constant below.
 //
-//   wrangler r2 bucket lifecycle add givefood-media nophoto-30d nophoto/ --expire-days 30
+// Nothing reads a marker's age: code only asks whether one exists. So the
+// TTL can change in that file alone, as long as it stays well above
+// NO_PHOTO_MAX_AGE -- otherwise a cached 404 would outlive the marker behind it.
 //
 // Without the rule a marker lasts until an admin changes the place's place_id.
 export const NO_PHOTO_PREFIX = "nophoto/";
+
+export const NO_PHOTO_TTL_DAYS = 90;
 
 const MEDIA_PREFIX = "media/";
 
