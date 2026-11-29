@@ -4,6 +4,7 @@ import type { SerialisableValue } from "@givefood/serialise";
 import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
 import { apiResponse, SECONDS_IN_DAY, SECONDS_IN_HOUR } from "../../lib/apiResponse";
+import { foodbankFullName } from "../../lib/foodbankFullName";
 
 // gfapi2 `needs` / `need` -- givefood/urls.py: /needs/, /need/<uuid:id>/.
 // Ported straight from gfapi2/views.py, verbatim.
@@ -37,6 +38,9 @@ function needToResponseDict(need: NeedWithFoodbankSlugRow): SerialisableValue {
     found: { __datetime: need.created },
     foodbank: {
       name: need.foodbank_name,
+      // github #96: the display name ("Camden Foodbank"). null, like `name`,
+      // when the food bank row is gone (the view's LEFT JOIN, see above).
+      full_name: foodbankFullName(need.foodbank_name),
       slug: foodbankSlug,
       urls: {
         self: `${SITE_DOMAIN}/api/2/foodbank/${foodbankSlug}/`,

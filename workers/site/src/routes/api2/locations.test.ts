@@ -186,6 +186,7 @@ describe("api2 locations -- GET /api/2/locations/", () => {
         urls: { html: `${ORIGIN}/needs/at/salisbury/amesbury/` },
         foodbank: {
           name: "Salisbury",
+          full_name: "Salisbury Foodbank", // github #96
           slug: "salisbury",
           network: "Trussell Trust",
           urls: {
@@ -220,6 +221,7 @@ describe("api2 locations -- GET /api/2/locations/", () => {
         urls: { html: `${ORIGIN}/needs/at/salisbury/st-johns/` },
         foodbank: {
           name: "Salisbury",
+          full_name: "Salisbury Foodbank", // github #96
           slug: "salisbury",
           network: "Trussell Trust",
           urls: {
@@ -278,6 +280,7 @@ describe("api2 locations -- GET /api/2/locations/", () => {
             email: "info@salisbury.invalid",
             telephone: "01722 411900",
             foodbank: "Salisbury",
+            foodbank_full_name: "Salisbury Foodbank", // github #96
             foodbank_slug: "salisbury",
             foodbank_url: `${ORIGIN}/needs/at/salisbury/`,
             parliamentary_constituency: "Salisbury",
@@ -295,6 +298,7 @@ describe("api2 locations -- GET /api/2/locations/", () => {
             email: "hall@salisbury.invalid",
             telephone: "01722 000111",
             foodbank: "Salisbury",
+            foodbank_full_name: "Salisbury Foodbank", // github #96
             foodbank_slug: "salisbury",
             foodbank_url: `${ORIGIN}/needs/at/salisbury/`,
             parliamentary_constituency: "Salisbury",
@@ -381,6 +385,83 @@ describe("api2 locations -- GET /api/2/locations/search/ when a row vanishes mid
     for (const row of afterDelete) {
       expect(row.distance_m, row.slug).toBe(whole.find((r) => r.slug === row.slug)!.distance_m);
     }
+  });
+});
+
+// ===========================================================================
+// full_name -- github #96
+// ===========================================================================
+// The parent food bank's display name, beside the unchanged short one: as
+// `foodbank.full_name` where the food bank is an object, and as
+// `foodbank_full_name` beside the bare `foodbank` string in the geojson. The
+// shared fixture's "Salisbury" is the ordinary case; "Salvation Army" is on
+// fullNameFoodbank()'s DONT_APPEND_FOOD_BANK list and must not gain
+// " Foodbank".
+describe("api2 locations -- full_name (github #96)", () => {
+  const seedSalvationArmy = (): void => {
+    seedFoodbank(3, "salvation-army", "Salvation Army", "0131 000000", "info@salvation-army.invalid");
+    seedLocation({ id: 31, foodbankId: 3, slug: "citadel", name: "Citadel" });
+    db.exec(`
+      INSERT INTO foodbankchange (id, need_id, foodbank_id, change_text, input_method, published, created, modified)
+        VALUES (703, '00000000000000000000000000000703', 3, 'Tea', 'manual', 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
+      UPDATE foodbank SET latitude = 55.9, longitude = -3.2, lat_lng = '55.9,-3.2', latest_need_id = 703 WHERE id = 3;
+      UPDATE foodbanklocation SET latitude = 55.91, longitude = -3.21, lat_lng = '55.91,-3.21' WHERE id = 31;
+    `);
+  };
+
+  it("adds foodbank.full_name to /api/2/locations/", async () => {
+    seedSalvationArmy();
+    const list = (await (await get("/api/2/locations/")).json()) as Array<{ slug: string; foodbank: Record<string, unknown> }>;
+    const bySlug = new Map(list.map((l) => [l.slug, l.foodbank]));
+    expect(bySlug.get("citadel")).toMatchObject({ name: "Salvation Army", full_name: "Salvation Army" });
+    expect(bySlug.get("amesbury")).toMatchObject({ name: "Salisbury", full_name: "Salisbury Foodbank" });
+  });
+
+  it("adds foodbank_full_name beside the bare foodbank string in the geojson", async () => {
+    seedSalvationArmy();
+    const geo = (await (await get("/api/2/locations/?format=geojson")).json()) as {
+      features: Array<{ properties: Record<string, unknown> }>;
+    };
+    const bySlug = new Map(geo.features.map((f) => [f.properties.slug, f.properties]));
+    expect(bySlug.get("citadel")).toMatchObject({ foodbank: "Salvation Army", foodbank_full_name: "Salvation Army" });
+    expect(bySlug.get("amesbury")).toMatchObject({ foodbank: "Salisbury", foodbank_full_name: "Salisbury Foodbank" });
+  });
+
+  it("adds foodbank.full_name to both kinds of /api/2/locations/search/ result", async () => {
+    seedSalvationArmy();
+    // Salisbury is far away but still among the 20 nearest, and frozen bug B12
+    // 500s on a ranked food bank without a need, so it borrows one.
+    db.exec("UPDATE foodbank SET latest_need_id = 703 WHERE id = 1");
+    const res = await get("/api/2/locations/search/?lat_lng=55.9,-3.2");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Array<{ slug: string; type: string; name: string; foodbank: Record<string, unknown> }>;
+    const bySlug = new Map(body.map((r) => [r.slug, r]));
+    // An organisation result's "foodbank" is itself; its top-level name stays short.
+    expect(bySlug.get("salvation-army")).toMatchObject({
+      type: "organisation",
+      name: "Salvation Army",
+      foodbank: { name: "Salvation Army", full_name: "Salvation Army" },
+    });
+    expect(bySlug.get("citadel")).toMatchObject({
+      type: "location",
+      foodbank: { name: "Salvation Army", full_name: "Salvation Army" },
+    });
+  });
+
+  it("appends Foodbank to an ordinary name in a search result", async () => {
+    db.exec(`
+      INSERT INTO foodbankchange (id, need_id, foodbank_id, change_text, input_method, published, created, modified)
+        VALUES (700, '00000000000000000000000000000700', 1, 'Pasta', 'manual', 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
+      UPDATE foodbank SET latitude = 51.07, longitude = -1.79, latest_need_id = 700 WHERE id = 1;
+      UPDATE foodbanklocation SET latitude = 51.08, longitude = -1.80 WHERE id = 11;
+      UPDATE foodbanklocation SET latitude = 51.09, longitude = -1.81 WHERE id = 13;
+    `);
+    const body = (await (await get("/api/2/locations/search/?lat_lng=51.07,-1.79")).json()) as Array<{
+      slug: string;
+      foodbank: Record<string, unknown>;
+    }>;
+    expect(body).toHaveLength(3);
+    for (const row of body) expect(row.foodbank, row.slug).toMatchObject({ name: "Salisbury", full_name: "Salisbury Foodbank" });
   });
 });
 

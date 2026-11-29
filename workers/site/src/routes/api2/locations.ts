@@ -18,6 +18,7 @@ import { geocode } from "../../lib/geocode";
 import { rankLocationsByCategory } from "../../lib/findLocationsByCategory";
 import { ITEM_CATEGORIES } from "../../lib/itemCategories";
 import { apiResponse, SECONDS_IN_DAY, SECONDS_IN_MONTH } from "../../lib/apiResponse";
+import { foodbankFullName } from "../../lib/foodbankFullName";
 import {
   emailOrFoodbankEmail,
   fullAddressNullable,
@@ -101,6 +102,8 @@ api2LocationsApp.get("/locations/", async (c) => {
       urls: { html: `${SITE_DOMAIN}/needs/at/${location.foodbank_slug}/${location.slug}/` },
       foodbank: {
         name: location.foodbank_name,
+        // github #96.
+        full_name: foodbankFullName(location.foodbank_name),
         slug: location.foodbank_slug,
         network: location.foodbank_network,
         urls: {
@@ -140,6 +143,8 @@ api2LocationsApp.get("/locations/", async (c) => {
           email: emailOrFoodbankEmail(location.email, location.foodbank_email),
           telephone: phoneOrFoodbankPhone(location.phone_number, location.foodbank_phone_number),
           foodbank: location.foodbank_name,
+          // github #96.
+          foodbank_full_name: foodbankFullName(location.foodbank_name),
           foodbank_slug: location.foodbank_slug,
           foodbank_url: `${SITE_DOMAIN}/needs/at/${location.foodbank_slug}/`,
           parliamentary_constituency: location.parliamentary_constituency_name,
@@ -390,6 +395,9 @@ api2LocationsApp.get("/locations/search/", async (c) => {
       },
       foodbank: {
         name: foodbankName,
+        // github #96. For an organisation entry this is the entry's own full
+        // name too, since its "foodbank" is itself.
+        full_name: foodbankFullName(foodbankName),
         slug: foodbankSlug,
         network: foodbankNetwork,
         facebook_page: facebookPage,

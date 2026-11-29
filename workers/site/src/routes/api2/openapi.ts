@@ -72,6 +72,11 @@ const companyFields = (whenNull: string): Record<string, Schema> => ({
 const ITEM_LIST =
   'Newline-separated list of the items the food bank is asking for, in the food bank\'s own order. Or one of the keywords "Nothing", "Unknown" or "Facebook" in place of a list.';
 const EXCESS_LIST = "Newline-separated list of items the food bank has too much of. An empty string or null when there are none.";
+// github #96: `full_name`, the food bank's display name, for the apps.
+const FULL_NAME_RULE =
+  'the stored name with " Foodbank" appended, for example "Sid Valley Foodbank". Nine names on a fixed list, such as "Salvation Army" and "Family Food Bank", are used unchanged. Nothing else is checked, so a name can end up containing "Foodbank" twice.';
+const FULL_NAME = `Full name of the food bank: ${FULL_NAME_RULE}`;
+
 const FULL_ADDRESS =
   "Full address, with the postcode on its own last line, joined by CRLF (\\r\\n). Line breaks within the stored address may be CRLF or bare LF.";
 const LOCATION_ADDRESS =
@@ -200,6 +205,7 @@ const needSummary = obj(
 const foodbankRef = (withFacebook: boolean): Schema =>
   obj({
     name: str("Name of the food bank."),
+    full_name: str(FULL_NAME),
     slug: ref("FoodbankSlug"),
     network: nullable("string", "Food bank network (Trussell, IFAN or Independent)."),
     ...(withFacebook ? { facebook_page: nullable("string", "The food bank's Facebook page name.") } : {}),
@@ -622,7 +628,8 @@ export const API2_OPENAPI = {
       Foodbank: obj(
         {
           id: ref("Uuid"),
-          name: str('Full name of the food bank: the stored name with " Foodbank" appended, for example "Sid Valley Foodbank". Nine names on a fixed list, such as "Salvation Army" and "Family Food Bank", are used unchanged. Nothing else is checked, so a name can end up containing "Foodbank" twice.'),
+          name: str(FULL_NAME),
+          full_name: str(`${FULL_NAME} The same as \`name\` on this endpoint; elsewhere \`name\` is the short name and only \`full_name\` has the suffix.`),
           alt_name: nullable("string", "Alternative name, for example in Welsh."),
           slug: ref("FoodbankSlug"),
           phone: nullable("string", "Phone number."),
@@ -648,6 +655,7 @@ export const API2_OPENAPI = {
         {
           id: ref("Uuid"),
           name: str("Name of the food bank, without the \"Foodbank\" suffix that /foodbanks/ adds."),
+          full_name: str(FULL_NAME),
           alt_name: nullable("string", "Alternative name, for example in Welsh."),
           slug: ref("FoodbankSlug"),
           phone: nullable("string", "Phone number."),
@@ -775,6 +783,7 @@ export const API2_OPENAPI = {
       NearbyFoodbank: obj(
         {
           name: str("Name of the food bank."),
+          full_name: str(FULL_NAME),
           slug: ref("FoodbankSlug"),
           urls: foodbankUrls(false),
           address: str(FULL_ADDRESS),
@@ -787,6 +796,7 @@ export const API2_OPENAPI = {
         {
           id: ref("Uuid"),
           name: str("Name of the food bank, without a \"Foodbank\" suffix."),
+          full_name: str(FULL_NAME),
           alt_name: nullable("string", "Alternative name, for example in Welsh."),
           slug: ref("FoodbankSlug"),
           phone: nullable("string", "Phone number."),
@@ -899,6 +909,7 @@ export const API2_OPENAPI = {
           found: { $ref: "#/components/schemas/Timestamp", description: "When Give Food found the need." },
           foodbank: obj({
             name: nullable("string", "Name of the food bank. Null for a need whose food bank no longer exists."),
+            full_name: nullable("string", `${FULL_NAME} Null for a need whose food bank no longer exists.`),
             slug: str("Slug of the food bank. An empty string for a need whose food bank no longer exists, which makes the two URLs below dead ends."),
             urls: obj({ self: url("API URL of the food bank."), html: url("Give Food page for the food bank.") }),
           }),
@@ -961,6 +972,7 @@ export const API2_OPENAPI = {
         pointFeature(
           obj({
             name: str("Name of the food bank, without a \"Foodbank\" suffix."),
+            full_name: str(FULL_NAME),
             slug: ref("FoodbankSlug"),
             address: str(FULL_ADDRESS),
             country: str("Country, or Crown dependency, the food bank is in."),
@@ -982,6 +994,7 @@ export const API2_OPENAPI = {
       FoodbankFeature: pointFeature(
         obj({
           name: str("Name of the food bank."),
+          full_name: str(FULL_NAME),
           slug: ref("FoodbankSlug"),
           address: str(FULL_ADDRESS),
           url: url("Give Food page for the food bank."),
@@ -1031,6 +1044,7 @@ export const API2_OPENAPI = {
             email: str("Email address: the location's own, or else its food bank's.", { format: "email" }),
             telephone: nullable("string", "Phone number: the location's own, or else its food bank's."),
             foodbank: str("Name of the location's food bank."),
+            foodbank_full_name: str(`Full name of the location's food bank: ${FULL_NAME_RULE}`),
             foodbank_slug: ref("FoodbankSlug"),
             foodbank_url: url("Give Food page for the location's food bank."),
             parliamentary_constituency: nullable("string", "Name of the parliamentary constituency."),
@@ -1055,6 +1069,7 @@ export const API2_OPENAPI = {
                 "Website, with a ref=givefood.org.uk query parameter added. `false`, not null, when a donation point has no website.",
             },
             foodbank: str("Name of the food bank collected for."),
+            foodbank_full_name: str(`Full name of the food bank collected for: ${FULL_NAME_RULE}`),
             foodbank_slug: ref("FoodbankSlug"),
             foodbank_url: url("Give Food page for the food bank collected for."),
             parliamentary_constituency: nullable(
