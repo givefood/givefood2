@@ -9,11 +9,11 @@
       }
     },
     {
-      "id": "nophoto-90d",
+      "id": "nophoto-180d",
       "enabled": true,
       "conditions": { "prefix": "nophoto/" },
       "deleteObjectsTransition": {
-        "condition": { "type": "Age", "maxAge": 7776000 }
+        "condition": { "type": "Age", "maxAge": 15552000 }
       }
     }
   ]

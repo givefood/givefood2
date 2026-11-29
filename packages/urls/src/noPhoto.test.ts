@@ -71,7 +71,7 @@ describe("the givefood-media lifecycle file", () => {
       enabled: true,
       deleteObjectsTransition: { condition: { type: "Age", maxAge: NO_PHOTO_TTL_DAYS * 86400 } },
     });
-    expect(NO_PHOTO_TTL_DAYS).toBe(90);
+    expect(NO_PHOTO_TTL_DAYS).toBe(180);
   });
 
   // A marker that expired while its cached 404 lived on would send visitors a

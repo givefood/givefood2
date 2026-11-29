@@ -23,7 +23,7 @@
 //
 // EXPIRY IS AN R2 LIFECYCLE RULE on the givefood-media bucket, not code:
 // objects under `nophoto/` are deleted NO_PHOTO_TTL_DAYS after they were
-// written, so a place is asked about again about every three months. The rule
+// written, so a place is asked about again about every six months. The rule
 // is infra/r2/givefood-media.lifecycle.json, applied with
 // `pnpm r2:lifecycle:media` (see infra/r2/README.md); noPhoto.test.ts holds
 // the file to the constant below.
@@ -35,7 +35,7 @@
 // Without the rule a marker lasts until an admin changes the place's place_id.
 export const NO_PHOTO_PREFIX = "nophoto/";
 
-export const NO_PHOTO_TTL_DAYS = 90;
+export const NO_PHOTO_TTL_DAYS = 180;
 
 const MEDIA_PREFIX = "media/";
 

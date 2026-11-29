@@ -131,8 +131,8 @@ async function fetchPhotoBytes(env: Env, photoReference: string): Promise<ArrayB
 // that means "there is no photo to fetch for this place": no place_id,
 // place_has_photo = 0, or Google answering with no photo. routes/media.ts
 // HEADs it on an R2 miss and, when it is there, 404s for a day without
-// queueing this job again. An R2 lifecycle rule deletes it after 90 days, so
-// the place is asked about again about every three months; an admin saving a new
+// queueing this job again. An R2 lifecycle rule deletes it after 180 days, so
+// the place is asked about again about every six months; an admin saving a new
 // place_id deletes it at once. See @givefood/urls' noPhoto.ts for the key.
 //
 // Not written when the key names no place at all: that is any URL anyone

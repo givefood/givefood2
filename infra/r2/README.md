@@ -19,7 +19,7 @@ reason.
 | Rule | Prefix | Action | Why |
 |---|---|---|---|
 | Default Multipart Abort Rule | (all) | abort incomplete multipart uploads after 7 days | Cloudflare's default |
-| nophoto-90d | `nophoto/` | delete 90 days after the object was written | "No photo" markers (github #102, `packages/urls/src/noPhoto.ts`). Expiring them means each place without a photo is checked against Google again about every three months. |
+| nophoto-180d | `nophoto/` | delete 180 days after the object was written | "No photo" markers (github #102, `packages/urls/src/noPhoto.ts`). Expiring them means each place without a photo is checked against Google again about every six months. |
 
 `packages/urls/src/noPhoto.test.ts` checks the `nophoto/` rule against
 `NO_PHOTO_TTL_DAYS`, so the file and the code can't disagree silently.

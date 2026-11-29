@@ -1103,7 +1103,7 @@ describe("backfillPlacePhoto: the 'no photo' marker", () => {
     ]);
   });
 
-  // And again once the marker has gone -- which is what the 90-day lifecycle
+  // And again once the marker has gone -- which is what the 180-day lifecycle
   // rule (or an admin's new place_id) does to it.
   it("asks Google again once the marker is gone", async () => {
     await backfillPlacePhoto(env, FOODBANK_KEY);
