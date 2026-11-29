@@ -13,7 +13,9 @@
     "test:watch": "vitest",
     "test:unit": "vitest run",
     "verify:webpush": "packages/templates/node_modules/.bin/tsx tools/webpush-vector/verify.ts",
-    "verify:whatsapp": "packages/templates/node_modules/.bin/tsx tools/whatsapp-command/verify.ts"
+    "verify:whatsapp": "packages/templates/node_modules/.bin/tsx tools/whatsapp-command/verify.ts",
+    "r2:lifecycle:media": "wrangler r2 bucket lifecycle set givefood-media --file infra/r2/givefood-media.lifecycle.json",
+    "r2:lifecycle:media:list": "wrangler r2 bucket lifecycle list givefood-media"
   },
   "devDependencies": {
     "typescript": "^7.0.2",
