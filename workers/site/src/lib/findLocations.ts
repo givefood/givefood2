@@ -4,6 +4,8 @@ import {
   getOpenFoodbankCoordinates,
   getOpenLocationCoordinates,
   type CoordinateRow,
+  type FoodbankLocationRow,
+  type FoodbankWithLatestNeed,
   type Session,
 } from "@givefood/db";
 import { R_EARTHDISTANCE, miles, nearest, type Ranked } from "@givefood/geo";
@@ -52,6 +54,19 @@ export interface LocationSearchResult {
   latest_need_id: number | null;
 }
 
+// The hydrated rows a result was built from, which the search holds in memory
+// anyway: the food bank (for a location, its parent) and, for a location, the
+// location. For routes/mcp.ts, which needs addresses, postcodes and the latest
+// need's excess list without a second read -- see findLocationsWithRows.
+// THEY CARRY ADMIN-ONLY COLUMNS (notification_email, delivery_phone_number,
+// notes) and boundary_geojson: never serialise them whole, and never hand
+// them to a template. That is why they ride beside the result rather than
+// inside it, and why findLocations() below drops them.
+export interface LocationSearchRows {
+  foodbank: FoodbankWithLatestNeed;
+  location: FoodbankLocationRow | null;
+}
+
 type Candidate = { kind: "organisation" | "location"; coord: CoordinateRow };
 
 export async function findLocations(
@@ -61,6 +76,18 @@ export async function findLocations(
   quantity: number,
   skipFirst = false,
 ): Promise<LocationSearchResult[]> {
+  return (await findLocationsWithRows(session, lat, lng, quantity, skipFirst)).map((r) => r.result);
+}
+
+// findLocations() plus the rows behind each result (LocationSearchRows): the
+// same search, the same order, the same reads.
+export async function findLocationsWithRows(
+  session: Session,
+  lat: number,
+  lng: number,
+  quantity: number,
+  skipFirst = false,
+): Promise<Array<{ result: LocationSearchResult; rows: LocationSearchRows }>> {
   const [foodbankCoords, locationCoords] = await Promise.all([
     getOpenFoodbankCoordinates(session),
     getOpenLocationCoordinates(session),
@@ -140,7 +167,7 @@ export async function findLocations(
       if (row === undefined) return [];
       // Frozen bug B12 (already reproduced in api2/locations.ts): a null
       // latest_need throws here exactly as it 500s in Django.
-      return {
+      const result: LocationSearchResult = {
         type: "organisation",
         name: row.name,
         slug: row.slug,
@@ -153,12 +180,13 @@ export async function findLocations(
         latest_need_change_text: row.latestNeed?.change_text ?? "",
         latest_need_id: row.latestNeed?.id ?? null,
       };
+      return { result, rows: { foodbank: row, location: null } };
     }
     const row = locationById.get(item.coord.id);
     if (row === undefined) return [];
     const parentFoodbank = foodbankById.get(row.foodbank_id);
     if (parentFoodbank === undefined) return [];
-    return {
+    const result: LocationSearchResult = {
       type: "location",
       name: row.name,
       slug: row.slug,
@@ -171,5 +199,6 @@ export async function findLocations(
       latest_need_change_text: parentFoodbank.latestNeed?.change_text ?? "",
       latest_need_id: parentFoodbank.latestNeed?.id ?? null,
     };
+    return { result, rows: { foodbank: parentFoodbank, location: row } };
   });
 }

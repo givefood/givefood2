@@ -106,12 +106,78 @@ async function searchPlaceSubstring(session: Session, upperQuery: string, limit:
   return result.results.map(mapPlaceRow);
 }
 
-async function searchPostcodes(session: Session, normalizedQuery: string, limit: number): Promise<AacResult[]> {
+// Exported for routes/mcp.ts, which resolves a full postcode on its own: an
+// exact pcn is the degenerate prefix range ('SW1A1AA' to 'SW1A1AB').
+// `normalizedQuery` is upper-case with no spaces, like pcn.
+export async function searchPostcodes(session: Session, normalizedQuery: string, limit: number): Promise<AacResult[]> {
   const result = await session
     .prepare("SELECT postcode, lat_lng, county FROM postcode WHERE pcn >= ?1 AND pcn < ?2 ORDER BY pcn LIMIT ?3")
     .bind(normalizedQuery, incrementLastChar(normalizedQuery), limit)
     .all();
   return result.results.map(mapPostcodeRow);
+}
+
+// For routes/mcp.ts, NOT the autocomplete: every place called exactly `name`
+// (case-insensitive) or whose name starts with it as a whole word -- "Stoke"
+// finds Stoke and Stoke-on-Trent, "Newcastle" finds Newcastle upon Tyne,
+// "Hebden" finds Hebden Bridge -- but never a name it is merely the start of
+// ("Ash" does not find Ashford). The autocomplete's substring and plain
+// prefix matches are deliberately not used there: an assistant cannot see a
+// dropdown, and the closest-spelled place is how "Newry" became "Newry
+// Beach, Isle of Anglesey" when D1's gazetteer has no Newry. `exact` says
+// which rows matched the whole name, so the caller can prefer them.
+//
+// Three equality/range seeks on the leading column of place_prefix_cover
+// (0025), so covering and cheap: ' ' and '-' sort just before '!' and '.',
+// which bound the word-prefix ranges. LIMIT 300 holds every row of the most
+// repeated name in production (292), which a county filter needs.
+export interface PlaceMatch extends AacResult {
+  population: number | null;
+  exact: boolean;
+}
+
+export async function searchPlacesByWord(session: Session, name: string): Promise<PlaceMatch[]> {
+  const upper = name.trim().toUpperCase();
+  const result = await session
+    .prepare(
+      "SELECT name, lat_lng, county, population, name_upper = ?1 AS exact FROM place " +
+        "WHERE name_upper = ?1 OR (name_upper >= ?2 AND name_upper < ?3) OR (name_upper >= ?4 AND name_upper < ?5) " +
+        "ORDER BY population IS NULL, population DESC, name ASC, id ASC LIMIT 300",
+    )
+    .bind(upper, `${upper} `, `${upper}!`, `${upper}-`, `${upper}.`)
+    .all();
+  return result.results.map((raw) => ({
+    ...mapPlaceRow(raw as Record<string, unknown>),
+    population: (raw as { population: number | null }).population,
+    exact: Boolean((raw as { exact: number }).exact),
+  }));
+}
+
+// For routes/mcp.ts: the first postcode inside an outward code ("SE1") or a
+// sector ("SE1 7"), given as the pcn-style prefix ("SE1", "SE17") plus the
+// full pcn length a postcode of that area has. A bare prefix range is wrong
+// here, because pcn has no space: 'SE10 0AA' is 'SE100AA', which sorts
+// before every SE1 postcode, so "SE1" would land in Greenwich. The length
+// pins the district. `subDistricts` also admits a postcode one character
+// longer whose next character is a letter, so "SW1" finds SW1A 0AA and "W1"
+// finds W1A 1AA (central London's lettered sub-districts) -- for an outward
+// code only; a sector has none. Still an index range scan on pcn.
+export async function searchPostcodeInArea(
+  session: Session,
+  prefix: string,
+  length: number,
+  subDistricts: boolean,
+): Promise<AacResult | null> {
+  const result = await session
+    .prepare(
+      "SELECT postcode, lat_lng, county FROM postcode WHERE pcn >= ?1 AND pcn < ?2 " +
+        "AND (length(pcn) = ?3 OR (?4 = 1 AND length(pcn) = ?3 + 1 AND substr(pcn, length(?1) + 1, 1) GLOB '[A-Z]')) " +
+        "ORDER BY pcn LIMIT 1",
+    )
+    .bind(prefix, incrementLastChar(prefix), length, subDistricts ? 1 : 0)
+    .all();
+  const row = result.results[0];
+  return row ? mapPostcodeRow(row as Record<string, unknown>) : null;
 }
 
 // Django runs these three queries sequentially, each guarded by

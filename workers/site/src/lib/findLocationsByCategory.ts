@@ -8,7 +8,7 @@ import {
 } from "@givefood/db";
 import { R_EARTHDISTANCE, miles, nearest, type Ranked } from "@givefood/geo";
 import { phoneOrFoodbankPhone, emailOrFoodbankEmail } from "@givefood/models";
-import type { LocationSearchResult } from "./findLocations";
+import type { LocationSearchResult, LocationSearchRows } from "./findLocations";
 
 // Ported from givefood/utils/geo.py's find_locations_by_category() (:304-404)
 // -- the query behind gfwfbn's index page "by item" tab
@@ -105,6 +105,19 @@ export async function findLocationsByCategory(
   category: string,
   quantity: number,
 ): Promise<LocationSearchResult[]> {
+  return (await findLocationsByCategoryWithRows(session, lat, lng, category, quantity)).map((r) => r.result);
+}
+
+// findLocationsByCategory() plus the rows behind each result, for
+// routes/mcp.ts -- see LocationSearchRows (findLocations.ts) on why they ride
+// beside the result and never inside it.
+export async function findLocationsByCategoryWithRows(
+  session: Session,
+  lat: number,
+  lng: number,
+  category: string,
+  quantity: number,
+): Promise<Array<{ result: LocationSearchResult; rows: LocationSearchRows }>> {
   const withinRadius = await rankLocationsByCategory(session, lat, lng, category, quantity);
 
   const organisationIds = withinRadius.filter((r) => r.item.kind === "organisation").map((r) => r.item.coord.id);
@@ -151,7 +164,7 @@ export async function findLocationsByCategory(
       // whose latest_need_id is non-null (its JOIN requires a matching
       // foodbankchangeline row), so this is unreachable in practice, not
       // a live gap.
-      return {
+      const result: LocationSearchResult = {
         type: "organisation",
         name: row.name,
         slug: row.slug,
@@ -164,12 +177,13 @@ export async function findLocationsByCategory(
         latest_need_change_text: row.latestNeed!.change_text,
         latest_need_id: row.latestNeed!.id,
       };
+      return { result, rows: { foodbank: row, location: null } };
     }
     const row = locationById.get(item.coord.id);
     if (row === undefined) return [];
     const parentFoodbank = foodbankById.get(row.foodbank_id);
     if (parentFoodbank === undefined) return [];
-    return {
+    const result: LocationSearchResult = {
       type: "location",
       name: row.name,
       slug: row.slug,
@@ -182,5 +196,6 @@ export async function findLocationsByCategory(
       latest_need_change_text: parentFoodbank.latestNeed!.change_text,
       latest_need_id: parentFoodbank.latestNeed!.id,
     };
+    return { result, rows: { foodbank: parentFoodbank, location: row } };
   });
 }

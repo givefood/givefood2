@@ -1,5 +1,5 @@
 import type { Context } from "hono";
-import { getLatestNeedTextsSince } from "@givefood/db";
+import { getLatestNeedTextsSince, type Session } from "@givefood/db";
 import { buildPageContext, render } from "@givefood/templates";
 import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
@@ -11,8 +11,8 @@ function pageContext(c: Context<AppEnv>) {
 
 // gfdash `most_requested_items`/`tt_most_requested_items` (views.py:83-143)
 // -- the same allowed-days gate as most_excess_items.
-const ALLOWED_DAYS = [7, 30, 60, 90, 120, 365];
-const DEFAULT_DAYS = 30;
+export const ALLOWED_DAYS = [7, 30, 60, 90, 120, 365];
+export const DEFAULT_DAYS = 30;
 const MS_PER_DAY = 86_400_000;
 
 // The three keyword sentinels views.py's `invalid_text` list excludes --
@@ -22,7 +22,7 @@ const MS_PER_DAY = 86_400_000;
 // rather than reusing that helper.
 const INVALID_TEXT = new Set(["Nothing", "Unknown", "Facebook"]);
 
-interface ItemCount {
+export interface ItemCount {
   item: string;
   count: number;
 }
@@ -36,19 +36,18 @@ function sinceIso(days: number, now: Date): string {
   return new Date(now.getTime() - days * MS_PER_DAY).toISOString().slice(0, 19).replace("T", " ");
 }
 
-// Shared by both public entry points below -- `trusselltrust` is passed in
-// explicitly by the caller (derived from which route matched) rather than
-// re-derived from the request path here, so this function's behaviour
-// never depends on how it happens to have been reached.
-async function renderMostRequestedItems(c: Context<AppEnv>, trusselltrust: boolean): Promise<Response> {
-  const daysParam = c.req.query("days") ?? String(DEFAULT_DAYS);
-  const days = Number(daysParam);
-  if (!ALLOWED_DAYS.includes(days)) {
-    return new Response("", { status: 403 });
-  }
-
-  const session = dbSession(c);
-  const rows = await getLatestNeedTextsSince(session, sinceIso(days, new Date()), trusselltrust);
+// The counting itself, shared by this page and the MCP server's
+// get_most_requested_items tool (routes/mcp.ts), so the two can never
+// disagree about what food banks are asking for. `days` must already be one
+// of ALLOWED_DAYS -- the caller decides what an invalid value means (a 403
+// here, a tool error there).
+export async function countMostRequestedItems(
+  session: Session,
+  days: number,
+  trusselltrust: boolean,
+  now: Date,
+): Promise<{ itemsSorted: ItemCount[]; numberFoodbanks: number; numberItems: number }> {
+  const rows = await getLatestNeedTextsSince(session, sinceIso(days, now), trusselltrust);
 
   const items: string[] = [];
   let numberFoodbanks = 0;
@@ -73,6 +72,22 @@ async function renderMostRequestedItems(c: Context<AppEnv>, trusselltrust: boole
     .map(([item, count]) => ({ item, count }))
     .sort((a, b) => b.count - a.count);
 
+  return { itemsSorted, numberFoodbanks, numberItems: itemsFreq.size };
+}
+
+// Shared by both public entry points below -- `trusselltrust` is passed in
+// explicitly by the caller (derived from which route matched) rather than
+// re-derived from the request path here, so this function's behaviour
+// never depends on how it happens to have been reached.
+async function renderMostRequestedItems(c: Context<AppEnv>, trusselltrust: boolean): Promise<Response> {
+  const daysParam = c.req.query("days") ?? String(DEFAULT_DAYS);
+  const days = Number(daysParam);
+  if (!ALLOWED_DAYS.includes(days)) {
+    return new Response("", { status: 403 });
+  }
+
+  const { itemsSorted, numberFoodbanks, numberItems } = await countMostRequestedItems(dbSession(c), days, trusselltrust, new Date());
+
   return c.html(
     await render("dash/most_requested_items.njk", {
       ...pageContext(c),
@@ -80,7 +95,7 @@ async function renderMostRequestedItems(c: Context<AppEnv>, trusselltrust: boole
       allowed_days: ALLOWED_DAYS,
       days,
       number_foodbanks: numberFoodbanks,
-      number_items: itemsFreq.size,
+      number_items: numberItems,
       trusselltrust,
     }),
   );
