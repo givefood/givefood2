@@ -415,9 +415,10 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/", () => {
 // ranks and hydrates in one queryset.
 describe("api2 donationpoints -- GET /api/2/donationpoints/search/ when a row vanishes mid-request", () => {
   // The list fixture carries no needs, because the list endpoint does not
-  // read them. The search endpoint does, through the PARENT food bank, and
-  // frozen bug B12 dereferences latest_need unguarded -- so without this every
-  // search below would 500 for a reason that has nothing to do with #48.
+  // read them. The search endpoint does, through the PARENT food bank. Until
+  // github #103 fixed frozen bug B12, a parent with no need 500ed every search
+  // below for a reason that has nothing to do with #48. The last test below is
+  // that fix.
   const prepareForSearch = (): void => {
     db.exec(`
       INSERT INTO foodbankchange (id, need_id, foodbank_id, change_text, input_method, published, created, modified)
@@ -457,6 +458,35 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/search/ when a row va
     for (const row of afterDelete) {
       expect(row.distance_m, row.slug).toBe(whole.find((r) => r.slug === row.slug)!.distance_m);
     }
+  });
+
+  // FORMERLY FROZEN BUG B12 (github #103). Django dereferences the parent
+  // food bank's latest_need unguarded, so one food bank with no published
+  // need 500ed every donation point search near it. Its donation points now
+  // answer with the "Unknown" need, with the same keys, and the other food
+  // bank's are untouched.
+  it("answers when a parent food bank has no latest need, with \"Unknown\" for its points -- B12 fixed", async () => {
+    prepareForSearch();
+    type Row = Record<string, unknown> & { slug: string; needs: { needs: string } };
+    const withNeed = (await search()) as unknown as Row[];
+    db.exec("UPDATE foodbank SET latest_need_id = NULL WHERE id = 2");
+
+    const body = (await search()) as unknown as Row[];
+
+    expect(body.map((r) => r.slug)).toEqual(withNeed.map((r) => r.slug));
+    let unknown = 0;
+    for (const row of body) {
+      const before = withNeed.find((r) => r.slug === row.slug)!;
+      expect(Object.keys(row), row.slug).toEqual(Object.keys(before));
+      if (before.needs.needs === "Rice") {
+        unknown++;
+        expect(row.needs, row.slug).toEqual({ id: null, needs: "Unknown", excess: null, number: 0, found: null });
+      } else {
+        expect(row.needs, row.slug).toEqual(before.needs);
+      }
+    }
+    expect(unknown).toBeGreaterThan(0);
+    expect(unknown).toBeLessThan(body.length);
   });
 });
 

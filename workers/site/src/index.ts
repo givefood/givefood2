@@ -89,6 +89,7 @@ import { adminSignIn, adminAuthStart, adminAuthReceiver, adminSignOut } from "./
 import { adminApp, adminIndex } from "./routes/admin";
 import { gone } from "./routes/notPortedYet";
 import { tryAppendSlashRedirect } from "./lib/appendSlash";
+import { apiErrorResponse, isApiPath } from "./lib/apiResponse";
 import { render404 } from "./render404";
 import { render500 } from "./render500";
 
@@ -267,7 +268,8 @@ app.get("/api/docs/", api2Docs);
 // /api/3/, /api/2/foodbanks/ and /api/2/needs/ against beta, all 200 --
 // so the "defensive fallback" that used to sit here only ever caught URLs
 // that do not exist, and answered 501 where 404 is the truthful answer.
-// Unmatched /api/* now reaches app.notFound() like everything else.
+// Unmatched /api/* now reaches app.notFound() like everything else, which
+// answers it with a JSON 404 (github #103).
 
 // gfwfbn `index` -- i18n-patterned (givefood/urls.py:47, inside
 // i18n_patterns), so it's registered once bare (English, no prefix) and
@@ -701,17 +703,25 @@ app.route("/admin", adminApp);
 // shadowed real routes requested without their trailing slash, so it had
 // to probe for a slashed variant itself) are gone, so nothing shadows
 // this handler any more and the redirect check lives in one place again.
+//
+// Under /api/ the 404 is JSON rather than the site's HTML page (github #103),
+// with the CORS header normal API responses carry (lib/apiResponse.ts), so
+// an app or a browser client can read it. The append-slash redirect still
+// comes first, as everywhere else.
 app.notFound(async (c) => {
   const redirect = await tryAppendSlashRedirect(c, app);
   if (redirect) return redirect;
+  if (isApiPath(c.req.path)) return apiErrorResponse("Not found", 404);
   return c.html(await render404(c), 404);
 });
 
 // Django's default 500.html (DEBUG=False) -- no equivalent existed here
 // before WP 4.1 (an uncaught exception previously produced Hono's own bare
-// default error response).
+// default error response). Under /api/ it is JSON instead, as the 404 above
+// (github #103). The status stays 500: this only changes the body.
 app.onError(async (err, c) => {
   console.error(err);
+  if (isApiPath(c.req.path)) return apiErrorResponse("Something went wrong", 500);
   return c.html(await render500(c), 500);
 });
 

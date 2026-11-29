@@ -441,8 +441,8 @@ function seed(): void {
 
   // Closer than every neighbour above, and closed -- so it can only appear if
   // the candidate query stops filtering `is_closed = 0`. It carries a need of
-  // its own because frozen bug B12 dereferences latest_need unguarded, so a
-  // closed food bank without one 500s here exactly as it does in Django.
+  // its own, a leftover from frozen bug B12 (fixed in github #103), when a
+  // food bank without one 500ed the search exactly as it does in Django.
   seedFoodbank({
     id: 90,
     slug: "shut-foodbank",
@@ -914,6 +914,32 @@ describe("GET /api/2/foodbank/<slug>/", () => {
 // Every variant is CLOSED, like wonky-latlng above, so it can never enter the
 // open candidate set and move anyone's nearby_foodbanks. Each carries a need
 // for B12's sake.
+describe("GET /api/2/foodbank/<slug>/ -- a food bank with no published need (github #103)", () => {
+  // FORMERLY FROZEN BUG B12. Django 500s here (gfapi2/views.py, the `need`
+  // block dereferences latest_need unguarded). A new food bank, or one whose
+  // only need was unpublished or deleted, now answers 200 with the API's "we
+  // don't know" need, and exactly the keys of a food bank that has one.
+  it("serves the \"Unknown\" need with null id, created and self, and the same keys", async () => {
+    const res = await get("/api/2/foodbank/nb-2/");
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown> & { need: unknown };
+    const salisbury = (await (await get("/api/2/foodbank/salisbury/")).json()) as Record<string, unknown> & { need: Record<string, unknown> };
+    expect(Object.keys(body)).toEqual(Object.keys(salisbury));
+    expect(body.need).toEqual({ id: null, needs: "Unknown", excess: null, created: null, self: null });
+    expect(Object.keys(salisbury.need)).toEqual(["id", "needs", "excess", "created", "self"]);
+  });
+
+  it("serves the same need when latest_need_id points at a row that no longer exists", async () => {
+    db.exec("UPDATE foodbank SET latest_need_id = 99999 WHERE slug = 'nb-2'");
+
+    const res = await get("/api/2/foodbank/nb-2/");
+
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { need: unknown }).need).toEqual({ id: null, needs: "Unknown", excess: null, created: null, self: null });
+  });
+});
+
 describe("GET /api/2/foodbank/<slug>/ -- the fields the apps asked for", () => {
   let nextId = 200;
   async function variant(overrides: Partial<FoodbankSeed>): Promise<Record<string, any>> {
@@ -1402,11 +1428,11 @@ describe("the round trips", () => {
 // worth saying because it is the intuitive guess -- the hydration query is
 // `SELECT * FROM foodbank WHERE id IN (...)` with no is_closed filter.
 describe("GET /api/2/foodbanks/search/", () => {
-  // Every open food bank is pointed at need 500 first: frozen bug B12
-  // dereferences latest_need unguarded, and the shared fixture deliberately
-  // leaves most neighbours without one, so an untouched search 500s before it
-  // can say anything about distances. The need's CONTENT is irrelevant here --
-  // the assertion is about which distance is attached to which slug.
+  // Most tests point every open food bank at need 500 first, a leftover from
+  // frozen bug B12, when the shared fixture's need-less neighbours 500ed the
+  // search. The need's CONTENT is irrelevant to them -- the assertion is about
+  // which distance is attached to which slug. The last test here is the B12
+  // fix itself (github #103), on the untouched fixture.
   const searchBody = async (): Promise<Array<{ slug: string; distance_m: number }>> => {
     const res = await get(`/api/2/foodbanks/search/?lat_lng=${SALISBURY_LAT},${SALISBURY_LNG}`);
     expect(res.status).toBe(200);
@@ -1446,6 +1472,28 @@ describe("GET /api/2/foodbanks/search/", () => {
     for (const row of afterDelete) {
       expect(row.distance_m, row.slug).toBe(whole.find((f) => f.slug === row.slug)!.distance_m);
     }
+  });
+
+  // FORMERLY FROZEN BUG B12 (github #103). gfapi2/views.py:401 dereferences
+  // latest_need unguarded, so ONE food bank with no published need 500ed the
+  // whole search, and every app search near a new food bank failed. On the
+  // untouched fixture most neighbours have no need: the search now answers
+  // all ten, with the "Unknown" need for those, and the same keys for all.
+  it("answers a search containing food banks with no latest need, with \"Unknown\" for those -- B12 fixed", async () => {
+    const res = await get(`/api/2/foodbanks/search/?lat_lng=${SALISBURY_LAT},${SALISBURY_LNG}`);
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Array<Record<string, unknown> & { slug: string; needs: Record<string, unknown> }>;
+    expect(body).toHaveLength(10);
+    const withNeed = body.find((f) => f.slug === "salisbury")!;
+    const needless = body.filter((f) => f.slug.startsWith("nb-") && !["nb-1", "nb-4", "nb-9"].includes(f.slug));
+    expect(needless.length).toBeGreaterThan(0);
+    for (const f of needless) {
+      expect(Object.keys(f), f.slug).toEqual(Object.keys(withNeed));
+      expect(f.needs, f.slug).toEqual({ id: null, needs: "Unknown", excess: null, found: null, number: 0 });
+    }
+    expect(Object.keys(withNeed.needs)).toEqual(["id", "needs", "excess", "found", "number"]);
+    expect(withNeed.needs.id).not.toBeNull();
   });
 });
 

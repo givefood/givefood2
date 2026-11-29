@@ -24,7 +24,8 @@ import { timesince } from "../lib/timesince";
 // also has a `?format=csv` branch) -- there is no CORS header and no
 // Cache-Control anywhere in the real gfapi1/views.py, and nothing here
 // should add either. Ported straight from gfapi1/views.py, verbatim,
-// frozen bugs and all (B4, B6, B8, B12 -- see each endpoint's comments).
+// frozen bugs and all (B4, B6, B8 -- see each endpoint's comments). B12, a
+// 500 for a food bank with no published need, was fixed in github #103.
 export const api1App = new Hono<AppEnv>();
 
 // Every "self"/"html" URL in gfapi1/views.py is `"%s%s" % (API_DOMAIN,
@@ -218,11 +219,13 @@ api1App.get("/foodbanks/search/", async (c) => {
 
   const responseList = enriched.map((foodbank) => {
     const distanceM = distanceById.get(foodbank.id)!;
-    // B12: `foodbank.latest_need` is dereferenced with no null guard in
-    // the real view -- a food bank with no latest_need 500s here. The `!`
-    // is compile-time only; it still throws at runtime on a null value,
-    // reproducing that crash rather than masking it.
-    const latestNeed = foodbank.latestNeed!;
+    // Formerly frozen bug B12: `foodbank.latest_need` is dereferenced with
+    // no null guard in the real view, so one food bank with no published
+    // need 500ed the whole search. github #103 gives it the "Unknown" need
+    // instead, with the same keys, and dates `updated` from
+    // foodbank.modified, as the detail endpoint's `updated` already does.
+    const latestNeed = foodbank.latestNeed;
+    const updatedAt = latestNeed ? latestNeed.created : foodbank.modified;
     return {
       name: foodbank.name,
       slug: foodbank.slug,
@@ -242,13 +245,13 @@ api1App.get("/foodbanks/search/", async (c) => {
       district: foodbank.district,
       charity_number: foodbank.charity_number,
       charity_register_url: charityRegisterUrl(foodbank.charity_number, foodbank.country),
-      needs: latestNeed.change_text,
-      number_needs: noItems(latestNeed.change_text),
-      need_id: toDashedUuid(latestNeed.need_id),
+      needs: latestNeed ? latestNeed.change_text : "Unknown",
+      number_needs: latestNeed ? noItems(latestNeed.change_text) : 0,
+      need_id: latestNeed ? toDashedUuid(latestNeed.need_id) : null,
       // gfapi1/views.py:151 `str(foodbank.latest_need.created)` -- space
       // separator, six digits (PLAN.md §7.4.6's middle row).
-      updated: formatPyStrDatetime(latestNeed.created),
-      updated_text: timesince(latestNeed.created),
+      updated: formatPyStrDatetime(updatedAt),
+      updated_text: timesince(updatedAt),
       latt_long: foodbank.lat_lng,
       self: foodbankSelfUrl(foodbank.slug),
     };
@@ -289,11 +292,15 @@ api1App.get("/foodbank/:slug/", async (c) => {
     district: location.district,
   }));
 
-  // B12 again: `foodbank.latest_need.change_text` etc. are unguarded in
-  // the real view. `updated` is the one field that IS guarded in the
-  // source (it goes through `latest_need_date()`, a method that checks
-  // for a null latest_need itself) -- keep that field's ternary, and let
-  // every other latest_need access below crash on a null value.
+  // Formerly frozen bug B12: `foodbank.latest_need.change_text` etc. are
+  // unguarded in the real view, which 500s for a food bank with no published
+  // need. `updated` was the one field the source guards (it goes through
+  // `latest_need_date()`, which falls back to `modified`). github #103 guards
+  // the rest the same way: "Unknown", 0 and nulls, with `updated_text` dated
+  // like `updated`.
+  const latestNeed = foodbank.latestNeed;
+  const needId = latestNeed ? toDashedUuid(latestNeed.need_id) : null;
+  const updatedAt = latestNeed ? latestNeed.created : foodbank.modified;
   const foodbankResponse = {
     name: foodbank.name,
     slug: foodbank.slug,
@@ -314,19 +321,19 @@ api1App.get("/foodbank/:slug/", async (c) => {
     closed: foodbank.is_closed,
     latt_long: foodbank.lat_lng,
     network: foodbank.network,
-    needs: foodbank.latestNeed!.change_text,
-    number_needs: noItems(foodbank.latestNeed!.change_text),
+    needs: latestNeed ? latestNeed.change_text : "Unknown",
+    number_needs: latestNeed ? noItems(latestNeed.change_text) : 0,
     // views.py:203 passes the raw datetime -> DjangoJSONEncoder (T, three
     // digits); :207 wraps latest_need_date() in str() (space, six). Two
     // renderings of near-identical values two lines apart -- Django's, and
     // reproduced exactly rather than harmonised (§7.4.6's "three different
     // renderings in one API").
     need_found: foodbank.last_need === null ? null : formatDjangoJsonDatetime(foodbank.last_need),
-    need_id: toDashedUuid(foodbank.latestNeed!.need_id),
-    need_self: needSelfUrl(toDashedUuid(foodbank.latestNeed!.need_id)),
+    need_id: needId,
+    need_self: needId ? needSelfUrl(needId) : null,
     locations: locationsList,
-    updated: formatPyStrDatetime(foodbank.latestNeed ? foodbank.latestNeed.created : foodbank.modified),
-    updated_text: timesince(foodbank.latestNeed!.created),
+    updated: formatPyStrDatetime(updatedAt),
+    updated_text: timesince(updatedAt),
     self: foodbankSelfUrl(foodbank.slug),
   };
 

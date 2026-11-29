@@ -311,12 +311,13 @@ api2FoodbanksApp.get("/foodbank/:slug/", async (c) => {
       lat_lng: nearbyFoodbank.lat_lng,
     }));
 
-    // Frozen bug B12: latest_need is dereferenced unguarded in the source
-    // (gfapi2/views.py:401-ish region for this endpoint's `need` block).
-    // If it's null this throws here exactly as it 500s in Django -- no
-    // null guard added.
-    const need = foodbank.latestNeed!;
-    const needIdStr = toDashedUuid(need.need_id);
+    // Formerly frozen bug B12: Django dereferences latest_need unguarded and
+    // 500s for a food bank with no published need (a new one, or one whose
+    // only need was unpublished or deleted). Fixed in github #103: such a
+    // food bank gets the API's "we don't know" need, with the same keys --
+    // "Unknown", and null for everything that would come from the need row.
+    const need = foodbank.latestNeed;
+    const needIdStr = need ? toDashedUuid(need.need_id) : null;
 
     responseData = {
       id: toDashedUuid(foodbank.uuid),
@@ -385,12 +386,12 @@ api2FoodbanksApp.get("/foodbank/:slug/", async (c) => {
       },
       need: {
         id: needIdStr,
-        needs: need.change_text,
-        excess: need.excess_change_text,
+        needs: need ? need.change_text : "Unknown",
+        excess: need ? need.excess_change_text : null,
         // Frozen bug B10: keyed "created" here, but "found" on the search
         // endpoint below -- do not harmonise the two key names.
-        created: { __datetime: need.created },
-        self: `${SITE_DOMAIN}/api/2/need/${needIdStr}/`,
+        created: need ? { __datetime: need.created } : null,
+        self: needIdStr ? `${SITE_DOMAIN}/api/2/need/${needIdStr}/` : null,
       },
       nearby_foodbanks: nearbyFoodbankList,
     };
@@ -534,10 +535,10 @@ api2FoodbanksApp.get("/foodbanks/search/", async (c) => {
 
   const responseList: SerialisableValue[] = foodbanksWithNeed.map((foodbank) => {
     const distanceM = distanceById.get(foodbank.id)!;
-    // Frozen bug B12: latest_need dereferenced unguarded in the source
-    // (gfapi1/views.py:143, gfapi2/views.py:401) -- if it's null this
-    // throws here exactly as it 500s in Django.
-    const need = foodbank.latestNeed!;
+    // Formerly frozen bug B12 (gfapi2/views.py:401 500s here): one food bank
+    // with no published need took the whole search down with it. github
+    // #103 gives it the "Unknown" need instead, with the same keys.
+    const need = foodbank.latestNeed;
     return {
       id: toDashedUuid(foodbank.uuid),
       name: foodbank.name,
@@ -554,13 +555,13 @@ api2FoodbanksApp.get("/foodbanks/search/", async (c) => {
       distance_m: Math.trunc(distanceM),
       distance_mi: round2(miles(distanceM)),
       needs: {
-        id: toDashedUuid(need.need_id),
-        needs: need.change_text,
-        excess: need.excess_change_text,
+        id: need ? toDashedUuid(need.need_id) : null,
+        needs: need ? need.change_text : "Unknown",
+        excess: need ? need.excess_change_text : null,
         // Frozen bug B10: keyed "found" here, but "created" on the detail
         // endpoint above -- do not harmonise the two key names.
-        found: { __datetime: need.created },
-        number: noItems(need.change_text),
+        found: need ? { __datetime: need.created } : null,
+        number: need ? noItems(need.change_text) : 0,
       },
       urls: {
         self: `${SITE_DOMAIN}/api/2/foodbank/${foodbank.slug}/`,

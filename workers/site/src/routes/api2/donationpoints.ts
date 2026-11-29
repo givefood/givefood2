@@ -216,9 +216,9 @@ api2DonationpointsApp.get("/donationpoints/search/", async (c) => {
   // The real `except Exception: return HttpResponseBadRequest()` wraps
   // only `find_donationpoints()` -- i.e. the candidate fetch, the ranking,
   // and the `latest_need` enrichment fetch below. It does NOT wrap the
-  // per-item response-building loop further down, so a null `latest_need`
-  // there (frozen bug B12) still surfaces as an uncaught 500, distinct
-  // from the clean 400 this catch returns.
+  // per-item response-building loop further down. A null `latest_need`
+  // there used to surface as an uncaught 500 (frozen bug B12); since github
+  // #103 it is the "Unknown" need instead.
   let ranked: Ranked<DonationpointSearchCandidate>[];
   let donationPointById: Map<number, DonationPointRow>;
   let locationById: Map<number, FoodbankLocationRow>;
@@ -271,8 +271,8 @@ api2DonationpointsApp.get("/donationpoints/search/", async (c) => {
   // flatMap and explicit misses, not `!` -- github #48; lib/findLocations.ts
   // carries the full reasoning. Ranking and hydration are separate D1 reads,
   // a row deleted between them is ranked and then not found, and `!` made
-  // that a TypeError rather than a shorter list. `parentFoodbank.latestNeed!`
-  // below is frozen bug B12 and keeps throwing.
+  // that a TypeError rather than a shorter list. A parent food bank with no
+  // published need is not a miss: it gets the "Unknown" need (github #103).
   const responseList = ranked.flatMap(({ item, distanceM }) => {
     const dp = item.kind === "donationpoint" ? (donationPointById.get(item.coord.id) ?? null) : null;
     const loc = item.kind === "location" ? (locationById.get(item.coord.id) ?? null) : null;
@@ -280,10 +280,10 @@ api2DonationpointsApp.get("/donationpoints/search/", async (c) => {
     if (row === null) return [];
     const parentFoodbank = foodbankById.get(row.foodbank_id);
     if (parentFoodbank === undefined) return [];
-    // Frozen bug B12: latest_need dereferenced unguarded in the source --
-    // if it's null this throws here exactly as it 500s in Django. This
-    // is OUTSIDE the try/catch above, matching the source's scope.
-    const latestNeed: FoodbankChangeRow = parentFoodbank.latestNeed!;
+    // Formerly frozen bug B12: Django 500s the whole search when one parent
+    // food bank has no published need. github #103 gives those entries the
+    // "Unknown" need instead, with the same keys.
+    const latestNeed: FoodbankChangeRow | null = parentFoodbank.latestNeed;
     const common = dp ?? loc!;
 
     const result: Record<string, SerialisableValue> = {
@@ -314,11 +314,11 @@ api2DonationpointsApp.get("/donationpoints/search/", async (c) => {
         },
       },
       needs: {
-        id: toDashedUuid(latestNeed.need_id),
-        needs: latestNeed.change_text,
-        excess: latestNeed.excess_change_text,
-        number: noItems(latestNeed.change_text),
-        found: { __datetime: latestNeed.created },
+        id: latestNeed ? toDashedUuid(latestNeed.need_id) : null,
+        needs: latestNeed ? latestNeed.change_text : "Unknown",
+        excess: latestNeed ? latestNeed.excess_change_text : null,
+        number: latestNeed ? noItems(latestNeed.change_text) : 0,
+        found: latestNeed ? { __datetime: latestNeed.created } : null,
       },
       foodbank: {
         name: common.foodbank_name,

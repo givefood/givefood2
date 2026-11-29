@@ -647,18 +647,17 @@ describe("render404 -- what reaches this page and what must not", () => {
     }
   });
 
-  it("renders the page under /api/ too, where a 501 catch-all used to sit", async () => {
+  it("is NOT what /api/ answers: the API's 404 is JSON (github #103)", async () => {
     // index.ts deleted its /api catch-all on 2026-09-05 ("NOTHING IS 501 ANY
-    // MORE"), so an invalid API path now gets the HTML 404 page like anything
-    // else. Worth pinning both halves: that it is a 404 rather than a 501, and
-    // that an API client asking for a nonexistent endpoint gets text/html --
-    // which is the honest answer here (Django's own 404 for these paths was
-    // the same HTML page) and would otherwise look like a bug to whoever finds
-    // it in a log.
+    // MORE"), so an invalid API path got this HTML 404 page like anything
+    // else, as Django's did. github #103 gave every 404 under /api/ a JSON
+    // body instead, so that the apps and browser clients can read it; the
+    // page above is only for the rest of the site. apiErrors.test.ts pins the
+    // JSON side.
     const res = await get("/api/2/nope/");
     expect(res.status).toBe(404);
-    expect(res.headers.get("Content-Type")).toBe("text/html; charset=UTF-8");
-    expect(await res.text()).toContain("<h1>404 - Not Found</h1>");
+    expect(res.headers.get("Content-Type")).toBe("application/json");
+    expect(await res.text()).not.toContain("<h1>404 - Not Found</h1>");
   });
 });
 

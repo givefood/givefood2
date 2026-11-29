@@ -7,7 +7,7 @@ import type { AppEnv } from "../types";
 
 // routes/api1.ts -- gfapi1, the DEPRECATED v1 API that is still live and still
 // consumed. Five endpoints, ported verbatim from gfapi1/views.py including its
-// frozen bugs (B4, B6, B8, B12), and until now the only thing standing between
+// frozen bugs (B4, B6, B8, and B12 until github #103 fixed it), and until now the only thing standing between
 // a wrong number in one of them and a third party's pipeline was that nobody
 // had changed the file.
 //
@@ -459,8 +459,9 @@ function seed(): void {
   // it must appear in /foodbanks/ (frozen bug B8 -- v1 lists closed food banks
   // where v2 does not); it must never rank into a search (if the candidate
   // query lost its `is_closed = 0` it would be result #1, at distance 0); and
-  // /foodbank/shut-foodbank/ is where B12's unguarded `latest_need` crash is
-  // reachable, because the detail endpoint has no is_closed filter either.
+  // /foodbank/shut-foodbank/ is where B12's unguarded `latest_need` crash was
+  // reachable (fixed in github #103), because the detail endpoint has no
+  // is_closed filter either.
   // Isle of Man, the fifth charity_register_url branch.
   seedFoodbank({
     id: SHUT_ID,
@@ -771,14 +772,14 @@ describe("GET /api/1/foodbanks/", () => {
   });
 
   // A food bank with `latest_need_id` NULL is listed here without trouble --
-  // this endpoint never touches the need. The SAME row 500s on
-  // /api/1/foodbank/shut-foodbank/ (see B12 below), which is worth having as
-  // one statement: the crash is the detail endpoint's, not the row's.
+  // this endpoint never touches the need. The SAME row used to 500 on
+  // /api/1/foodbank/shut-foodbank/ (frozen bug B12, fixed in github #103);
+  // both now answer.
   it("lists a food bank that has no latest need at all", async () => {
     const body = (await json("/api/1/foodbanks/")) as Array<{ slug: string }>;
 
     expect(body.map((f) => f.slug)).toContain("shut-foodbank");
-    expect((await get("/api/1/foodbank/shut-foodbank/")).status).toBe(500);
+    expect((await get("/api/1/foodbank/shut-foodbank/")).status).toBe(200);
   });
 
   // `?format=` defaults to json and accepts exactly two values. HttpResponseBad
@@ -1110,21 +1111,32 @@ describe("GET /api/1/foodbanks/search/", () => {
     expect(body[3]!.latt_long).toBe(wonky.latt_long);
   });
 
-  // FROZEN BUG B12, reached where it actually bites. gfapi1/views.py:148-152
+  // FORMERLY FROZEN BUG B12 (github #103). gfapi1/views.py:148-152
   // dereferences `foodbank.latest_need` with no null guard, so an open food
-  // bank with no need on file is a 500 -- for the WHOLE SEARCH, not just that
-  // row, which is why a single bad row takes out every search near it.
-  it("500s the entire search when any ranked food bank has no latest need -- B12", async () => {
+  // bank with no need on file 500ed the WHOLE SEARCH, not just its row: one
+  // new food bank broke every search near it. It now ranks like any other,
+  // with the "Unknown" need, the same keys as every other entry, and
+  // `updated` dated from foodbank.modified.
+  it("answers a search containing a food bank with no latest need, with \"Unknown\" for that one -- B12 fixed", async () => {
     db.exec("UPDATE foodbank SET is_closed = 0 WHERE slug = 'shut-foodbank'");
 
     const res = await get(`/api/1/foodbanks/search/?lattlong=${QUERY_LAT_LNG}`);
 
-    expect(res.status).toBe(500);
-    // The 500 page, not a partial list: the three food banks that WOULD have
-    // ranked are nowhere in the response.
-    const body = await res.text();
-    expect(body).not.toContain("salisbury");
-    expect(body).not.toContain("distance_m");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Array<Record<string, unknown>>;
+    // At distance 0, level with Salisbury; the other three are untouched.
+    expect(body.map((f) => f.slug)).toEqual(["salisbury", "shut-foodbank", "st-marys-foodbank", "perth-kinross-foodbank"]);
+    expect([body[0], body[2], body[3]]).toEqual([SALISBURY_SEARCH_ENTRY, ST_MARYS_SEARCH_ENTRY, PERTH_SEARCH_ENTRY]);
+    const shut = body[1]!;
+    expect(Object.keys(shut)).toEqual(Object.keys(SALISBURY_SEARCH_ENTRY));
+    expect(shut).toMatchObject({
+      needs: "Unknown",
+      number_needs: 0,
+      need_id: null,
+      // foodbank.modified, '2026-08-14 09:15:00.000000' in the fixture.
+      updated: "2026-08-14 09:15:00",
+      updated_text: "3\u00a0weeks, 1\u00a0day",
+    });
   });
 
   it("400s with an empty body when neither lattlong nor address is given", async () => {
@@ -1394,18 +1406,28 @@ describe("GET /api/1/foodbank/<slug>/", () => {
     expect(body.needs).toBe("Pasta\r\nRice");
   });
 
-  // FROZEN BUG B12. `needs: foodbank.latestNeed!.change_text` is the first of
-  // five unguarded dereferences and it throws before the ternary on `updated`
-  // -- which is why that ternary (the one field Django DOES guard, via
-  // latest_need_date()) is unreachable dead code on both sides. Django fails
-  // identically: its dict literal evaluates "needs" before "updated" too.
-  it("500s a food bank with no latest need -- B12", async () => {
+  // FORMERLY FROZEN BUG B12 (github #103). Django 500s here: five unguarded
+  // dereferences of latest_need. The one field it does guard, `updated` (via
+  // latest_need_date()), falls back to foodbank.modified, and the fix guards
+  // the rest to match: "Unknown", 0, nulls, and `updated_text` dated like
+  // `updated`. The keys are exactly those of a food bank with a need.
+  it("serves a food bank with no latest need, with \"Unknown\" and the same keys -- B12 fixed", async () => {
     const res = await get("/api/1/foodbank/shut-foodbank/");
 
-    expect(res.status).toBe(500);
-    const body = await res.text();
-    expect(body).not.toContain("Shut Foodbank");
-    expect(body).not.toContain("latt_long");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Record<string, unknown>;
+    const salisbury = (await json("/api/1/foodbank/salisbury/")) as Record<string, unknown>;
+    expect(Object.keys(body)).toEqual(Object.keys(salisbury));
+    expect(body).toMatchObject({
+      name: "Shut Foodbank",
+      needs: "Unknown",
+      number_needs: 0,
+      need_found: null,
+      need_id: null,
+      need_self: null,
+      updated: "2026-08-14 09:15:00",
+      updated_text: "3\u00a0weeks, 1\u00a0day",
+    });
   });
 
   it("404s an unknown slug without leaking a partial document", async () => {

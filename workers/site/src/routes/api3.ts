@@ -30,14 +30,14 @@ api3App.get("/donationpoints/company/:slug/", async (c) => {
 
   const responseList = donationpoints.map((dp) => {
     // Django's view accesses dp.foodbank.latest_need.change_text with no
-    // null guard -- if a row's join found no latest need, the source
-    // crashes here. The `!` reproduces that: it throws at runtime on a
-    // null latestNeed rather than silently substituting a fallback.
-    const latestNeed = dp.foodbank.latestNeed!;
+    // null guard, and crashes for a food bank with no published need.
+    // github #103: such a food bank gets the EMPTY_NEEDS branch's empty
+    // lists, and null for the need's id and found.
+    const latestNeed = dp.foodbank.latestNeed;
 
     let needsList: string[];
     let excessListValue: string[];
-    if (EMPTY_NEEDS.includes(latestNeed.change_text)) {
+    if (latestNeed === null || EMPTY_NEEDS.includes(latestNeed.change_text)) {
       needsList = [];
       excessListValue = [];
     } else {
@@ -66,11 +66,11 @@ api3App.get("/donationpoints/company/:slug/", async (c) => {
         charity_register_url: charityRegisterUrl(dp.foodbank.charity_number, dp.foodbank.country),
         network: dp.foodbank.network,
         need: {
-          id: toDashedUuid(latestNeed.need_id),
+          id: latestNeed ? toDashedUuid(latestNeed.need_id) : null,
           items: needsList,
           excess: excessListValue,
           // gfapi3/views.py:75 `str(dp.foodbank.latest_need.created)`.
-          found: formatPyStrDatetime(latestNeed.created),
+          found: latestNeed ? formatPyStrDatetime(latestNeed.created) : null,
         },
       },
       address: dp.address,

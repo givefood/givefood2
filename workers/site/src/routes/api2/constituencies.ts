@@ -35,10 +35,10 @@ interface ConstituencyFoodbankEntry {
   slug: string;
   lat_lng: string;
   // The food bank's own latest_need (organisation entries) or the PARENT
-  // food bank's latest_need (location entries). Dereferenced unguarded
-  // below (`.change_text` etc.), matching the real view -- see B12
-  // (PLAN.md §7.3): a food bank with no latest_need 500s here, and that
-  // crash is reproduced, not masked.
+  // food bank's latest_need (location entries). Null for a food bank with
+  // no published need. Django dereferences it unguarded and 500s the whole
+  // page (formerly frozen bug B12, PLAN.md §7.3); since github #103 such an
+  // entry gets needs "Unknown" and excess null instead.
   needs: FoodbankChangeRow | null;
   url: string;
   shopping_list_url: string;
@@ -149,13 +149,13 @@ api2ConstituenciesApp.get("/constituency/:slug/", async (c) => {
   let responseDict: SerialisableValue;
   if (format !== "geojson") {
     const foodbankList: SerialisableValue[] = entries.map((entry) => {
-      const need = entry.needs as FoodbankChangeRow; // unguarded, see ConstituencyFoodbankEntry's comment
+      const need = entry.needs; // null-guarded, see ConstituencyFoodbankEntry's comment
       return {
         name: entry.name,
         slug: entry.slug,
         lat_lng: entry.lat_lng,
-        needs: need.change_text,
-        excess: need.excess_change_text,
+        needs: need ? need.change_text : "Unknown",
+        excess: need ? need.excess_change_text : null,
         urls: {
           self: `${SITE_DOMAIN}/api/2/foodbank/${entry.slug}/`,
           html: `${SITE_DOMAIN}/needs/at/${entry.slug}/`,
@@ -168,7 +168,7 @@ api2ConstituenciesApp.get("/constituency/:slug/", async (c) => {
     responseDict = { name: constituency.name, slug: constituency.slug, foodbanks: foodbankList };
   } else {
     const features: SerialisableValue[] = entries.map((entry) => {
-      const need = entry.needs as FoodbankChangeRow; // unguarded, see ConstituencyFoodbankEntry's comment
+      const need = entry.needs; // null-guarded, see ConstituencyFoodbankEntry's comment
       const parts = entry.lat_lng.split(",");
       const lat = parts[0] as string;
       const lng = parts[1] as string;
@@ -178,8 +178,8 @@ api2ConstituenciesApp.get("/constituency/:slug/", async (c) => {
         properties: {
           name: entry.name,
           slug: entry.slug,
-          needs: need.change_text,
-          excess: need.excess_change_text,
+          needs: need ? need.change_text : "Unknown",
+          excess: need ? need.excess_change_text : null,
           url: `${SITE_DOMAIN}${entry.gf_url}`,
         },
       };
