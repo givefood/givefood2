@@ -25,7 +25,8 @@ import {
 import { url } from "@givefood/urls";
 import type { AppEnv } from "../types";
 import { dbSession } from "../lib/session";
-import { handleMcp, ToolError, type Json, type JsonObject, type ServerDef, type Tool } from "../lib/mcp";
+import { handleMcp, ToolError, type Json, type JsonObject, type ServerDef, type Tool, type ToolCallRecord } from "../lib/mcp";
+import { sendServerEvent } from "../lib/fivebar";
 import { findLocationsWithRows } from "../lib/findLocations";
 import { findLocationsByCategoryWithRows } from "../lib/findLocationsByCategory";
 import { findDonationpointsWithRows } from "../lib/findDonationpoints";
@@ -282,6 +283,7 @@ async function resolveFullPostcode(session: Session, query: string, postcode: Re
   if (near) return near;
   throw new ToolError(
     `Give Food doesn't recognise the postcode ${outward} ${postcode[2]}${postcode[3]!.toUpperCase()}. It may be mistyped, or newer than Give Food's postcode list. Try a nearby postcode or the town name.`,
+    "not_found",
   );
 }
 
@@ -294,7 +296,7 @@ export async function resolveNear(session: Session, raw: string): Promise<Near> 
   if (point) {
     const lat = Number(point[1]);
     const lng = Number(point[2]);
-    if (!isUk(lat, lng)) throw new ToolError("That point is outside the UK. Give Food only lists UK food banks.");
+    if (!isUk(lat, lng)) throw new ToolError("That point is outside the UK. Give Food only lists UK food banks.", "not_found");
     return { query, matched: `${lat},${lng}`, kind: "point", lat, lng };
   }
 
@@ -315,7 +317,7 @@ export async function resolveNear(session: Session, raw: string): Promise<Near> 
       : await searchPostcodeInArea(session, outward, outward.length + 3, true);
     const near = row ? postcodeNear(query, row, true) : null;
     if (near) return near;
-    throw new ToolError(`Give Food doesn't recognise the postcode area ${query.toUpperCase()}. Try a full postcode or the town name.`);
+    throw new ToolError(`Give Food doesn't recognise the postcode area ${query.toUpperCase()}. Try a full postcode or the town name.`, "not_found");
   }
 
   // "Jersey", "St Helier, Jersey", "Guernsey, Channel Islands", "Isle of Man, UK".
@@ -365,6 +367,7 @@ export async function resolveNear(session: Session, raw: string): Promise<Near> 
         elsewhere.length > 0
           ? `Give Food has no "${name}" in ${countyText}. Places it has called that: ${elsewhere.join("; ")}. Counties here are council areas, such as Calderdale or Cornwall.`
           : `Give Food couldn't find "${name}". Try a full UK postcode, or a town or village name.`,
+        "not_found",
       );
     }
     candidates = inCounty;
@@ -373,6 +376,7 @@ export async function resolveNear(session: Session, raw: string): Promise<Near> 
   if (!chosen) {
     throw new ToolError(
       `Give Food couldn't find a place called "${name}". Its place names cover Great Britain; for Northern Ireland, or anywhere else it doesn't know, use a full postcode or "lat,lng".`,
+      "not_found",
     );
   }
   const [lat, lng] = pointOf(chosen)!;
@@ -432,6 +436,7 @@ const findFoodBanks: Tool<McpContext> = {
     },
   },
   annotations: { readOnlyHint: true, openWorldHint: false },
+  isEmpty: (data) => Array.isArray(data.places) && data.places.length === 0,
   async run(args, ctx) {
     const nearArg = stringArg(args, "near", true);
     const itemArg = stringArg(args, "item", false);
@@ -535,6 +540,7 @@ const findDonationPoints: Tool<McpContext> = {
     },
   },
   annotations: { readOnlyHint: true, openWorldHint: false },
+  isEmpty: (data) => Array.isArray(data.places) && data.places.length === 0,
   async run(args, ctx) {
     const nearArg = stringArg(args, "near", true);
     const companyArg = stringArg(args, "company", false);
@@ -692,15 +698,16 @@ async function resolveFoodbank(session: Session, input: string): Promise<Resolve
       if (found) return { foodbank: found, matchedByName: true };
     }
     if (pick.length > 10) {
-      throw new ToolError(`${pick.length} food banks match "${input}". Give more of the name, or use find_food_banks with a postcode or town.`);
+      throw new ToolError(`${pick.length} food banks match "${input}". Give more of the name, or use find_food_banks with a postcode or town.`, "ambiguous");
     }
     if (pick.length > 1) {
       const list = pick.map((fb) => `${fullNameFoodbank(fb.name)} (${fb.slug})`).join(", ");
-      throw new ToolError(`More than one food bank matches "${input}": ${list}. Call get_food_bank with one slug.`);
+      throw new ToolError(`More than one food bank matches "${input}": ${list}. Call get_food_bank with one slug.`, "ambiguous");
     }
   }
   throw new ToolError(
     `No open food bank found for "${input}". It may be spelled differently, have been renamed or have closed. Use find_food_banks with a postcode or town to find the food banks there.`,
+    "not_found",
   );
 }
 
@@ -835,6 +842,7 @@ const getMostRequestedItems: Tool<McpContext> = {
     },
   },
   annotations: { readOnlyHint: true, openWorldHint: false },
+  isEmpty: (data) => Array.isArray(data.items) && data.items.length === 0,
   async run(args, ctx) {
     const days = args.days === undefined || args.days === null ? DEFAULT_DAYS : Number(args.days);
     if (!ALLOWED_DAYS.includes(days)) throw new ToolError(`days must be one of ${ALLOWED_DAYS.join(", ")}.`);
@@ -871,9 +879,42 @@ export const MCP_TOOLS: Tool<McpContext>[] = [findFoodBanks, findDonationPoints,
 
 const SERVER: ServerDef<McpContext> = { info: SERVER_INFO, instructions: INSTRUCTIONS, tools: MCP_TOOLS };
 
+// Each tool call as a fivebar server event (lib/fivebar.ts), in the shape
+// Jason's OpenCommons MCP servers use, so the dashboards read alike: the
+// tool as the page /mcp/<tool>, how it went as the mcp_outcome property, the
+// app as the source. Never the arguments: a postcode or a name someone typed
+// stays here. Sent only with a FIVEBAR_TOKEN, and only with the caller's
+// address -- fivebar refuses an event that has neither an address nor an id,
+// and a stateless server has no session id to give it.
+function countToolCall(c: Context<AppEnv>, call: ToolCallRecord): void {
+  const token = c.env.FIVEBAR_TOKEN;
+  const ip = c.req.header("CF-Connecting-IP");
+  if (!token || !ip) return;
+  const timings = c.get("timings");
+  const serverTiming = [...(timings ? timings.entries(performance.now()) : []), `tool;dur=${call.durationMs.toFixed(3)}`].join(", ");
+  // Capped: it is the caller's own text, and a huge one would push the event
+  // past fivebar's 64 KiB limit and lose the call.
+  const userAgent = c.req.header("User-Agent")?.slice(0, 512);
+  c.executionCtx.waitUntil(
+    sendServerEvent(token, {
+      name: `/mcp/${call.tool}`,
+      props: { mcp_outcome: call.outcome },
+      ip,
+      ...(userAgent ? { user_agent: userAgent } : {}),
+      ...(call.client ? { client: call.client } : {}),
+      server_timing: serverTiming,
+    }),
+  );
+}
+
 // The context is built lazily, only when a tool actually runs, so the
 // protocol-only requests (initialize, tools/list, notifications, 405s) never
 // open a D1 session at all.
 export async function mcp(c: Context<AppEnv>): Promise<Response> {
-  return handleMcp(c.req.raw, SERVER, () => ({ session: dbSession(c), domain: c.env.SITE_DOMAIN, now: new Date() }));
+  return handleMcp(
+    c.req.raw,
+    SERVER,
+    () => ({ session: dbSession(c), domain: c.env.SITE_DOMAIN, now: new Date() }),
+    (call) => countToolCall(c, call),
+  );
 }

@@ -52,4 +52,7 @@ export interface Env {
   CF_ZONE_ID: string;
   WHATSAPP_WEBHOOKVERIFYTOKEN: string;
   WHATSAPP_APP_SECRET: string;
+  // Optional: lib/fivebar.ts sends nothing without it. Not in wrangler.jsonc's
+  // secrets.required, so a deploy never fails for want of it.
+  FIVEBAR_TOKEN?: string;
 }

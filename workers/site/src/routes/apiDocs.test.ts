@@ -270,6 +270,10 @@ describe("api2Index -- GET /api/2/", () => {
     // a 404 while the page still rendered.
     expect(html).toContain('<a href="/api/2/docs/" class="button is-light is-info">View documentation</a>');
     expect(html).toContain('<li><a href="/api/1/">Old API</a></li>');
+    // The MCP server (routes/mcp.ts), with its full address to copy: an
+    // assistant's connector settings want the whole URL, not a path.
+    expect(html).toContain("<h2>MCP server</h2>");
+    expect(html).toContain("<code>https://www.givefood.org.uk/mcp</code>");
   });
 
   // WP 5.6 / PLAN.md §8.8, maintainer decision 2026-09-02: gfdumps' daily

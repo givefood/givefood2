@@ -43,6 +43,11 @@ export async function securityTxt(): Promise<Response> {
 //    inaccuracy in Django's own llms.txt (not something this port
 //    introduced), but this file's whole purpose is accurate crawler
 //    documentation, so it's corrected rather than reproduced.
+//
+// Added since the port, so not in Django's document: the "MCP Server"
+// section, for routes/mcp.ts (2026-11-29, at the maintainer's request). Its
+// URL answers GET with a 405 and a plain-text hint, since an MCP server only
+// takes POSTs -- the link crawl in textFiles.test.ts pins that.
 export async function llmsTxt(c: Context<AppEnv>): Promise<Response> {
   const session = dbSession(c);
   const stats = await getSiteStats(session);
@@ -104,6 +109,10 @@ The website is available in 4 languages to serve UK and Ireland communities:
 - English (en), Welsh (cy), Irish (ga), Scottish Gaelic (gd)
 
 Access any language via: ${domain}/{language-code}/
+
+## MCP Server
+
+- [MCP Server](${domain}/mcp): Remote MCP server for AI assistants, over Streamable HTTP with no sign-in or key. Its tools find food banks and donation points near a UK postcode or town, get a food bank's details and what it needs, and list the items food banks are asking for most
 
 ## API Documentation
 

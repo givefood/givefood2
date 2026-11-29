@@ -10,6 +10,7 @@ import {
   type JsonObject,
   type ServerDef,
   type Tool,
+  type ToolCallRecord,
 } from "./mcp";
 
 // lib/mcp.ts is the whole wire protocol of /mcp: every status code, header and
@@ -854,5 +855,152 @@ describe("common headers on every response type", () => {
     const res = await run(make(), server ?? SERVER);
     expect(res.status).toBe(status);
     expectCommonHeaders(res);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// onToolCall -- the report routes/mcp.ts turns into a fivebar server event
+// ---------------------------------------------------------------------------
+
+describe("onToolCall", () => {
+  const META_CLIENT_INFO = "io.modelcontextprotocol/clientInfo";
+
+  const finds = (places: unknown[]): Tool<Ctx> => ({
+    name: "finds",
+    title: "Finds",
+    description: "Returns the places it was built with.",
+    inputSchema: { type: "object" },
+    annotations: { readOnlyHint: true },
+    isEmpty: (data) => Array.isArray(data.places) && data.places.length === 0,
+    async run() {
+      return { places: places as JsonObject[] };
+    },
+  });
+  const failsWith = (err: unknown): Tool<Ctx> => ({
+    name: "fails",
+    title: "Fails",
+    description: "Throws.",
+    inputSchema: { type: "object" },
+    annotations: { readOnlyHint: true },
+    async run(): Promise<JsonObject> {
+      throw err;
+    },
+  });
+  const serverWith = (...tools: Tool<Ctx>[]): ServerDef<Ctx> => ({ info: INFO, instructions: INSTRUCTIONS, tools });
+
+  async function record(r: Request, server: ServerDef<Ctx>): Promise<{ calls: ToolCallRecord[]; body: any; res: Response }> {
+    const calls: ToolCallRecord[] = [];
+    const res = await handleMcp(r, server, ctxFactory, (call) => calls.push(call));
+    return { calls, body: JSON.parse(await res.text()), res };
+  }
+
+  it.each([
+    ["ok", finds([{ name: "A" }]), "ok"],
+    ["ok:empty, when the tool says its result found nothing", finds([]), "ok:empty"],
+    ["isError:invalid_argument, a ToolError's default kind", failsWith(new ToolError("bad")), "isError:invalid_argument"],
+    ["isError:not_found", failsWith(new ToolError("no such place", "not_found")), "isError:not_found"],
+    ["isError:ambiguous", failsWith(new ToolError("which one?", "ambiguous")), "isError:ambiguous"],
+    ["isError:unavailable, for anything thrown that is not a ToolError", failsWith(new Error("D1_ERROR")), "isError:unavailable"],
+  ])("reports %s", async (_, tool, outcome) => {
+    const { calls } = await record(post(rpc("tools/call", { name: tool.name })), serverWith(tool));
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.tool).toBe(tool.name);
+    expect(calls[0]!.outcome).toBe(outcome);
+    expect(calls[0]!.durationMs).toBeGreaterThanOrEqual(0);
+  });
+
+  it("reports ok, not ok:empty, for a tool with no isEmpty", async () => {
+    const { calls } = await record(post(rpc("tools/call", { name: "echo", arguments: {} })), SERVER);
+    expect(calls.map((c) => c.outcome)).toEqual(["ok"]);
+  });
+
+  it("leaves the answer itself exactly as it is without a hook", async () => {
+    for (const tool of [finds([]), finds([{ name: "A" }]), failsWith(new ToolError("x", "not_found")), failsWith(new Error("y"))]) {
+      const server = serverWith(tool);
+      const without = await (await handleMcp(post(rpc("tools/call", { name: tool.name })), server, ctxFactory)).text();
+      const { body } = await record(post(rpc("tools/call", { name: tool.name })), server);
+      expect(body).toEqual(JSON.parse(without));
+    }
+  });
+
+  it("names the client from a modern request's _meta clientInfo, trimmed and capped", async () => {
+    const tool = finds([{}]);
+    const named = await record(modern("tools/call", { name: "finds" }, { meta: { [META_CLIENT_INFO]: { name: " claude-ai ", version: "1" } } }), serverWith(tool));
+    expect(named.calls[0]!.client).toBe("claude-ai");
+
+    const long = await record(modern("tools/call", { name: "finds" }, { meta: { [META_CLIENT_INFO]: { name: "x".repeat(500) } } }), serverWith(tool));
+    expect(long.calls[0]!.client).toBe("x".repeat(100));
+  });
+
+  it.each([
+    ["no clientInfo", {}],
+    ["a clientInfo that is not an object", { "io.modelcontextprotocol/clientInfo": "claude" }],
+    ["a name that is not a string", { "io.modelcontextprotocol/clientInfo": { name: 42 } }],
+    ["a blank name", { "io.modelcontextprotocol/clientInfo": { name: "   " } }],
+  ])("has no client for a modern request with %s", async (_, meta) => {
+    const { calls } = await record(modern("tools/call", { name: "finds" }, { meta }), serverWith(finds([{}])));
+    expect(calls[0]!.client).toBeNull();
+  });
+
+  it("has no client for a legacy request, even one that puts clientInfo in _meta", async () => {
+    // A legacy client names itself once, in initialize, which a stateless
+    // server cannot tie to later calls. _meta on a legacy call is not where
+    // the 2025 revisions put it, and taking it would mean a request choosing
+    // its own source on the dashboard by a route no real client uses.
+    const { calls } = await record(
+      post(rpc("tools/call", { name: "finds", _meta: { [META_CLIENT_INFO]: { name: "claude-ai" } } }), { "MCP-Protocol-Version": "2025-11-25" }),
+      serverWith(finds([{}])),
+    );
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.client).toBeNull();
+  });
+
+  it("is told about nothing but tools/call requests that ran a tool", async () => {
+    const calls: ToolCallRecord[] = [];
+    const hook = (call: ToolCallRecord) => calls.push(call);
+    const requests = [
+      post(rpc("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "c", version: "1" } })),
+      post(rpc("ping")),
+      post(rpc("tools/list")),
+      modern("server/discover"),
+      post({ jsonrpc: "2.0", method: "notifications/initialized" }),
+      post(rpc("tools/call", { name: "no_such_tool" })),
+      post(rpc("tools/call", { name: "echo", arguments: "not an object" })),
+      req({ method: "GET" }),
+    ];
+    for (const r of requests) await handleMcp(r, SERVER, ctxFactory, hook);
+    expect(calls).toEqual([]);
+  });
+
+  it("answers normally, and logs, when the hook throws", async () => {
+    const res = await handleMcp(post(rpc("tools/call", { name: "echo", arguments: { text: "hi" } })), SERVER, ctxFactory, () => {
+      throw new Error("analytics broke");
+    });
+
+    expect(res.status).toBe(200);
+    const body = JSON.parse(await res.text());
+    expect(body.result.structuredContent.args).toEqual({ text: "hi" });
+    expect(consoleError).toHaveBeenCalledWith(expect.objectContaining({ message: "analytics broke" }));
+  });
+
+  it("answers ok, and logs, when isEmpty throws", async () => {
+    const tool: Tool<Ctx> = {
+      ...finds([{}]),
+      isEmpty: () => {
+        throw new Error("isEmpty broke");
+      },
+    };
+    const { calls, body } = await record(post(rpc("tools/call", { name: "finds" })), serverWith(tool));
+
+    expect(body.result.isError).toBeUndefined();
+    expect(calls[0]!.outcome).toBe("ok");
+    expect(consoleError).toHaveBeenCalledWith(expect.objectContaining({ message: "isEmpty broke" }));
+  });
+
+  it("carries nothing from the call's arguments", async () => {
+    const { calls } = await record(post(rpc("tools/call", { name: "echo", arguments: { text: "SW1A 1AA" } })), SERVER);
+    expect(JSON.stringify(calls)).not.toContain("SW1A");
+    expect(Object.keys(calls[0]!).sort()).toEqual(["client", "durationMs", "outcome", "tool"]);
   });
 });

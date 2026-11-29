@@ -541,11 +541,23 @@ function expectedLlmsTxt(domain: string, foodbanks: string, donationpoints: stri
   ];
   for (const [from, to] of remaps) text = replacing(text, from, to);
 
+  // 8. The MCP server (routes/mcp.ts), which Django never had. Added on
+  //    2026-11-29 at the maintainer's request, as its own section ahead of
+  //    the API's: an AI assistant reading this file is the reader most
+  //    likely to want it.
+  text = replacing(
+    text,
+    "## API Documentation\n",
+    "## MCP Server\n\n" +
+      `- [MCP Server](${domain}/mcp): Remote MCP server for AI assistants, over Streamable HTTP with no sign-in or key. Its tools find food banks and donation points near a UK postcode or town, get a food bank's details and what it needs, and list the items food banks are asking for most\n\n` +
+      "## API Documentation\n",
+  );
+
   return text;
 }
 
 describe("GET /llms.txt -- the whole document", () => {
-  it("is Django's template with exactly the seven recorded edits, byte for byte", async () => {
+  it("is Django's template with exactly the eight recorded edits, byte for byte", async () => {
     // THE TEST THIS HALF OF THE FILE EXISTS FOR, and the one that makes every
     // other assertion here a convenience. 140 lines of hand-maintained text
     // have exactly one failure mode -- someone edits a line -- and no reader,
@@ -708,7 +720,7 @@ describe("every internal URL comes from the SITE_DOMAIN binding", () => {
   it("WRITES THE WORD undefined INTO EVERY LINK when the binding is missing", async () => {
     // SUSPECT, pinned rather than fixed. A template literal stringifies
     // `undefined` rather than throwing, so a missing SITE_DOMAIN produces a
-    // 200 in which all 47 interpolations of the domain read "undefined" --
+    // 200 in which all 48 interpolations of the domain read "undefined" --
     // "undefined/about-us/", "undefined/needs/" and so on: a document
     // that looks fine to a header check and is useless to the crawler that
     // reads it. The sibling failure in routes/public/manifest.ts is the
@@ -722,10 +734,10 @@ describe("every internal URL comes from the SITE_DOMAIN binding", () => {
 
     expect(text).toContain("- [About Give Food](undefined/about-us/)");
     expect(text).toContain("- Website: undefined\n");
-    // All 47 of them, not just the first: the count is asserted so that a
+    // All 48 of them, not just the first: the count is asserted so that a
     // future edit which adds a link built some other way (a hardcoded domain,
     // say) is visible here rather than only in the byte comparison.
-    expect(text.split("undefined")).toHaveLength(48);
+    expect(text.split("undefined")).toHaveLength(49);
   });
 });
 
@@ -934,6 +946,7 @@ const ADVERTISED = [
   "/dashboard/most-requested-items/",
   "/donate/",
   "/england/",
+  "/mcp",
   "/md/sitemap.md",
   "/needs/",
   "/needs/geo.json",
@@ -947,8 +960,8 @@ const ADVERTISED = [
 ];
 
 describe("the URLs llms.txt advertises", () => {
-  it("advertises exactly the 33 on-site URLs listed above", async () => {
-    expect(ADVERTISED).toHaveLength(33);
+  it("advertises exactly the 34 on-site URLs listed above", async () => {
+    expect(ADVERTISED).toHaveLength(34);
     expect(advertisedPaths(await body("/llms.txt"))).toEqual(ADVERTISED);
   });
 
@@ -963,12 +976,25 @@ describe("the URLs llms.txt advertises", () => {
     //
     // Fixtures are empty apart from site_stats, so this asserts ROUTING and
     // rendering with no rows, not content. Every path answers 200 on an empty
-    // database except /needs/, which 301s (see the next test).
+    // database except /needs/, which 301s (see the next test), and /mcp,
+    // which is an MCP server: it only takes POSTs, so a crawler's GET gets a
+    // 405 with a plain-text hint saying what it is (see the test after).
     const statuses: Record<string, number> = {};
     for (const path of ADVERTISED) statuses[path] = (await get(path)).status;
 
     const notPlainlyOk = Object.entries(statuses).filter(([, status]) => status !== 200);
-    expect(notPlainlyOk).toEqual([["/needs/", 301]]);
+    expect(notPlainlyOk).toEqual([
+      ["/mcp", 405],
+      ["/needs/", 301],
+    ]);
+  });
+
+  it("answers a crawler following /mcp with what it is, not a 404", async () => {
+    const res = await get("/mcp");
+
+    expect(res.status).toBe(405);
+    expect(res.headers.get("Allow")).toBe("POST, OPTIONS");
+    expect(await res.text()).toContain("Give Food's MCP server");
   });
 
   it("sends a crawler following /needs/ to the home page, exactly as Django did", async () => {
