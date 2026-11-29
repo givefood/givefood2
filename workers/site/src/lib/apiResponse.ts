@@ -85,3 +85,25 @@ export function apiResponse(
     },
   });
 }
+
+// github #103. Every path under /api/, of any API version. Used by index.ts's
+// app.notFound and app.onError to answer in JSON there instead of with the
+// site's HTML error pages.
+export function isApiPath(path: string): boolean {
+  return path.startsWith("/api/");
+}
+
+// The JSON 404 and 500 under /api/ (github #103): `{"error": "..."}` with the
+// CORS header that apiResponse() above gives every normal API response, so a
+// browser client can read why its request failed. No Cache-Control, as the
+// HTML error pages have none. The status is the caller's: this changes the
+// body, never the code. The empty-body 400s above are not routed here.
+export function apiErrorResponse(message: string, status: 404 | 500): Response {
+  return new Response(JSON.stringify({ error: message }), {
+    status,
+    headers: {
+      "Content-Type": "application/json",
+      "Access-Control-Allow-Origin": "*",
+    },
+  });
+}

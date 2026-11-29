@@ -7302,7 +7302,7 @@ Every one of these is reproduced deliberately. Put this table in a code comment 
 | B9 | `/api/2/foodbank/<slug>/` omits top-level `country` and omits `politics.mp_parl_id`; the list endpoint includes both. | `gfapi2/views.py:234-272` | |
 | B10 | The `need` object is keyed `created` on the detail endpoint but `found` on the search and list endpoints. | `gfapi2/views.py:276` vs `:407,:788` | |
 | B11 | `/api/2/docs/` documents an `mp{}` object and `urls.parliament` that no view emits, and `needs.number` on the foodbank detail (only search emits it). | `gfapi2/templates/method_table/{constituency,constituencies,foodbank}.html` | Port the docs page **as written**. Fixing the docs is a content change, flagged in §7.9. |
-| B12 | A food bank whose `latest_need` is NULL causes a 500 in `/api/1/foodbanks/search/`, `/api/1/foodbank/<slug>/`, `/api/2/foodbanks/search/`, `/api/2/locations/search/` and `/api/2/donationpoints/search/` — all dereference it unguarded. | `gfapi1/views.py:143`, `gfapi2/views.py:401,588` | See the verification step below. |
+| B12 | **Fixed (github #103), no longer reproduced.** A food bank whose `latest_need` is NULL causes a 500 in `/api/1/foodbanks/search/`, `/api/1/foodbank/<slug>/`, `/api/2/foodbank/<slug>/`, `/api/2/foodbanks/search/`, `/api/2/locations/search/`, `/api/2/donationpoints/search/`, `/api/2/constituency/<slug>/` and `/api/3/donationpoints/company/<slug>/` — all dereference it unguarded. | `gfapi1/views.py:143`, `gfapi2/views.py:401,588` | Was reproduced until github #103. Now each endpoint answers 200 with the API's "we don't know" need in the same shape: `needs` "Unknown", `excess` null, `number`/`number_needs` 0, null ids and dates (API 1 dates `updated`/`updated_text` from `foodbank.modified`; API 3 gives empty `items`/`excess` lists). |
 
 **Verify B12 before deciding whether to reproduce it.** Run read-only against production:
 
@@ -7788,6 +7788,8 @@ One `fb-<slug>` purge then invalidates the food bank's HTML in 21 languages, its
 | B4, B5, B6, B12 | 500 | `500.html` | `text/html` |
 
 The empty-bodied 400 with an HTML content type is odd but it is what consumers see. Reproduce it.
+
+**Changed in github #103:** every 404 and 500 that reaches `app.notFound`/`app.onError` under `/api/` now has a JSON body (`{"error": "Not found"}` / `{"error": "Something went wrong"}`, `application/json`) with `Access-Control-Allow-Origin: *`, in place of the HTML pages above. Status codes are unchanged. B12 no longer 500s at all. The empty 400s and gfapi3's own two 404 bodies are unchanged.
 
 ---
 

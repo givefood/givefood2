@@ -505,13 +505,18 @@ describe("the real app's 501 surface", () => {
     // prefixes below are the three catch-alls that used to exist (/needs,
     // /api and /), and each path is a URL that exists in NEITHER codebase --
     // exactly the traffic the catch-alls were mislabelling as "unbuilt" while
-    // crawlers retried it.
-    const paths = ["/no-such-page/", "/needs/no-such-thing/", "/api/no-such-endpoint/", "/api/2/no-such-endpoint/", "/dumps/"];
+    // crawlers retried it. Under /api/ the 404 is JSON since github #103.
+    const paths = ["/no-such-page/", "/needs/no-such-thing/", "/dumps/"];
 
     for (const path of paths) {
       const res = await req(path);
       expect(res.status, path).toBe(404);
       expect(await res.text(), path).toContain("<h1>404 - Not Found</h1>");
+    }
+    for (const path of ["/api/no-such-endpoint/", "/api/2/no-such-endpoint/"]) {
+      const res = await req(path);
+      expect(res.status, path).toBe(404);
+      expect(await res.json(), path).toEqual({ error: "Not found" });
     }
   });
 });

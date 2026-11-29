@@ -527,19 +527,17 @@ describe("GET /api/2/need/<id>/", () => {
     expect(await (await get("/api/2/needs/")).text()).not.toContain("Draft crisps");
   });
 
-  // An unknown id is `c.notFound()`, which is the SITE's 404 page -- an HTML
-  // document, from the real Nunjucks pipeline, with no CORS header on it. An
-  // API client asking for a need that has been deleted gets a page of HTML,
-  // not a JSON error; that is what Django's get_object_or_404 does too (its
-  // 404.html), and it is pinned here so nobody "improves" one API's error
-  // shape without noticing it is the whole site's.
-  it("404s an unknown, malformed or empty uuid with the site's HTML 404 page", async () => {
+  // An unknown id is `c.notFound()`. That used to be the SITE's HTML 404 page
+  // with no CORS header, as Django's get_object_or_404 gives; since github
+  // #103 every 404 under /api/ is `{"error": "Not found"}` with the CORS
+  // header, so an app or a browser client can read it.
+  it("404s an unknown, malformed or empty uuid with a JSON error", async () => {
     for (const id of ["00000000-0000-0000-0000-000000000000", "not-a-uuid", "0f2fe1cb"]) {
       const res = await get(`/api/2/need/${id}/`);
       expect(res.status).toBe(404);
-      expect(res.headers.get("Content-Type")).toMatch(/^text\/html/);
-      expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
-      expect(await res.text()).not.toContain("Tinned tomatoes");
+      expect(res.headers.get("Content-Type")).toBe("application/json");
+      expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
+      expect(await res.json()).toEqual({ error: "Not found" });
     }
   });
 

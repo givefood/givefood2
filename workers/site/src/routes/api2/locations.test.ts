@@ -342,9 +342,10 @@ describe("api2 locations -- GET /api/2/locations/search/ when a row vanishes mid
   // endpoint needs neither. Both are added here rather than in seed() so the
   // other suites keep the narrow fixture they were written against.
   //
-  // The need matters for a reason worth naming: frozen bug B12 dereferences
-  // latest_need unguarded, so a ranked row without one 500s -- which would
-  // mask exactly the distinction this test is drawing.
+  // The need is a leftover from frozen bug B12 (fixed in github #103), when a
+  // ranked row without one 500ed the whole search -- which would have masked
+  // exactly the distinction this test is drawing. The last test below is the
+  // B12 fix itself.
   const prepareForSearch = (): void => {
     db.exec(`
       INSERT INTO foodbankchange (id, need_id, foodbank_id, change_text, input_method, published, created, modified)
@@ -385,6 +386,27 @@ describe("api2 locations -- GET /api/2/locations/search/ when a row vanishes mid
     for (const row of afterDelete) {
       expect(row.distance_m, row.slug).toBe(whole.find((r) => r.slug === row.slug)!.distance_m);
     }
+  });
+
+  // FORMERLY FROZEN BUG B12 (github #103). Django dereferences latest_need
+  // unguarded, for the organisation entry and for each location's parent, so
+  // a food bank with no published need 500ed every search near it. Now the
+  // food bank and both its locations answer, with the "Unknown" need, and
+  // with the same keys as when it has one.
+  it("answers when the food bank has no latest need, with \"Unknown\" for it and its locations -- B12 fixed", async () => {
+    prepareForSearch();
+    const withNeed = (await search()) as unknown as Array<Record<string, unknown> & { slug: string }>;
+    db.exec("UPDATE foodbank SET latest_need_id = NULL WHERE id = 1");
+
+    const body = (await search()) as unknown as Array<Record<string, unknown> & { slug: string; type: string }>;
+
+    expect(body.map((r) => r.slug)).toEqual(withNeed.map((r) => r.slug));
+    for (const row of body) {
+      const before = withNeed.find((r) => r.slug === row.slug)!;
+      expect(Object.keys(row), row.slug).toEqual(Object.keys(before));
+      expect(row.needs, row.slug).toEqual({ id: null, needs: "Unknown", excess: null, number: 0, found: null });
+    }
+    expect(body.map((r) => r.type).sort()).toEqual(["location", "location", "organisation"]);
   });
 });
 
@@ -429,8 +451,8 @@ describe("api2 locations -- full_name (github #96)", () => {
 
   it("adds foodbank.full_name to both kinds of /api/2/locations/search/ result", async () => {
     seedSalvationArmy();
-    // Salisbury is far away but still among the 20 nearest, and frozen bug B12
-    // 500s on a ranked food bank without a need, so it borrows one.
+    // Salisbury is far away but still among the 20 nearest. It borrows a need,
+    // a leftover from frozen bug B12 (fixed in github #103).
     db.exec("UPDATE foodbank SET latest_need_id = 703 WHERE id = 1");
     const res = await get("/api/2/locations/search/?lat_lng=55.9,-3.2");
     expect(res.status).toBe(200);

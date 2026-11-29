@@ -873,16 +873,12 @@ describe("api3 -- GET /api/3/donationpoints/company/:slug/", () => {
   });
 
   // gfapi3/views.py:47 accesses `dp.foodbank.latest_need.change_text` with
-  // no null guard, and routes/api3.ts:36's `!` reproduces that deliberately
-  // (its own comment says so). A food bank with no need at all therefore
-  // takes the WHOLE COMPANY's feed down, not just its own row.
-  //
-  // ASSERTED, NOT FIXED: this is the module's documented intent, so a test
-  // demanding a fallback would be a wishlist item. What it does pin is the
-  // blast radius -- one bad row, zero rows served -- which is the fact
-  // anyone deciding whether to add a guard actually needs.
-  it("500s the entire response when any food bank at the company has no latest need", async () => {
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  // no null guard, so in Django a food bank with no need at all takes the
+  // WHOLE COMPANY's feed down, not just its own row. This port reproduced
+  // that (frozen bug B12) until github #103: such a row now gets the
+  // EMPTY_NEEDS branch's empty lists and null for the need's id and found,
+  // and every other row at the company is served as before.
+  it("serves the whole company when a food bank at it has no latest need, with an empty need for that one", async () => {
     seedFoodbank({
       id: 41,
       uuid: "11111111111111111111111111111111",
@@ -900,7 +896,7 @@ describe("api3 -- GET /api/3/donationpoints/company/:slug/", () => {
       companySlug: "aldi",
     });
     // A perfectly good row at the same company, which is what makes this
-    // about blast radius rather than about one broken row.
+    // about blast radius rather than about one row.
     seedDonationPoint({
       id: 43,
       uuid: "33333333333333333333333333333333",
@@ -911,23 +907,25 @@ describe("api3 -- GET /api/3/donationpoints/company/:slug/", () => {
     });
 
     const res = await get("/api/3/donationpoints/company/aldi/");
-    const body = await res.text();
 
-    expect(res.status).toBe(500);
-    // The site's own 500 page, through app.onError -- not a JSON error and
-    // not a partial list.
-    expect(res.headers.get("Content-Type")).toContain("text/html");
-    expect(body).not.toContain("Aldi Salisbury");
-    expect(errors).toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { name: string; foodbank: { need: Record<string, unknown> } }[];
+    expect(body.map((dp) => dp.name).sort()).toEqual(["Aldi Needless", "Aldi Salisbury"]);
+    const needless = body.find((dp) => dp.name === "Aldi Needless")!;
+    const salisbury = body.find((dp) => dp.name === "Aldi Salisbury")!;
+    // Same keys as a row with a need, all the way down.
+    expect(Object.keys(needless)).toEqual(Object.keys(salisbury));
+    expect(Object.keys(needless.foodbank)).toEqual(Object.keys(salisbury.foodbank));
+    expect(needless.foodbank.need).toEqual({ id: null, items: [], excess: [], found: null });
+    expect(salisbury.foodbank.need.id).not.toBeNull();
   });
 
-  // The same crash by a different route: latest_need_id points at a row
+  // The same null by a different route: latest_need_id points at a row
   // that no longer exists. 0001_core.sql:41 calls this out ("circular ref
   // to foodbankchange; fine, no FK declared"), so nothing stops a need
   // being deleted out from under a food bank -- and the LEFT JOIN then
   // hands the handler the same null the case above does.
-  it("500s the same way when latest_need_id dangles", async () => {
-    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  it("serves the same empty need when latest_need_id dangles", async () => {
     seedFoodbank({
       id: 51,
       uuid: "44444444444444444444444444444444",
@@ -945,8 +943,10 @@ describe("api3 -- GET /api/3/donationpoints/company/:slug/", () => {
       companySlug: "lidl",
     });
 
-    expect((await get("/api/3/donationpoints/company/lidl/")).status).toBe(500);
-    expect(errors).toHaveBeenCalled();
+    const res = await get("/api/3/donationpoints/company/lidl/");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { foodbank: { need: unknown } }[];
+    expect(body.map((dp) => dp.foodbank.need)).toEqual([{ id: null, items: [], excess: [], found: null }]);
   });
 
   // The exists-check comes FIRST, and short-circuits. If it were dropped,
@@ -1025,8 +1025,9 @@ describe("api3 -- GET /api/3/donationpoints/company/:slug/", () => {
   // APPEND_SLASH, and the fact that it is DATA-DEPENDENT here:
   // lib/appendSlash.ts decides by probing the slashed URL with a HEAD, so a
   // known company redirects and an unknown one does not (the probe 404s, so
-  // the request falls through to the site's own 404 page). Worth pinning
-  // because it means a slash-less URL's status depends on the database.
+  // the request falls through to app.notFound(), which under /api/ answers
+  // with a JSON 404 since github #103). Worth pinning because it means a
+  // slash-less URL's status depends on the database.
   it("301s a slash-less URL for a known company, and 404s one for an unknown company", async () => {
     const known = await get("/api/3/donationpoints/company/tesco");
     expect(known.status).toBe(301);
@@ -1034,16 +1035,17 @@ describe("api3 -- GET /api/3/donationpoints/company/:slug/", () => {
 
     const unknown = await get("/api/3/donationpoints/company/waitrose");
     expect(unknown.status).toBe(404);
-    expect(unknown.headers.get("Content-Type")).toContain("text/html");
+    expect(unknown.headers.get("Content-Type")).toBe("application/json");
+    expect(await unknown.json()).toEqual({ error: "Not found" });
   });
 
   // DIVERGENCE, pinned. Django's `path()` restricts nothing and `company`
   // carries no @require_GET, so a POST to this URL returned the same 200
   // JSON there. Hono registers the route for GET alone, so a POST reaches
-  // app.notFound() and gets the HTML 404 page. Reported rather than
+  // app.notFound() and gets the 404 (JSON under /api/, github #103). Reported rather than
   // "fixed": a read-only endpoint answering only GET is the safer of the
   // two, and no consumer can have depended on POSTing to it.
-  it("answers a POST with the site 404 page, where Django answered with the data", async () => {
+  it("answers a POST with a 404, where Django answered with the data", async () => {
     const res = await request("/api/3/donationpoints/company/tesco/", { method: "POST" });
 
     expect(res.status).toBe(404);

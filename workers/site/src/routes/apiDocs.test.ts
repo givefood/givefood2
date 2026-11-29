@@ -523,10 +523,12 @@ describe("api2Docs -- GET /api/2/docs/", () => {
 
   // A DOWNSTREAM FAILURE. getPublishedNeeds is the only thing on this path that
   // can throw, and it throws for the ordinary reasons D1 does (a replica behind,
-  // a query timeout). index.ts's app.onError catches it into the real 500 page;
-  // what must NOT happen is a half-rendered docs page or a 200 with an empty
-  // <select>, either of which would look like "no needs published" to a reader.
-  it("serves the real 500 page when the needs query fails, not a partial page", async () => {
+  // a query timeout). index.ts's app.onError catches it into a 500; what must
+  // NOT happen is a half-rendered docs page or a 200 with an empty <select>,
+  // either of which would look like "no needs published" to a reader. The
+  // page is under /api/, so since github #103 that 500 is the API's JSON error
+  // rather than the site's HTML 500 page, like every other path there.
+  it("serves the API's JSON 500 when the needs query fails, not a partial page", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const broken = {
       DB: {
@@ -546,7 +548,7 @@ describe("api2Docs -- GET /api/2/docs/", () => {
     const html = await res.text();
 
     expect(res.status).toBe(500);
-    expect(html).toContain("<h1>500 - Internal Server Error</h1>");
+    expect(JSON.parse(html)).toEqual({ error: "Something went wrong" });
     expect(html).not.toContain("api_method_argument");
   });
 

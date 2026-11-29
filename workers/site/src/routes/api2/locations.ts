@@ -271,8 +271,8 @@ api2LocationsApp.get("/locations/search/", async (c) => {
   // flatMap and explicit misses, not `!` -- github #48; lib/findLocations.ts
   // carries the full reasoning. Ranking and hydration are separate D1 reads,
   // a row deleted between them is ranked and then not found, and `!` made
-  // that a TypeError rather than a shorter list. `row.latestNeed!` below is
-  // frozen bug B12 and keeps throwing.
+  // that a TypeError rather than a shorter list. A food bank with no
+  // published need is not a miss: it gets the "Unknown" need (github #103).
   const responseList = ranked.flatMap(({ item, distanceM }) => {
     let address: string;
     let phone: string | null;
@@ -283,7 +283,7 @@ api2LocationsApp.get("/locations/search/", async (c) => {
     let facebookPage: string | null;
     let htmlUrl: string;
     let homepage: string;
-    let latestNeed: FoodbankChangeRow;
+    let latestNeed: FoodbankChangeRow | null;
     let commonUuid: string;
     let commonSlug: string;
     let commonName: string;
@@ -312,9 +312,8 @@ api2LocationsApp.get("/locations/search/", async (c) => {
       facebookPage = row.facebook_page;
       htmlUrl = `${SITE_DOMAIN}/needs/at/${row.slug}/`;
       homepage = urlWithRefFoodbank(row.url);
-      // Frozen bug B12: latest_need dereferenced unguarded in the source
-      // -- if it's null this throws here exactly as it 500s in Django.
-      latestNeed = row.latestNeed!;
+      // Formerly frozen bug B12 -- see the needs block below (github #103).
+      latestNeed = row.latestNeed;
       commonUuid = row.uuid;
       commonSlug = row.slug;
       commonName = row.name;
@@ -347,7 +346,7 @@ api2LocationsApp.get("/locations/search/", async (c) => {
       // elsewhere in this pass -- see final report.
       htmlUrl = `${SITE_DOMAIN}/needs/at/${row.foodbank_slug}/${row.slug}/`;
       homepage = urlWithRefFoodbank(parentFoodbank.url);
-      latestNeed = parentFoodbank.latestNeed!;
+      latestNeed = parentFoodbank.latestNeed;
       commonUuid = row.uuid;
       commonSlug = row.slug;
       commonName = row.name;
@@ -386,12 +385,16 @@ api2LocationsApp.get("/locations/search/", async (c) => {
       },
       phone,
       email,
+      // Formerly frozen bug B12: Django 500s the whole search when one food
+      // bank in it has no published need. github #103 gives that entry the
+      // "Unknown" need instead, with the same keys, as the detail endpoint
+      // does.
       needs: {
-        id: toDashedUuid(latestNeed.need_id),
-        needs: latestNeed.change_text,
-        excess: latestNeed.excess_change_text,
-        number: noItems(latestNeed.change_text),
-        found: { __datetime: latestNeed.created },
+        id: latestNeed ? toDashedUuid(latestNeed.need_id) : null,
+        needs: latestNeed ? latestNeed.change_text : "Unknown",
+        excess: latestNeed ? latestNeed.excess_change_text : null,
+        number: latestNeed ? noItems(latestNeed.change_text) : 0,
+        found: latestNeed ? { __datetime: latestNeed.created } : null,
       },
       foodbank: {
         name: foodbankName,

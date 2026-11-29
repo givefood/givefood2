@@ -79,8 +79,9 @@ import type { AppEnv } from "../../types";
 //          and /needs/at/<slug>/, neither of which exists. Proved by fetching
 //          the URLs the endpoint publishes and asserting the 404, rather than
 //          by asserting the string alone.
-//   B12 -- `needs` is dereferenced unguarded, so a food bank with no
-//          latest_need 500s the whole constituency.
+//   B12 -- FIXED in github #103, no longer pinned: a food bank with no
+//          latest_need used to 500 the whole constituency; it now gets needs
+//          "Unknown" and excess null, in both formats.
 //   The unguarded parent lookup: a location whose foodbank_id resolves to no
 //   row 500s the same way. There are no FOREIGN KEY declarations anywhere in
 //   packages/db/migrations, so that is a reachable state in production, not a
@@ -316,7 +317,8 @@ function seedNeed(id: number, foodbankId: number, changeText: string, excess: st
 //                     location of its own so Salisbury's list can be shown to
 //                     exclude it.
 //   43 empty-vale     no food banks and no locations at all.
-//   44 (name NULL)    one open food bank with NO latest_need -> frozen bug B12.
+//   44 (name NULL)    one open food bank with NO latest_need -> formerly frozen
+//                     bug B12, now "Unknown" (github #103).
 //                     Its NULL name also pins that the list endpoint publishes
 //                     the column raw rather than coalescing it to "".
 //   45 ynys-mon       boundary_geojson IS NULL -> the geojson branch 500s while
@@ -891,15 +893,41 @@ describe("api2 constituency -- GET /api/2/constituency/<slug>/", () => {
     );
   });
 
-  // FROZEN BUG B12 (PLAN.md §7.3, and the module's own comment on
-  // ConstituencyFoodbankEntry.needs): `entry.needs` is cast and dereferenced
-  // without a guard, so ONE food bank with no latest_need takes the whole
-  // constituency down -- in both formats. Django does the same
-  // (`foodbank.get("needs").change_text` on a None), so the crash is
-  // reproduced rather than masked. Pinned as a 500, not fixed.
-  it("500s a constituency containing a food bank with no latest need -- frozen bug B12", async () => {
-    expect((await get("/api/2/constituency/needless-heath/")).status).toBe(500);
-    expect((await get("/api/2/constituency/needless-heath/?format=geojson")).status).toBe(500);
+  // FORMERLY FROZEN BUG B12 (PLAN.md §7.3). Django dereferences
+  // `foodbank.get("needs").change_text` on a None, so ONE food bank with no
+  // latest_need took the whole constituency down, in both formats. Fixed in
+  // github #103: the entry answers with needs "Unknown" and excess null, and
+  // keeps every other key.
+  it("serves a constituency containing a food bank with no latest need, with \"Unknown\" -- B12 fixed", async () => {
+    const res = await get("/api/2/constituency/needless-heath/");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      name: null,
+      slug: "needless-heath",
+      foodbanks: [
+        {
+          name: "Needless Foodbank",
+          slug: "needless-fb",
+          lat_lng: "51.50,-3.20",
+          needs: "Unknown",
+          excess: null,
+          urls: {
+            self: `${ORIGIN}/api/2/foodbank/needless-fb/`,
+            html: `${ORIGIN}/needs/at/needless-fb/`,
+            homepage: expect.anything(),
+            shopping_list: expect.anything(),
+            map: `${ORIGIN}/needs/at/needless-fb/map.png`,
+          },
+        },
+      ],
+    });
+
+    const geo = await get("/api/2/constituency/needless-heath/?format=geojson");
+    expect(geo.status).toBe(200);
+    const features = ((await geo.json()) as { features: { properties?: Record<string, unknown> }[] }).features;
+    const props = features.map((f) => f.properties).filter((p) => p?.slug === "needless-fb");
+    expect(props).toHaveLength(1);
+    expect(props[0]).toMatchObject({ name: "Needless Foodbank", needs: "Unknown", excess: null });
   });
 
   // The same unguarded shape one level along: `foodbankById.get(loc.foodbank_id)

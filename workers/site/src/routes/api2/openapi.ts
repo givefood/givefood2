@@ -20,7 +20,9 @@ import { ITEM_CATEGORIES } from "../../lib/itemCategories";
 // output exactly, frozen bugs included (PLAN.md §7.3): B2's parent-food-bank
 // mp_parl_id, B3's location slugs in a /foodbank/ URL, B9's missing fields on
 // the detail endpoint, B10's `created`/`found` split, B1's `<None>` XML tag,
-// and B5/B12's 500s on a malformed lat_lng or a food bank with no need.
+// and B5's 500 on a malformed lat_lng. B12's 500 for a food bank with no
+// published need was fixed in github #103: such a food bank's need is
+// "Unknown", with null ids and dates, and is documented as such below.
 // A consumer generating a client from this file needs to know about each one,
 // so each schema says so where it applies, rather than describing the API the
 // way it would be if those bugs were fixed.
@@ -40,6 +42,9 @@ const nullable = (type: string, description?: string): Schema => ({
 });
 const str = (description: string, extra: Schema = {}): Schema => ({ type: "string", description, ...extra });
 const url = (description: string): Schema => ({ type: "string", format: "uri", description });
+// A component schema or null. anyOf rather than a `type` array, because the
+// component carries its own format and pattern.
+const nullableRef = (name: string, description: string): Schema => ({ anyOf: [ref(name), { type: "null" }], description });
 const obj = (properties: Record<string, Schema>, required: string[] = Object.keys(properties), extra: Schema = {}): Schema => ({
   type: "object",
   ...extra,
@@ -70,7 +75,10 @@ const companyFields = (whenNull: string): Record<string, Schema> => ({
 });
 
 const ITEM_LIST =
-  'Newline-separated list of the items the food bank is asking for, in the food bank\'s own order. Or one of the keywords "Nothing", "Unknown" or "Facebook" in place of a list.';
+  'Newline-separated list of the items the food bank is asking for, in the food bank\'s own order. Or one of the keywords "Nothing", "Unknown" or "Facebook" in place of a list. "Unknown" is also given for a food bank that has no published need, such as a newly added one.';
+// github #103: a food bank with no published need still gets a need object,
+// with every key, so these say when an id or date in it is null.
+const NO_NEED_NULL = 'Null when the food bank has no published need, in which case `needs` is "Unknown".';
 const EXCESS_LIST = "Newline-separated list of items the food bank has too much of. An empty string or null when there are none.";
 // github #96: `full_name`, the food bank's display name, for the apps.
 const FULL_NAME_RULE =
@@ -128,11 +136,11 @@ function ok(description: string, json: Schema, maxAge: number, alsoXmlYaml = tru
 const BAD_REQUEST = { $ref: "#/components/responses/BadRequest" };
 const NOT_FOUND = { $ref: "#/components/responses/NotFound" };
 // OpenAPI 3.1 lets a Reference Object override the description, so each
-// endpoint says which inputs reach its 500 (all of them uncaught exceptions
-// Django raised too -- frozen bugs B5 and B12, reproduced, not fixed).
+// endpoint says which inputs reach its 500 (uncaught exceptions Django raised
+// too -- frozen bug B5, reproduced, not fixed). B12's "never had a need" 500
+// is gone since github #103; the body of every 500 under /api/ is now JSON.
 const serverError = (description: string): Schema => ({ $ref: "#/components/responses/ServerError", description });
-const NO_NEED_500 = "a food bank in the response has never had a need published";
-const SEARCH_500_LOOSE = `Sent when \`lat_lng\` is not exactly two numbers separated by a comma (for example \`abc\` or \`51.5\`), rather than a 400, or when ${NO_NEED_500}. The body is the site's HTML error page.`;
+const SEARCH_500_LOOSE = "Sent when `lat_lng` is not exactly two numbers separated by a comma (for example `abc` or `51.5`), rather than a 400.";
 
 // --- reusable schema fragments ------------------------------------------------
 
@@ -189,10 +197,10 @@ const charityDetail = obj(
 
 const needSummary = obj(
   {
-    id: ref("NeedId"),
+    id: nullableRef("NeedId", `Unique identifier of the need. ${NO_NEED_NULL}`),
     needs: str(ITEM_LIST),
     excess: nullable("string", EXCESS_LIST),
-    found: ref("Timestamp"),
+    found: nullableRef("Timestamp", `When Give Food found the need. ${NO_NEED_NULL}`),
     number: {
       type: "integer",
       minimum: 0,
@@ -200,7 +208,7 @@ const needSummary = obj(
     },
   },
   undefined,
-  { description: "The food bank's most recently published need." },
+  { description: 'The food bank\'s most recently published need. A food bank with none gets `needs` "Unknown", `excess` null, `number` 0, and null `id` and `found`.' },
 );
 
 const foodbankRef = (withFacebook: boolean): Schema =>
@@ -249,6 +257,8 @@ export const API2_OPENAPI = {
       "**Rules.** Do good with the data, and credit Give Food with a link when you use it. If you show a food bank's details, link to the food bank too. Treat lists of needed items as a hint rather than a definitive list, link to the food bank's shopping list where you can, and don't modify or reorder the lists. Keep your copy up to date, because the data changes many times a day. Don't bulk email, call or message the contact details. Full rules: https://www.givefood.org.uk/api/2/",
       "",
       "Date-times are UTC, written without an offset.",
+      "",
+      'A 404 or 500 has a JSON body, `{"error": "..."}`, whatever `format` was asked for, and can be read cross-origin. A 400 has an empty body, except for an unknown `item`.',
     ].join("\n"),
     contact: { name: "Give Food", url: `${SITE_DOMAIN}/`, email: "mail@givefood.org.uk" },
   },
@@ -306,7 +316,6 @@ export const API2_OPENAPI = {
           ),
           "400": BAD_REQUEST,
           "404": NOT_FOUND,
-          "500": serverError(`Sent when the food bank has never had a need published (JSON, XML and YAML only). The body is the site's HTML error page.`),
         },
       },
     },
@@ -328,7 +337,7 @@ export const API2_OPENAPI = {
           "200": ok("The nearest food banks, closest first.", arrayOf(ref("FoodbankSearchResult")), SECONDS_IN_DAY),
           "400": BAD_REQUEST,
           "500": serverError(
-            `Sent when \`lat_lng\` passes this endpoint's character check (a comma, and nothing but digits, commas, hyphens and full stops) but is still not two numbers, for example \`51.5,\`, or when ${NO_NEED_500}. The body is the site's HTML error page.`,
+            "Sent when `lat_lng` passes this endpoint's character check (a comma, and nothing but digits, commas, hyphens and full stops) but is still not two numbers, for example `51.5,`.",
           ),
         },
       },
@@ -485,7 +494,7 @@ export const API2_OPENAPI = {
           "400": BAD_REQUEST,
           "404": NOT_FOUND,
           "500": serverError(
-            `Sent when ${NO_NEED_500}, or with \`format=geojson\` when no boundary is stored for the constituency. The body is the site's HTML error page.`,
+            "Sent with `format=geojson` when no boundary is stored for the constituency.",
           ),
         },
       },
@@ -555,7 +564,8 @@ export const API2_OPENAPI = {
     },
     headers: {
       AccessControlAllowOrigin: {
-        description: "Every successful response can be read cross-origin. Error responses do not carry this header.",
+        description:
+          "Every successful response can be read cross-origin, and so can the JSON 404 and 500 errors. The empty-body 400s do not carry this header.",
         schema: { type: "string", const: "*" },
       },
     },
@@ -565,13 +575,25 @@ export const API2_OPENAPI = {
           "Empty body. Sent when `format` is not allowed for the endpoint, or a search has no usable point: neither `lat_lng` nor `address`, a point outside the UK, or a geocoding failure.",
       },
       NotFound: {
-        description: "No such item. The body is the site's HTML 404 page.",
-        content: { "text/html": { schema: { type: "string" } } },
+        description: 'No such item. The body is JSON, `{"error": "Not found"}`, whatever `format` was asked for.',
+        headers: { "Access-Control-Allow-Origin": { $ref: "#/components/headers/AccessControlAllowOrigin" } },
+        content: {
+          "application/json": {
+            schema: obj({ error: str("Says what went wrong.") }),
+            example: { error: "Not found" },
+          },
+        },
       },
       ServerError: {
         description:
-          "Server error, for inputs the original API also failed on. The body is the site's HTML error page, and there is no CORS header.",
-        content: { "text/html": { schema: { type: "string" } } },
+          'Server error, for inputs the original API also failed on, such as a malformed `lat_lng` on a search. The body is JSON, `{"error": "Something went wrong"}`, whatever `format` was asked for.',
+        headers: { "Access-Control-Allow-Origin": { $ref: "#/components/headers/AccessControlAllowOrigin" } },
+        content: {
+          "application/json": {
+            schema: obj({ error: str("Says that something went wrong, without details.") }),
+            example: { error: "Something went wrong" },
+          },
+        },
       },
     },
     schemas: {
@@ -705,17 +727,17 @@ export const API2_OPENAPI = {
           ),
           need: obj(
             {
-              id: ref("NeedId"),
+              id: nullableRef("NeedId", `Unique identifier of the need. ${NO_NEED_NULL}`),
               needs: str(ITEM_LIST),
               excess: nullable("string", EXCESS_LIST),
-              created: {
-                $ref: "#/components/schemas/Timestamp",
-                description: "When Give Food found the need. Called `found` on every other endpoint.",
-              },
-              self: url("API URL of the need."),
+              created: nullableRef("Timestamp", `When Give Food found the need. Called \`found\` on every other endpoint. ${NO_NEED_NULL}`),
+              self: { type: ["string", "null"], format: "uri", description: `API URL of the need. ${NO_NEED_NULL}` },
             },
             undefined,
-            { description: "The food bank's most recently published need." },
+            {
+              description:
+                'The food bank\'s most recently published need. A food bank with none gets `needs` "Unknown", `excess` null, and null `id`, `created` and `self`.',
+            },
           ),
           nearby_foodbanks: arrayOf(
             ref("NearbyFoodbank"),
@@ -885,7 +907,10 @@ export const API2_OPENAPI = {
           address: str(`For a \`donationpoint\`: ${FULL_ADDRESS} For a \`location\`: ${LOCATION_ADDRESS}`),
           postcode: nullable("string", "Postcode."),
           politics: { $ref: "#/components/schemas/Politics", description: "Where the donation point or location is." },
-          needs: { ...needSummary, description: "The latest need of the food bank the place collects for." },
+          needs: {
+            ...needSummary,
+            description: 'The latest need of the food bank the place collects for. When it has none, `needs` is "Unknown", `excess` null, `number` 0, and `id` and `found` are null.',
+          },
           foodbank: { ...foodbankRef(false), description: "The food bank the place collects for." },
           phone: nullable("string", "Phone number. For a location, its own or else its food bank's."),
           email: str("Email address: the location's own, or else its food bank's. Only present when `type` is `location`.", {
