@@ -908,10 +908,11 @@ describe("the endpoints as mounted", () => {
   // while one need changes only if someone edits it in the admin. Both headers
   // are set by the handler itself, so middleware/pageCacheControl.ts's
   // gap-filler must not touch them; it is mounted on "*" and would otherwise
-  // stamp its own five-minute browser TTL on top.
-  it("sends the hour/day cache TTLs the @cache_page decorators specify", async () => {
-    expect((await get("/api/2/needs/")).headers.get("Cache-Control")).toBe("public, max-age=3600, s-maxage=3600");
-    expect((await get(`/api/2/need/${NEED_SALISBURY.dashed}/`)).headers.get("Cache-Control")).toBe("public, max-age=86400, s-maxage=86400");
+  // stamp its own headers on top. The TTLs are the edge's (s-maxage); the
+  // browser half is capped at five minutes by lib/apiResponse.ts (github #97).
+  it("sends the hour/day edge TTLs the @cache_page decorators specify", async () => {
+    expect((await get("/api/2/needs/")).headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=3600");
+    expect((await get(`/api/2/need/${NEED_SALISBURY.dashed}/`)).headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=86400");
   });
 
   // PLAN.md §3.6: the edge cache is purged by TAG, so a response with no tag
@@ -956,7 +957,7 @@ describe("the endpoints as mounted", () => {
     const alias = await get("/api/needs/");
 
     expect(alias.headers.get("Cache-Tag")).toBeNull();
-    expect(alias.headers.get("Cache-Control")).toBe("public, max-age=3600, s-maxage=3600");
+    expect(alias.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=3600");
   });
 
   // Every self/html URL in gfapi2/views.py is a literal

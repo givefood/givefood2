@@ -34,7 +34,7 @@ describe("GET /api/2/items/", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("application/json");
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
-    expect(res.headers.get("Cache-Control")).toBe("public, max-age=86400, s-maxage=86400");
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=86400");
     const body = (await res.json()) as string[];
     expect(body).toEqual([...ITEM_CATEGORIES]);
     expect(body).toHaveLength(49);

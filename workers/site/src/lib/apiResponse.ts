@@ -29,6 +29,26 @@ export const SECONDS_IN_DAY = 86400;
 export const SECONDS_IN_WEEK = 604800;
 export const SECONDS_IN_MONTH = 2419200;
 
+// What a BROWSER or app may keep an API response for, whatever the route's
+// TTL. github #97, decided 29 Nov 2026: this used to send the route's TTL as
+// both max-age and s-maxage, so a food bank or need detail response sat in an
+// iOS URL cache (or any other client's) for a day -- an app opened from a
+// needs notification could show yesterday's list. The edge is purged when a
+// food bank changes (middleware/cacheTag.ts, queues/cachePurge.ts); a client's
+// cache cannot be, so it gets five minutes and the edge keeps the long TTL.
+// Same split, and the same number, as middleware/pageCacheControl.ts's
+// BROWSER_MAX_AGE for HTML.
+export const API_BROWSER_MAX_AGE = 300;
+
+// The Cache-Control every gfapi2 response carries. s-maxage is the route's
+// TTL unchanged: shared caches, Workers Caching included, take it over
+// max-age (RFC 9111 s5.2.2.10), so the edge TTL is exactly what it was
+// before the browser cap. Math.min passes NaN and negatives through as
+// before, so a route bug still shows up as an unparseable header.
+export function apiCacheControl(maxAgeSeconds: number): string {
+  return `public, max-age=${Math.min(maxAgeSeconds, API_BROWSER_MAX_AGE)}, s-maxage=${maxAgeSeconds}`;
+}
+
 export function apiResponse(
   data: SerialisableValue,
   objName: keyof typeof ALLOWED_FORMATS,
@@ -61,7 +81,7 @@ export function apiResponse(
     headers: {
       "Content-Type": contentType,
       "Access-Control-Allow-Origin": "*",
-      "Cache-Control": `public, max-age=${maxAgeSeconds}, s-maxage=${maxAgeSeconds}`,
+      "Cache-Control": apiCacheControl(maxAgeSeconds),
     },
   });
 }

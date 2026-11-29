@@ -63,7 +63,7 @@ describe("GET /api/2/openapi.json", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("application/json");
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
-    expect(res.headers.get("Cache-Control")).toBe("public, max-age=3600, s-maxage=3600");
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=3600");
     expect(await res.json()).toEqual(API2_OPENAPI);
   });
 

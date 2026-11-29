@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SerialisableValue } from "@givefood/serialise";
-import { apiResponse, SECONDS_IN_DAY, SECONDS_IN_HOUR, SECONDS_IN_MONTH, SECONDS_IN_WEEK } from "./apiResponse";
+import { API_BROWSER_MAX_AGE, apiCacheControl, apiResponse, SECONDS_IN_DAY, SECONDS_IN_HOUR, SECONDS_IN_MONTH, SECONDS_IN_WEEK } from "./apiResponse";
 
 // apiResponse() is the single choke point every /api/2/ endpoint returns
 // through, so the two things worth defending here are the ones a reader
@@ -88,7 +88,7 @@ describe("apiResponse format gating", () => {
           expect(res.status, label).toBe(200);
           expect(res.headers.get("Content-Type"), label).toBe(CONTENT_TYPE[format]);
           expect(res.headers.get("Access-Control-Allow-Origin"), label).toBe("*");
-          expect(res.headers.get("Cache-Control"), label).toBe("public, max-age=3600, s-maxage=3600");
+          expect(res.headers.get("Cache-Control"), label).toBe("public, max-age=300, s-maxage=3600");
         } else {
           expect(res.status, label).toBe(400);
           expect(res.headers.get("Access-Control-Allow-Origin"), label).toBeNull();
@@ -694,38 +694,52 @@ describe("apiResponse Cache-Control", () => {
     // the edge. Anyone unifying the two conventions needs to know they are
     // different on purpose.
     const res = apiResponse(NEED, "need", "json", SECONDS_IN_DAY);
-    expect(res.headers.get("Cache-Control")).toBe("public, max-age=86400, s-maxage=86400");
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=86400");
   });
 
-  it("uses the caller's TTL verbatim, including a zero", () => {
-    // No clamping, no minimum. A route asking for max-age=0 must get
-    // max-age=0 rather than a silently substituted default, or an endpoint
-    // that deliberately opted out of caching would start being cached.
+  it("caps the browser TTL at five minutes and keeps the route's TTL for the edge (github #97)", () => {
+    // max-age used to equal s-maxage, so an app's URL cache kept a food bank
+    // or need for a day -- straight after a needs notification it could show
+    // yesterday's list, and nothing can purge a client's cache. The edge half
+    // must NOT move: a cap applied to both numbers would also pass a
+    // max-age-only check while cutting the edge hit rate to five minutes.
+    const cc = (n: number) => apiResponse(NEED, "need", "json", n).headers.get("Cache-Control");
+    expect(API_BROWSER_MAX_AGE).toBe(300);
+    expect(cc(SECONDS_IN_HOUR)).toBe("public, max-age=300, s-maxage=3600");
+    expect(cc(SECONDS_IN_DAY)).toBe("public, max-age=300, s-maxage=86400");
+    expect(cc(SECONDS_IN_WEEK)).toBe("public, max-age=300, s-maxage=604800");
+    expect(cc(SECONDS_IN_MONTH)).toBe("public, max-age=300, s-maxage=2419200");
+    // At or below the cap, both halves are the route's TTL unchanged.
+    expect(cc(300)).toBe("public, max-age=300, s-maxage=300");
+    expect(cc(60)).toBe("public, max-age=60, s-maxage=60");
+    expect(apiCacheControl(SECONDS_IN_DAY)).toBe(cc(SECONDS_IN_DAY));
+  });
+
+  it("uses the caller's TTL verbatim below the cap, including a zero", () => {
+    // No minimum. A route asking for max-age=0 must get max-age=0 rather
+    // than a silently substituted default, or an endpoint that deliberately
+    // opted out of caching would start being cached.
     expect(apiResponse(NEED, "need", "json", 0).headers.get("Cache-Control")).toBe(
       "public, max-age=0, s-maxage=0",
-    );
-    expect(apiResponse(NEED, "need", "json", SECONDS_IN_MONTH).headers.get("Cache-Control")).toBe(
-      "public, max-age=2419200, s-maxage=2419200",
     );
   });
 
   it("passes a nonsense TTL straight through instead of sanitising it", () => {
-    // "Verbatim" above is only checked with values that are already valid,
-    // so it would survive a `Math.max(0, Math.round(maxAgeSeconds))`
-    // "hardening" -- which is exactly the change this pins against. These
-    // are all current behaviour, documented rather than endorsed: a
+    // Pinned against a `Math.max(0, Math.round(maxAgeSeconds))` "hardening".
+    // These are all current behaviour, documented rather than endorsed: a
     // negative or NaN TTL produces a syntactically invalid Cache-Control
     // that Cloudflare treats as no-cache, so a route bug shows up as a
     // cache miss (loud, cheap) rather than as a silently substituted
-    // default (quiet, and wrong for a month). -0 stringifies as "0", which
-    // is the one case where JS quietly normalises for us.
+    // default (quiet, and wrong for a month). The browser cap is Math.min,
+    // so it only ever lowers max-age: NaN and negatives pass through it
+    // untouched, and Infinity/1e21 are capped while s-maxage keeps them.
     const cc = (n: number) => apiResponse(NEED, "need", "json", n).headers.get("Cache-Control");
     expect(cc(-1)).toBe("public, max-age=-1, s-maxage=-1");
     expect(cc(NaN)).toBe("public, max-age=NaN, s-maxage=NaN");
     expect(cc(1.5)).toBe("public, max-age=1.5, s-maxage=1.5");
-    expect(cc(Infinity)).toBe("public, max-age=Infinity, s-maxage=Infinity");
+    expect(cc(Infinity)).toBe("public, max-age=300, s-maxage=Infinity");
     expect(cc(-0)).toBe("public, max-age=0, s-maxage=0");
-    expect(cc(1e21)).toBe("public, max-age=1e+21, s-maxage=1e+21"); // exponent notation, not 21 zeroes
+    expect(cc(1e21)).toBe("public, max-age=300, s-maxage=1e+21"); // exponent notation, not 21 zeroes
   });
 
   it("applies the same TTL header regardless of format", () => {
@@ -734,7 +748,7 @@ describe("apiResponse Cache-Control", () => {
     // caching -- invisible in a JSON-only smoke test.
     for (const format of ["json", "geojson", "xml", "yaml"]) {
       const res = apiResponse(NEED, "foodbanks", format, SECONDS_IN_WEEK);
-      expect(res.headers.get("Cache-Control"), format).toBe("public, max-age=604800, s-maxage=604800");
+      expect(res.headers.get("Cache-Control"), format).toBe("public, max-age=300, s-maxage=604800");
     }
   });
 });

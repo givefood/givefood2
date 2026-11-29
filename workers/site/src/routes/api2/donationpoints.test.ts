@@ -372,7 +372,7 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/", () => {
   it("sets the week-long public cache headers and the CORS header", async () => {
     const res = await get("/api/2/donationpoints/");
 
-    expect(res.headers.get("Cache-Control")).toBe("public, max-age=604800, s-maxage=604800");
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=604800");
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
   });
 
