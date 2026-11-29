@@ -37,7 +37,7 @@ import type { AppEnv } from "../../types";
 //     the foot of the page points at. A dropped section renders as a
 //     perfectly valid page that is missing a commitment.
 //
-// So the assertions are rendered VALUES -- the thirteen section headings in
+// So the assertions are rendered VALUES -- the section headings in
 // order, the retention and response-time promises, the canonical, the absent
 // alternates, the cache header's exact seconds -- plus the properties that
 // make a week of shared cache safe. A status-code assertion would pass under
@@ -58,7 +58,7 @@ import type { AppEnv } from "../../types";
 // in a scratch directory outside it (never to a file in the checkout) and this
 // suite re-run against each. 21 turn it red: a policy section renamed, the
 // retention promise changed from 90 days to 900, the contact address changed,
-// the em dash turned into an entity, the title block reworded, the wrong
+// the em dash turned into an entity (all against the pre-#104 wording), the title block reworded, the wrong
 // template rendered, render_time_ms dropped from the context, the canonical
 // hardcoded, headless: true, c.text() in place of c.html(), a D1 read added to
 // the handler, the route also registered under the three locale prefixes,
@@ -220,73 +220,70 @@ describe("publicPrivacy -- GET /privacy/", () => {
   });
 
   // THE DOCUMENT ITSELF, IN ORDER. This is a published legal notice, not
-  // decoration: the thirteen <h3> sections are its clauses, and losing one --
-  // to a bad merge, a truncated port, a template inheritance mistake -- leaves
-  // a page that renders, validates and passes every other test in this file
-  // while no longer saying what the charity's ICO registration says it says.
-  // Asserted as the full ordered list so a dropped, duplicated or reordered
-  // section names itself.
-  it("carries all thirteen policy sections, in the order Django published them", async () => {
-    const headings = [...(await body("/privacy/")).matchAll(/<h3>([^<]*)<\/h3>/g)].map((m) => m[1]);
+  // decoration: the <h2> sections are its clauses, and losing one -- to a bad
+  // merge, a truncated edit, a template inheritance mistake -- leaves a page
+  // that renders, validates and passes every other test in this file while no
+  // longer saying what the charity does with people's information. Asserted
+  // as the full ordered list so a dropped, duplicated or reordered section
+  // names itself. Rewritten for issue #104 (the new apps); the old generic
+  // template's thirteen <h3> clauses are gone.
+  it("carries every policy section, in order", async () => {
+    const html = await body("/privacy/");
+    const headings = [...html.matchAll(/<h2(?: id="[^"]*")?>([^<]*)<\/h2>/g)].map((m) => m[1]);
 
     expect(headings).toEqual([
-      "What information do we collect?",
-      "How do we use your information?",
-      "Will your information be shared with anyone?",
-      "Do we use cookies and other tracking technologies?",
-      "Do we use Google Maps?",
-      "Is your information transferred internationally?",
-      "How long do we keep your information?",
-      "How do we keep your information safe?",
-      // The typo is Django's, character for character (privacy.html:115), and
-      // is pinned rather than corrected. Fixing it here would put the port's
-      // published wording out of step with the document of record for no
-      // reviewable reason; if it is to be fixed, it is fixed in both.
-      "What are you privacy rights?",
-      "Controls for do-not-track features",
-      "Do we make updates to this notice?",
-      "How can you contact us about this notice?",
-      "How can you review, update, or delete the data we collect from you?",
+      "Using the website",
+      "Searching",
+      "Our apps",
+      "Alerts",
+      "Forms",
+      "Cookies",
+      "Who else sees your information",
+      "How long we keep it",
+      "Why we're allowed to use it",
+      "Your rights",
+      "Changes to this policy",
     ]);
-    // The one <h4>, nested under "What information do we collect?" -- a
-    // separate level in the source, and a flattening of the hierarchy would
-    // pass the list above.
-    expect(headings).not.toContain("Information collected through our App");
-    expect(await body("/privacy/")).toContain("<h4>Information collected through our App</h4>");
+    // Two sections link to #searching, so the anchor has to exist.
+    expect(html).toContain('<h2 id="searching">Searching</h2>');
+    expect(html).toContain('href="#searching"');
   });
 
   // THE PROMISES WITH NUMBERS IN THEM, AND THE ADDRESS FOR ACTING ON THEM.
-  // Everything else on the page is prose; these two are commitments a regulator
+  // Everything else on the page is prose; these are commitments a regulator
   // or a subject-access request would hold the charity to, and the mailbox is
-  // the only route a reader has to exercise either. Quoted whole rather than by
+  // the only route a reader has to exercise them. Quoted whole rather than by
   // keyword so a reworded sentence is a visible failure rather than a silent
-  // change of meaning.
-  it("states the 90-day retention, the 30-day response and the contact address", async () => {
+  // change of meaning. The 7 days is Workers Logs' retention on the Workers
+  // Paid plan (workers/site/wrangler.jsonc's head_sampling_rate is the "1 in
+  // 10"); the 3 months is Analytics Engine's, where hit.ts writes views.
+  it("states who runs the service, the retention periods, the response time and the contact address", async () => {
     const html = await body("/privacy/");
 
-    expect(html).toContain("No purpose in this notice will require us keeping your personal information for longer than 90 days.");
-    expect(html).toContain("We will respond to your request within 30 days.");
-    expect(html).toContain("<p>If you have questions or comments about this notice, you may email us at mail@givefood.org.uk.</p>");
-    // The two supervisory-authority URLs a reader in the EEA or Switzerland is
-    // pointed at. Plain text in the source, not anchors -- pinned as such,
-    // because "helpfully" linkifying them is a template edit to a legal
-    // document.
-    expect(html).toContain("http://ec.europa.eu/justice/data-protection/bodies/authorities/index_en.htm");
-    expect(html).toContain("https://www.edoeb.admin.ch/edoeb/en/home.html");
+    expect(html).toContain("Give Food is a registered charity in England and Wales (1188192).");
+    expect(html).toContain('<p>Last updated <time datetime="2026-11-29">29 November 2026</time></p>');
+    expect(html).toContain("Our hosting keeps a sample of 1 in 10 requests for 7 days");
+    expect(html).toContain("We keep these records for 3 months and use them to count views.");
+    expect(html).toContain("We'll reply within one month.");
+    expect(html).toContain('<a href="mailto:mail@givefood.org.uk">mail@givefood.org.uk</a>');
+    expect(html).toContain('<a href="https://ico.org.uk/make-a-complaint/">ico.org.uk/make-a-complaint</a>');
   });
 
-  // NON-ASCII SURVIVES THE PIPELINE. The body carries an em dash and a curly
-  // apostrophe (privacy.njk:27 and :91), and the response declares UTF-8. A
-  // charset or double-decode regression anywhere between the precompiled
-  // template and c.html() turns those into mojibake -- which is invisible to
-  // every status, header and length check, and legible only to a reader.
-  it("serves the em dash and curly apostrophe as UTF-8, not as entities or mojibake", async () => {
+  // THE OUT-OF-DATE CLAUSES STAY OUT. Issue #104's "done when": the old
+  // generic template promised a 90-day limit nobody keeps to, offered account
+  // controls for accounts that don't exist, described orders nobody places,
+  // and pointed readers at EEA and Swiss regulators instead of the ICO. A
+  // future paste from a policy generator would bring them back.
+  it("no longer mentions orders, accounts, a 90-day limit or EEA regulators", async () => {
     const html = await body("/privacy/");
 
-    expect(html).toContain("Some information — such as your Internet Protocol (IP) address");
-    expect(html).toContain("subject to Google’s Terms of Service");
-    expect(html).not.toContain("â€”");
-    expect(html).not.toContain("&mdash;");
+    expect(html).not.toMatch(/orders|payments, returns/i);
+    expect(html).not.toContain("terminate your account");
+    expect(html).not.toContain("90 days");
+    expect(html).not.toContain("European Economic Area");
+    expect(html).not.toContain("ec.europa.eu");
+    expect(html).not.toContain("edoeb.admin.ch");
+    expect(html).not.toContain("Cookie Notice");
   });
 
   // buildPageContext({ path: c.req.path }) -- canonical is the request's own
