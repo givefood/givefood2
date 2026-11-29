@@ -113,19 +113,19 @@ describe("title", () => {
       name: "King's Lynn Foodbank",
     };
     const payload = buildFirebasePayload(kingsLynn, "Beans", DOMAIN);
-    expect(payload.title).toBe("King's Lynn Foodbank needs 1 items");
+    expect(payload.title).toBe("King's Lynn Foodbank needs 1 item");
     expect(payload.url).toBe("https://www.givefood.org.uk/needs/at/kings-lynn/");
     // Same row through the other channel: the two builders share one title
     // expression, and this is what proves it rather than assuming it.
-    expect(buildWebPushPayload(kingsLynn, "Beans", DOMAIN).title).toBe("King's Lynn Foodbank needs 1 items");
+    expect(buildWebPushPayload(kingsLynn, "Beans", DOMAIN).title).toBe("King's Lynn Foodbank needs 1 item");
   });
 
   it("reports the RAW count, where the email subject spells one-to-nine as words", () => {
     // needEmail.ts runs no_items() through apnumber() ("four items"); these
     // two channels do not ("4 items"). Django's own inconsistency, checked at
-    // all three call sites. Note "1 items" -- never "1 item"; Django has no
-    // pluralisation here and neither does the port.
-    expect(buildWebPushPayload(SALISBURY, "Beans", DOMAIN).title).toBe("Salisbury needs 1 items");
+    // all three call sites. Django said "1 items" here; the port says
+    // "1 item" since issue #100, because the apps show this title verbatim.
+    expect(buildWebPushPayload(SALISBURY, "Beans", DOMAIN).title).toBe("Salisbury needs 1 item");
     expect(buildWebPushPayload(SALISBURY, "Beans\nRice\nPasta", DOMAIN).title).toBe("Salisbury needs 3 items");
   });
 
@@ -165,7 +165,7 @@ describe("title", () => {
     // "noItems(changeText.toLowerCase())", which would otherwise only be
     // caught incidentally by the two capitalised cases above.
     expect(buildFirebasePayload(SALISBURY, "nothing", DOMAIN)).toMatchObject({
-      title: "Salisbury needs 1 items",
+      title: "Salisbury needs 1 item",
       body: "nothing",
     });
 
@@ -173,7 +173,7 @@ describe("title", () => {
     // it. givefood/models/needs.py:93-97 tests only "Unknown" and "Nothing",
     // while the three-sentinel form `in ["Facebook", "Unknown", "Nothing"]`
     // appears at needs.py:219 and foodbank.py:184/405. So a food bank whose
-    // needs live on Facebook pushes as "Salisbury needs 1 items" over the
+    // needs live on Facebook pushes as "Salisbury needs 1 item" over the
     // literal body "Facebook".
     //
     // This kills MUTANT `changeText === "Facebook" ? 0 : noItems(changeText)`
@@ -182,18 +182,18 @@ describe("title", () => {
     // pinned, not fixed: the count is Django's and the fix belongs in
     // @givefood/models with its own parity argument, not in the send path.
     expect(buildWebPushPayload(SALISBURY, "Facebook", DOMAIN)).toMatchObject({
-      title: "Salisbury needs 1 items",
+      title: "Salisbury needs 1 item",
       body: "Facebook",
     });
   });
 
-  it('says "1 items" with an empty body for empty need text', () => {
+  it('says "1 item" with an empty body for empty need text', () => {
     // "".split("\n") is [""] in BOTH languages -- confirmed in CPython 3.13.0
     // on this machine, not assumed -- so an empty need text counts as one
     // item and renders as nothing. It is a wart, but it is a SHARED wart, and
     // a port that "fixed" it to 0 would diverge from the live site.
     expect(buildFirebasePayload(SALISBURY, "", DOMAIN)).toMatchObject({
-      title: "Salisbury needs 1 items",
+      title: "Salisbury needs 1 item",
       body: "",
     });
   });
@@ -204,7 +204,7 @@ describe("title", () => {
     // A helpful `escape()` added here would show "St Paul&#39;s" on the lock
     // screen of every subscriber.
     const stPauls: FoodbankNotifyTarget = { ...SALISBURY, name: "St Paul's & St George's" };
-    expect(buildFirebasePayload(stPauls, "Beans", DOMAIN).title).toBe("St Paul's & St George's needs 1 items");
+    expect(buildFirebasePayload(stPauls, "Beans", DOMAIN).title).toBe("St Paul's & St George's needs 1 item");
   });
 });
 
@@ -536,7 +536,7 @@ describe("truncation semantics", () => {
     //
     // CPython 3.13.0, transcribed loop: current_body is '' for both.
     expect(buildFirebasePayload(SALISBURY, "a".repeat(4001), DOMAIN)).toMatchObject({
-      title: "Salisbury needs 1 items",
+      title: "Salisbury needs 1 item",
       body: "",
     });
     expect(buildWebPushPayload(SALISBURY, "a".repeat(201), DOMAIN).body).toBe("");

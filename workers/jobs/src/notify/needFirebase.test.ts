@@ -1029,13 +1029,13 @@ describe("the FCM v1 message -- notifications.py:238-269's messaging.Message, fi
   // Django's own asymmetry, checked against all three call sites rather
   // than harmonised: the title uses foodbank.NAME (not full_name(), which
   // the email subject uses) and the RAW count (not apnumber()'s words). One
-  // item really does read "needs 1 items".
-  it("titles with the plain name and the raw count, ungrammatical singular included", async () => {
+  // item reads "needs 1 item" -- Django said "1 items"; fixed in issue #100.
+  it("titles with the plain name and the raw count, singular 'item' for one", async () => {
     db.prepare("UPDATE foodbankchange SET change_text = ? WHERE id = ?").run("Beans", NEED_ID);
 
     await notify();
 
-    expect((sentMessage().message as Record<string, Record<string, string>>).notification!.title).toBe("Salisbury needs 1 items");
+    expect((sentMessage().message as Record<string, Record<string, string>>).notification!.title).toBe("Salisbury needs 1 item");
   });
 
   // The "Nothing" sentinel. no_items() special-cases it to 0 while
@@ -1135,7 +1135,7 @@ describe("the FCM v1 message -- notifications.py:238-269's messaging.Message, fi
     await notify();
 
     expect((sentMessage().message as Record<string, Record<string, string>>).notification).toEqual({
-      title: "Salisbury needs 1 items",
+      title: "Salisbury needs 1 item",
       body: "",
     });
     expect(fcmCalls()).toHaveLength(1);

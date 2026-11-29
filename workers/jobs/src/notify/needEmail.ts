@@ -9,6 +9,7 @@ import {
 import { noItems } from "@givefood/models";
 import { render } from "@givefood/templates";
 import type { Env } from "../../worker-configuration";
+import { itemsWord } from "./payload";
 
 // givefood/utils/notifications.py:24-78 post_to_subscriber, and
 // gfadmin/views.py:1993-1997's loop over confirmed subscribers -- the
@@ -88,7 +89,10 @@ export async function handleNotifyNeedEmail(msg: NotifyNeedEmailMessage, env: En
   // the subject is built inside post_to_subscriber -- so it is random per
   // email here too rather than per page, which would be tidier and wrong.
   // FoodbankChange.no_items() is the item count the subject reports.
-  const items = apnumber(noItems(need.change_text));
+  // Django always said "items" ("needs one items"); "item" for one since
+  // issue #100.
+  const count = noItems(need.change_text);
+  const items = `${apnumber(count)} ${itemsWord(count)}`;
 
   let lastId = msg.afterId;
   for (const subscriber of subscribers) {
@@ -109,7 +113,7 @@ export async function handleNotifyNeedEmail(msg: NotifyNeedEmailMessage, env: En
 
     await sendBroadcast(env, {
       to: subscriber.email,
-      subject: `${emoji} ${base.full_name} needs ${items} items`,
+      subject: `${emoji} ${base.full_name} needs ${items}`,
       textBody,
       htmlBody,
       // RFC 8058 one-click unsubscribe (notifications.py:66-70). Gmail and

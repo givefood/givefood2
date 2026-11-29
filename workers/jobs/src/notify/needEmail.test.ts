@@ -754,11 +754,11 @@ describe("handleNotifyNeedEmail -- the subject line", () => {
   // django.contrib.humanize's apnumber. RUN, not remembered: under
   // /Users/jasoncartwright/Sites/foodcharity's own Django 5.2.6,
   // apnumber(1)="one", apnumber(9)="nine", apnumber(10)=10, apnumber(11)=11
-  // and apnumber(0)=0 -- words only for 1..9, the integer otherwise. The
-  // singular reads "needs one items" in Django too; that is the original's
-  // grammar and it is preserved, not corrected.
-  it("spells one to nine as words and everything else as digits, including the ungrammatical singular", async () => {
-    expect(await subjectFor("Beans")).toBe("🍝 Salisbury Foodbank needs one items");
+  // and apnumber(0)=0 -- words only for 1..9, the integer otherwise. Django
+  // read "needs one items" for the singular; issue #100 corrected it to
+  // "needs one item", and only the singular changed.
+  it("spells one to nine as words and everything else as digits, with 'item' for one", async () => {
+    expect(await subjectFor("Beans")).toBe("🍝 Salisbury Foodbank needs one item");
   });
 
   it("switches to digits at ten, the apnumber boundary", async () => {
@@ -775,7 +775,7 @@ describe("handleNotifyNeedEmail -- the subject line", () => {
   // NOT "Facebook" -- packages/models/src/index.ts:196-201 says so, and says
   // it was checked against needs.py rather than assumed symmetric with
   // has_needs(). So a food bank whose list is "we post it on Facebook" gets a
-  // subject claiming it needs "one items". Odd, faithful, and pinned.
+  // subject claiming it needs "one item". Odd, faithful, and pinned.
   it("counts the 'Nothing' and 'Unknown' sentinels as zero but 'Facebook' as one", async () => {
     expect(await subjectFor("Nothing")).toBe("🍝 Salisbury Foodbank needs 0 items");
   });
@@ -785,7 +785,7 @@ describe("handleNotifyNeedEmail -- the subject line", () => {
   });
 
   it("counts 'Facebook' as one item, unlike the other two sentinels", async () => {
-    expect(await subjectFor("Facebook")).toBe("🍝 Salisbury Foodbank needs one items");
+    expect(await subjectFor("Facebook")).toBe("🍝 Salisbury Foodbank needs one item");
   });
 
   // The count comes from change_text, the PUBLISHED list, never from
