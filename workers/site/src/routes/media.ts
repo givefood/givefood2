@@ -129,13 +129,19 @@ function parseVariant(url: URL): Variant | null | "bad" {
 // purge it along with the marker; the ten-second one needs none.
 const SHORT_404 = "public, max-age=10";
 
+async function hasNoPhotoMarker(c: Context<AppEnv>, key: string): Promise<boolean> {
+  return key.endsWith("/photo.jpg") && (await timedR2(c, c.env.MEDIA).head(noPhotoKey(key))) !== null;
+}
+
+function settled404(c: Context<AppEnv>): Response {
+  return c.body(null, 404, {
+    "cache-control": `public, max-age=${NO_PHOTO_MAX_AGE}`,
+    "cache-tag": `${MEDIA_TAG}, ${mediaTag(c.req.param("slug")!)}`,
+  });
+}
+
 async function missing(c: Context<AppEnv>, key: string): Promise<Response> {
-  if (key.endsWith("/photo.jpg") && (await timedR2(c, c.env.MEDIA).head(noPhotoKey(key)))) {
-    return c.body(null, 404, {
-      "cache-control": `public, max-age=${NO_PHOTO_MAX_AGE}`,
-      "cache-tag": `${MEDIA_TAG}, ${mediaTag(c.req.param("slug")!)}`,
-    });
-  }
+  if (await hasNoPhotoMarker(c, key)) return settled404(c);
   c.executionCtx.waitUntil(c.env.JOBS_Q.send({ type: "media-backfill", key }));
   return c.body(null, 404, { "cache-control": SHORT_404 });
 }
@@ -218,22 +224,21 @@ async function serveVariant(c: Context<AppEnv>, variant: Variant): Promise<Respo
   // extra to do here.
   if (!res.ok) {
     // The subrequest went through serveMedia's unresized branch, which has
-    // already decided between its two 404s -- ten seconds with a backfill
-    // queued, or a day for a place with a "no photo" marker -- so the
-    // variant repeats that decision rather than making its own. A variant
-    // 404 must not outlive the object it is waiting for, and need not be
-    // shorter than the original's when there is nothing to wait for.
+    // already chosen between its two 404s -- ten seconds with a backfill
+    // queued, or a day for a place with a "no photo" marker -- and the
+    // variant has to give the same answer: a variant 404 must not outlive
+    // the object it is waiting for, and need not be shorter than the
+    // original's when there is nothing to wait for (github #102).
     //
-    // The tag is stamped here rather than copied from the subrequest, so a
-    // day-long variant 404 stays purgeable even if the resizing service does
-    // not pass Cache-Tag through. If it does not pass Cache-Control through
-    // either, this falls back to the short TTL -- which still queues nothing,
-    // because the subrequest itself found the marker.
+    // IT ASKS R2 AGAIN RATHER THAN READING THE SUBREQUEST'S HEADERS, because
+    // the resizing service does not pass them through: on the preview
+    // (2026-11-29) an origin 404 came back from cf.image with its own
+    // `cache-control: max-age=30` in place of both of ours, and no Cache-Tag.
+    // One more HEAD per variant 404, and the day-long answer is then cached
+    // at the edge, so it is rarely paid.
     if (res.status === 404) {
-      const cacheControl = res.headers.get("cache-control") ?? SHORT_404;
-      const h: Record<string, string> = { "cache-control": cacheControl };
-      if (cacheControl !== SHORT_404) h["cache-tag"] = `${MEDIA_TAG}, ${mediaTag(c.req.param("slug")!)}`;
-      return c.body(null, 404, h);
+      if (await hasNoPhotoMarker(c, "media" + src.pathname)) return settled404(c);
+      return c.body(null, 404, { "cache-control": SHORT_404 });
     }
     // Any other failure (an undecodable source, a transform error) is better
     // answered with the original than with a broken <img>: correct pixels,

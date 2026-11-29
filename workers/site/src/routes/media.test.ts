@@ -713,37 +713,38 @@ describe("mediaApp: a miss with a 'no photo' marker", () => {
     expect(sent).toEqual([]);
   });
 
-  // The resizing service is not ours, and whether it passes an origin 404's
-  // headers through is its behaviour, not a contract. Both halves are covered:
-  // the tag is stamped here rather than copied, and with no Cache-Control at
-  // all the variant falls back to ten seconds -- still queueing nothing,
-  // because the subrequest itself found the marker.
-  it("stamps its own tag on a resized day-long 404, not the resizer's", async () => {
-    seed("nophoto/needs/at/salisbury/photo.jpg", { body: "" });
-    vi.stubGlobal("fetch", async (input: unknown, init?: { cf?: { image?: Record<string, unknown> } }) => {
-      const res = await loopbackFetch(input, init);
-      const h = new Headers(res.headers);
-      h.delete("cache-tag");
-      return new Response(null, { status: res.status, headers: h });
+  // THE REAL RESIZER REPLACES THE ORIGIN 404's HEADERS: on the preview it
+  // answered cf.image's 404 with its own `cache-control: max-age=30` and no
+  // Cache-Tag. So the variant must not read them -- modelled here by a
+  // loopback that does exactly that, under which both answers must still be
+  // right.
+  describe("when the resizer replaces the 404's headers, as the real one does", () => {
+    beforeEach(() => {
+      vi.stubGlobal("fetch", async (input: unknown, init?: { cf?: { image?: Record<string, unknown> } }) => {
+        const res = await loopbackFetch(input, init);
+        if (res.status !== 404 || !init?.cf?.image) return res;
+        return new Response(null, { status: 404, headers: { "cache-control": "max-age=30" } });
+      });
     });
-    const { res } = await get(`${PHOTO_PATH}?s=540`);
 
-    expect(res.headers.get("cache-control")).toBe("public, max-age=86400");
-    expect(res.headers.get("cache-tag")).toBe(`${MEDIA_TAG}, ${mediaTag("salisbury")}`);
-  });
+    it("still gives a place with a marker the day-long, tagged 404, and queues nothing", async () => {
+      seed("nophoto/needs/at/salisbury/branch-street/photo.jpg", { body: "" });
+      const { res } = await get("/needs/at/salisbury/branch-street/photo.jpg?s=540&f=webp");
+      await drain();
 
-  it("falls back to ten seconds, and still queues nothing, when the resizer drops the 404's headers", async () => {
-    seed("nophoto/needs/at/salisbury/photo.jpg", { body: "" });
-    vi.stubGlobal("fetch", async (input: unknown, init?: { cf?: { image?: Record<string, unknown> } }) => {
-      const res = await loopbackFetch(input, init);
-      return new Response(null, { status: res.status });
+      expect(res.headers.get("cache-control")).toBe("public, max-age=86400");
+      expect(res.headers.get("cache-tag")).toBe(`${MEDIA_TAG}, ${mediaTag("salisbury")}`);
+      expect(sent).toEqual([]);
     });
-    const { res } = await get(`${PHOTO_PATH}?s=540`);
-    await drain();
 
-    expect(res.status).toBe(404);
-    expect(res.headers.get("cache-control")).toBe("public, max-age=10");
-    expect(sent).toEqual([]);
+    it("still gives an unchecked place ten seconds, not the resizer's thirty", async () => {
+      const { res } = await get(`${PHOTO_PATH}?s=540`);
+      await drain();
+
+      expect(res.headers.get("cache-control")).toBe("public, max-age=10");
+      expect(res.headers.get("cache-tag")).toBeNull();
+      expect(sent).toHaveLength(1);
+    });
   });
 
   it("keeps a resized request's ten-second 404, untagged, for a place not checked yet", async () => {
