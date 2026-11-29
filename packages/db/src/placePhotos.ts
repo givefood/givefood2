@@ -147,15 +147,29 @@ export async function deletePlacePhoto(session: Session, photoId: number): Promi
 //
 // Clearing the flag is half of making it a real delete. The other half
 // landed 2026-09-05: workers/jobs/src/mediaBackfill/placePhoto.ts checks
-// place_has_photo and returns without fetching when it is 0. serveMedia
-// still enqueues a backfill on any R2 miss -- it has no reason to know --
-// but the consumer now declines to buy the photo back. Delete is a delete.
+// place_has_photo and returns without fetching when it is 0. Delete is a
+// delete. Since github #102 it also writes a "no photo" marker when it does,
+// so serveMedia stops enqueueing for the deleted photo's URL at all and
+// 404s it for a day instead.
 //
 // `table` comes from getOwnedPhoto's own CASE expression (a fixed
 // three-value literal), never from a request -- SQLite cannot bind a table
 // name, so this is the only safe source for it.
 export async function clearPlaceHasPhoto(session: Session, table: PlaceOwnerTable, placeId: string): Promise<void> {
   await session.prepare(`UPDATE ${table} SET place_has_photo = 0 WHERE place_id = ?`).bind(placeId).run();
+}
+
+// The other direction, by row id: workers/jobs' media-backfill consumer
+// (mediaBackfill/placePhoto.ts) calls this after it has stored a photo it
+// fetched from Google, because nothing else sets place_has_photo = 1 for a
+// place added since the migration and the website only shows a photo where
+// it is 1 (givefood/givefood2#102). By id rather than place_id because the
+// consumer knows exactly which row its key resolved to.
+//
+// `table` is a fixed three-value literal from the consumer's own key match,
+// never a request -- same constraint as clearPlaceHasPhoto above.
+export async function setPlaceHasPhoto(session: Session, table: PlaceOwnerTable, id: number): Promise<void> {
+  await session.prepare(`UPDATE ${table} SET place_has_photo = 1 WHERE id = ?`).bind(id).run();
 }
 
 // The photos tab trigger in foodbank_detail.njk is rendered only when this

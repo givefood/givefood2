@@ -147,6 +147,10 @@ const TYPED = {
 
 let db: DatabaseSync;
 let purgeSend: ReturnType<typeof vi.fn>;
+/** Every key MEDIA.delete() was asked to remove -- the "no photo" markers (github #102). */
+let mediaDeletes: string[];
+/** Set to make MEDIA.delete reject. */
+let mediaDeleteError: Error | null;
 
 function rows(): { id: number; foodbank_id: number; name: string; address: string; lat_lng: string }[] {
   return db.prepare("SELECT id, foodbank_id, name, address, lat_lng FROM foodbankdonationpoint ORDER BY id").all() as never;
@@ -170,6 +174,8 @@ beforeEach(() => {
     "sid-valley": { ...SID_VALLEY, lat_lng: "50.6900,-3.2400", delivery_lat_lng: null, url: null },
   };
   purgeSend = vi.fn(async () => {});
+  mediaDeletes = [];
+  mediaDeleteError = null;
 });
 
 interface PostResult {
@@ -199,6 +205,12 @@ async function post(path: string, fields: Record<string, string>): Promise<PostR
     DB: { withSession: () => d1Session(db) },
     CSRF_SECRET,
     PURGE_Q: { send: purgeSend },
+    MEDIA: {
+      delete: async (key: string) => {
+        if (mediaDeleteError) throw mediaDeleteError;
+        mediaDeletes.push(key);
+      },
+    },
     GMAP_STATIC_KEY: "",
     GMAP_GEOCODE_KEY: "",
   } as unknown as AppEnv["Bindings"];
@@ -627,5 +639,87 @@ describe("the check agrees with dp_fb_name_uniq", () => {
 
     expect(await donationPointNameTaken(d1Session(db), BRIXTON.id, "Co-op", coop)).toBe(false);
     await expect(upsertDonationPoint(d1Session(db), upsertParams(BRIXTON.id, "Co-op"), coop)).resolves.toBeTypeOf("string");
+  });
+});
+
+// ===========================================================================
+// The photo's "no photo" marker -- github #102
+// ===========================================================================
+//
+// The media-backfill job writes nophoto/needs/at/<slug>/donationpoint/<dp>/
+// photo.jpg when it finds the place has no photo, and the photo route then
+// 404s for a day without asking again. A new place_id makes that answer stale,
+// so the save deletes the marker and adds the media tag to its purge, which is
+// what clears the cached day-long 404.
+
+describe("adminDonationPointForm -- the photo's 'no photo' marker", () => {
+  const MARKER = "nophoto/needs/at/brixton/donationpoint/tesco-extra/photo.jpg";
+  const PATH = "/admin/foodbank/brixton/donationpoint/tesco-extra/edit/";
+
+  function seedWithPlaceId(placeId: string | null) {
+    seed(BRIXTON.id, "Tesco Extra", "tesco-extra", "51.4700,-0.1300");
+    db.prepare("UPDATE foodbankdonationpoint SET place_id = ? WHERE slug = 'tesco-extra'").run(placeId);
+  }
+
+  it("deletes the marker and purges the media tag when the place_id changes", async () => {
+    seedWithPlaceId("ChIJtheoldplaceid");
+    const { res } = await post(PATH, TYPED);
+
+    expect(res.status).toBe(302);
+    expect(mediaDeletes).toEqual([MARKER]);
+    expect(purgeSend).toHaveBeenCalledWith({ tags: ["fb-brixton", "fb-all", "media-brixton"] });
+  });
+
+  it("treats a place_id set for the first time as a change", async () => {
+    seedWithPlaceId(null);
+    await post(PATH, TYPED);
+
+    expect(mediaDeletes).toEqual([MARKER]);
+  });
+
+  // The ordinary save -- opening hours, notes -- must not cost an R2 delete
+  // and a purge of every photo and map the food bank has.
+  it("leaves the marker alone when the place_id and name are unchanged", async () => {
+    seedWithPlaceId(TYPED.place_id);
+    await post(PATH, TYPED);
+
+    expect(mediaDeletes).toEqual([]);
+    expect(purgeSend).toHaveBeenCalledWith({ tags: ["fb-brixton", "fb-all"] });
+  });
+
+  // A rename moves the photo to a new URL, whose marker (if any) belonged to
+  // whatever had that name before.
+  it("deletes the marker at the new slug on a rename", async () => {
+    seedWithPlaceId(TYPED.place_id);
+    await post(PATH, { ...TYPED, name: "Tesco Superstore" });
+
+    expect(mediaDeletes).toEqual(["nophoto/needs/at/brixton/donationpoint/tesco-superstore/photo.jpg"]);
+  });
+
+  it("clears the marker at the new donation point's path on a create", async () => {
+    await post("/admin/foodbank/brixton/donationpoint/new/", TYPED);
+
+    expect(mediaDeletes).toEqual([MARKER]);
+  });
+
+  // The save is already written: a failed R2 delete is logged, not a 500.
+  it("still saves and redirects when the marker delete fails", async () => {
+    seedWithPlaceId("ChIJtheoldplaceid");
+    mediaDeleteError = new Error("R2 down");
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { res } = await post(PATH, TYPED);
+
+    expect(res.status).toBe(302);
+    expect(errors).toHaveBeenCalledWith("admin save: no-photo marker delete failed", "/needs/at/brixton/donationpoint/tesco-extra/photo.jpg", mediaDeleteError);
+    expect(purgeSend).toHaveBeenCalledWith({ tags: ["fb-brixton", "fb-all"] });
+    errors.mockRestore();
+  });
+
+  it("does nothing to the marker when the save is blocked", async () => {
+    seed(BRIXTON.id, "Tesco Extra", "tesco-extra", "51.4700,-0.1300");
+    await post("/admin/foodbank/brixton/donationpoint/new/", TYPED);
+
+    expect(mediaDeletes).toEqual([]);
   });
 });

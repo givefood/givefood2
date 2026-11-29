@@ -113,6 +113,8 @@ interface GetCall {
 
 let media: Map<string, StoredObject>;
 let getCalls: GetCall[];
+/** Every key MEDIA.head() was asked about -- in this module, only "no photo" markers. */
+let headCalls: string[];
 
 /**
  * R2's read side, modelled only as far as media.ts uses it.
@@ -129,6 +131,12 @@ let getCalls: GetCall[];
  */
 function mediaBucket(): unknown {
   return {
+    // Only the "no photo" marker check uses head(). R2 answers null for a key
+    // never put, which is the whole of the logic it carries.
+    head: async (key: string) => {
+      headCalls.push(key);
+      return media.has(key) ? { key, size: media.get(key)!.body.length } : null;
+    },
     get: async (key: string, options?: { onlyIf?: Record<string, string>; range?: Headers }) => {
       const rangeHeader = options?.range?.get("range") ?? null;
       getCalls.push({ key, onlyIf: options?.onlyIf, range: rangeHeader });
@@ -250,6 +258,7 @@ let errorLogs: string[];
 beforeEach(() => {
   media = new Map<string, StoredObject>();
   getCalls = [];
+  headCalls = [];
   sent = [];
   waited = [];
   fetchCalls = [];
@@ -597,6 +606,150 @@ describe("mediaApp: a miss", () => {
   it("SUSPECT: the 404 carries no cache-tag, so it cannot be purged by tag", async () => {
     const { res } = await get(PHOTO_PATH);
 
+    expect(res.headers.get("cache-tag")).toBeNull();
+  });
+});
+
+// ===========================================================================
+// A miss for a place already checked: the "no photo" marker (github #102)
+// ===========================================================================
+//
+// The backfill job writes an empty object under nophoto/ when it finds a place
+// has no photo to fetch. On a miss, serveMedia HEADs that marker; when it is
+// there, the answer is settled, so the 404 is cached for a day and NOTHING is
+// queued. Before this, each such miss queued a job every ten seconds per colo,
+// and for a place Google has no photo of each job bought a Place Details call.
+//
+// Every shape is asserted through its literal marker key, because the marker
+// is written by another Worker (workers/jobs' placePhoto.ts) from the same
+// helper, and a key that differed by a segment would be a marker nothing reads.
+
+describe("mediaApp: a miss with a 'no photo' marker", () => {
+  const SHAPES = [
+    ["/needs/at/salisbury/photo.jpg", "nophoto/needs/at/salisbury/photo.jpg", "a food bank"],
+    ["/needs/at/salisbury/branch-street/photo.jpg", "nophoto/needs/at/salisbury/branch-street/photo.jpg", "a location"],
+    [
+      "/needs/at/salisbury/donationpoint/tesco-castle-street/photo.jpg",
+      "nophoto/needs/at/salisbury/donationpoint/tesco-castle-street/photo.jpg",
+      "a donation point",
+    ],
+  ] as const;
+
+  it.each(SHAPES)("404s %s for a day, with the media tags, when %s is there (%s)", async (path, marker) => {
+    seed(marker, { body: "" });
+    const { res, body } = await get(path);
+
+    expect(res.status).toBe(404);
+    expect(body).toBe("");
+    expect(res.headers.get("cache-control")).toBe("public, max-age=86400");
+    // Tagged, unlike the ten-second 404, so the admin's place_id save can
+    // purge a day-long answer that has stopped being true.
+    expect(res.headers.get("cache-tag")).toBe(`${MEDIA_TAG}, ${mediaTag("salisbury")}`);
+  });
+
+  it.each(SHAPES)("queues nothing for %s when %s is there (%s)", async (path, marker) => {
+    seed(marker, { body: "" });
+    await get(path);
+    await drain();
+
+    expect(sent).toEqual([]);
+    expect(waited).toEqual([]);
+  });
+
+  it.each(SHAPES)("HEADs %s's marker at %s on a miss, and still queues when it is absent (%s)", async (path, marker) => {
+    const { res } = await get(path);
+    await drain();
+
+    expect(headCalls).toEqual([marker]);
+    expect(res.headers.get("cache-control")).toBe("public, max-age=10");
+    expect(sent).toEqual([{ type: "media-backfill", key: "media" + path }]);
+  });
+
+  // The marker only ever answers for a miss. A stored photo is served without
+  // asking, so the photos that exist cost exactly what they did.
+  it("does not look for a marker when the photo is stored", async () => {
+    seed(PHOTO_KEY);
+    seed("nophoto/needs/at/salisbury/photo.jpg", { body: "" });
+    const { res } = await get(PHOTO_PATH);
+
+    expect(res.status).toBe(200);
+    expect(headCalls).toEqual([]);
+  });
+
+  // Nothing writes a marker for a map, so a map miss must not pay a HEAD for one.
+  it.each([["/needs/at/salisbury/map.png"], ["/needs/at/salisbury/branch-street/map.png"]])(
+    "does not look for a marker on a map miss (%s)",
+    async (path) => {
+      await get(path);
+      await drain();
+
+      expect(headCalls).toEqual([]);
+      expect(sent).toHaveLength(1);
+    },
+  );
+
+  // The marker is per place. One place's answer must not settle another's.
+  it("is keyed per place: a food bank's marker does not settle its location's photo", async () => {
+    seed("nophoto/needs/at/salisbury/photo.jpg", { body: "" });
+    const { res } = await get("/needs/at/salisbury/branch-street/photo.jpg");
+    await drain();
+
+    expect(res.headers.get("cache-control")).toBe("public, max-age=10");
+    expect(sent).toHaveLength(1);
+  });
+
+  // A RESIZED REQUEST repeats the original's 404 rather than choosing its own
+  // TTL: with a marker that is the day-long one, tags included, and still
+  // nothing queued -- the srcset and <picture> requests are most of the
+  // photo traffic, so this is where the saving actually is.
+  it.each(SHAPES)("gives a resized %s the same day-long 404 and queues nothing (%s)", async (path, marker) => {
+    seed(marker, { body: "" });
+    const { res } = await get(`${path}?s=150&f=avif`);
+    await drain();
+
+    expect(res.status).toBe(404);
+    expect(res.headers.get("cache-control")).toBe("public, max-age=86400");
+    expect(res.headers.get("cache-tag")).toBe(`${MEDIA_TAG}, ${mediaTag("salisbury")}`);
+    expect(sent).toEqual([]);
+  });
+
+  // The resizing service is not ours, and whether it passes an origin 404's
+  // headers through is its behaviour, not a contract. Both halves are covered:
+  // the tag is stamped here rather than copied, and with no Cache-Control at
+  // all the variant falls back to ten seconds -- still queueing nothing,
+  // because the subrequest itself found the marker.
+  it("stamps its own tag on a resized day-long 404, not the resizer's", async () => {
+    seed("nophoto/needs/at/salisbury/photo.jpg", { body: "" });
+    vi.stubGlobal("fetch", async (input: unknown, init?: { cf?: { image?: Record<string, unknown> } }) => {
+      const res = await loopbackFetch(input, init);
+      const h = new Headers(res.headers);
+      h.delete("cache-tag");
+      return new Response(null, { status: res.status, headers: h });
+    });
+    const { res } = await get(`${PHOTO_PATH}?s=540`);
+
+    expect(res.headers.get("cache-control")).toBe("public, max-age=86400");
+    expect(res.headers.get("cache-tag")).toBe(`${MEDIA_TAG}, ${mediaTag("salisbury")}`);
+  });
+
+  it("falls back to ten seconds, and still queues nothing, when the resizer drops the 404's headers", async () => {
+    seed("nophoto/needs/at/salisbury/photo.jpg", { body: "" });
+    vi.stubGlobal("fetch", async (input: unknown, init?: { cf?: { image?: Record<string, unknown> } }) => {
+      const res = await loopbackFetch(input, init);
+      return new Response(null, { status: res.status });
+    });
+    const { res } = await get(`${PHOTO_PATH}?s=540`);
+    await drain();
+
+    expect(res.status).toBe(404);
+    expect(res.headers.get("cache-control")).toBe("public, max-age=10");
+    expect(sent).toEqual([]);
+  });
+
+  it("keeps a resized request's ten-second 404, untagged, for a place not checked yet", async () => {
+    const { res } = await get(`${PHOTO_PATH}?s=300`);
+
+    expect(res.headers.get("cache-control")).toBe("public, max-age=10");
     expect(res.headers.get("cache-tag")).toBeNull();
   });
 });

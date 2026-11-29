@@ -19,13 +19,12 @@ import { verifyCsrf } from "../../lib/csrf";
 // calls) and re-inserting an identical row. The photo is back on the next
 // request.
 //
-// This port additionally clears place_has_photo. That only makes it a real
-// delete once the media-backfill queue consumer honours the flag --
-// serveMedia (routes/media.ts:58-64) enqueues a backfill on ANY R2 miss with
-// no such check, and workers/jobs/src/queues/jobs.ts:60 doesn't handle
-// photo.jpg keys yet at all. Until both halves exist this is still a
-// refresh, and the UI copy in foodbank_tabs/photos.njk says "refresh", not
-// "delete".
+// This port additionally clears place_has_photo, and the media-backfill
+// consumer (workers/jobs/src/mediaBackfill/placePhoto.ts) honours it: it
+// declines to buy the photo back and, since github #102, writes a "no photo"
+// marker, so the deleted photo's URL 404s for a day without queueing
+// anything. So this is a real delete now. The UI copy in
+// foodbank_tabs/photos.njk still says "refresh" from before that was true.
 export async function adminPhotoDelete(c: Context<AppEnv>): Promise<Response> {
   const slug = c.req.param("slug")!;
   const photoId = Number(c.req.param("photoId"));

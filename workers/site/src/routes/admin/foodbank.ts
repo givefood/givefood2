@@ -13,7 +13,8 @@ import {
 import { render } from "@givefood/templates";
 import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
-import { AGGREGATE_TAG, constituencyTag, foodbankTag } from "@givefood/urls";
+import { AGGREGATE_TAG, constituencyTag, foodbankTag, mediaTag, url } from "@givefood/urls";
+import { clearNoPhotoMarker } from "../../lib/noPhotoMarker";
 import { verifyCsrf } from "../../lib/csrf";
 import type { AdminFieldSpec, AdminFieldValue } from "../../lib/adminFormFields";
 import { FOODBANK_FIELDS, FOODBANK_PARTIAL_FORMS, fieldsByName, parseAdminFields } from "../../lib/adminFormFields";
@@ -160,6 +161,23 @@ async function renderFoodbankForm(
     const purgeTags = [foodbankTag(foodbank.slug), AGGREGATE_TAG];
     if (newSlug && newSlug !== foodbank.slug) purgeTags.push(foodbankTag(newSlug));
     if (foodbank.parliamentary_constituency_slug) purgeTags.push(constituencyTag(foodbank.parliamentary_constituency_slug));
+    // A new place_id clears the photo's "no photo" marker (github #102), and
+    // then the media tag joins the purge so its day-long 404 goes with it.
+    // Only for a form that carries place_id -- the full form and the address
+    // partial; the phone/email/fsa-id partials leave it as it was.
+    if ("place_id" in parsed.values) {
+      const savedSlug = newSlug ?? foodbank.slug;
+      if (
+        await clearNoPhotoMarker(
+          c,
+          url("wfbn-generic:foodbank_photo", savedSlug),
+          { placeId: foodbank.place_id, slug: foodbank.slug },
+          { placeId: (parsed.values.place_id as string | null) ?? null, slug: savedSlug },
+        )
+      ) {
+        purgeTags.push(mediaTag(savedSlug));
+      }
+    }
     c.executionCtx.waitUntil(
       c.env.PURGE_Q.send({ tags: purgeTags }).catch((err) => console.error("foodbank save: purge enqueue failed", err)),
     );

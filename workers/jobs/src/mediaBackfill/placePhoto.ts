@@ -2,8 +2,11 @@ import {
   getDonationPointBySlugs,
   getFoodbankBySlug,
   getFoodbankLocationBySlugs,
+  setPlaceHasPhoto,
   upsertPlacePhoto,
 } from "@givefood/db";
+import type { PlaceOwnerTable } from "@givefood/db";
+import { foodbankTag, noPhotoKey } from "@givefood/urls";
 import type { Env } from "../../worker-configuration";
 
 // gfwfbn `foodbank_photo` / `foodbank_location_photo` /
@@ -51,6 +54,11 @@ export function isPlacePhotoKey(key: string): boolean {
 interface Place {
   placeId: string | null;
   hasPhoto: boolean | null;
+  // Where the row lives, so a stored photo can set its place_has_photo, and
+  // whose pages to purge when it does.
+  table: PlaceOwnerTable;
+  id: number;
+  foodbankSlug: string;
 }
 
 async function resolvePlace(env: Env, key: string): Promise<Place | null> {
@@ -59,19 +67,19 @@ async function resolvePlace(env: Env, key: string): Promise<Place | null> {
   const dp = DONATIONPOINT_PHOTO_RE.exec(key);
   if (dp) {
     const row = await getDonationPointBySlugs(db, dp[1]!, dp[2]!);
-    return row ? { placeId: row.place_id, hasPhoto: row.place_has_photo } : null;
+    return row ? { placeId: row.place_id, hasPhoto: row.place_has_photo, table: "foodbankdonationpoint", id: row.id, foodbankSlug: dp[1]! } : null;
   }
 
   const fb = FOODBANK_PHOTO_RE.exec(key);
   if (fb) {
     const row = await getFoodbankBySlug(db, fb[1]!);
-    return row ? { placeId: row.place_id, hasPhoto: row.place_has_photo } : null;
+    return row ? { placeId: row.place_id, hasPhoto: row.place_has_photo, table: "foodbank", id: row.id, foodbankSlug: fb[1]! } : null;
   }
 
   const loc = LOCATION_PHOTO_RE.exec(key);
   if (loc) {
     const row = await getFoodbankLocationBySlugs(db, loc[1]!, loc[2]!);
-    return row ? { placeId: row.place_id, hasPhoto: row.place_has_photo } : null;
+    return row ? { placeId: row.place_id, hasPhoto: row.place_has_photo, table: "foodbanklocation", id: row.id, foodbankSlug: loc[1]! } : null;
   }
 
   return null;
@@ -119,6 +127,20 @@ async function fetchPhotoBytes(env: Env, photoReference: string): Promise<ArrayB
   return res.arrayBuffer();
 }
 
+// THE "NO PHOTO" MARKER (givefood/givefood2#102). Written for every outcome
+// that means "there is no photo to fetch for this place": no place_id,
+// place_has_photo = 0, or Google answering with no photo. routes/media.ts
+// HEADs it on an R2 miss and, when it is there, 404s for a day without
+// queueing this job again. An R2 lifecycle rule deletes it after 30 days, so
+// the place is asked about again about once a month; an admin saving a new
+// place_id deletes it at once. See @givefood/urls' noPhoto.ts for the key.
+//
+// Not written when the key names no place at all: that is any URL anyone
+// types, and a marker per made-up slug is an R2 write per made-up slug.
+async function markNoPhoto(env: Env, key: string): Promise<void> {
+  await env.MEDIA.put(noPhotoKey(key), new Uint8Array(0));
+}
+
 // Entry point for handleMediaBackfill (queues/jobs.ts) once it recognises
 // `key` as a photo.jpg-shaped path.
 //
@@ -134,6 +156,7 @@ export async function backfillPlacePhoto(env: Env, key: string): Promise<void> {
   }
   if (!place.placeId) {
     console.log(`media-backfill: place has no place_id for ${key}`);
+    await markNoPhoto(env, key);
     return;
   }
 
@@ -146,6 +169,7 @@ export async function backfillPlacePhoto(env: Env, key: string): Promise<void> {
   // this side. See packages/db/src/placePhotos.ts's own note.
   if (place.hasPhoto === false) {
     console.log(`media-backfill: place_has_photo is 0, not refetching ${key}`);
+    await markNoPhoto(env, key);
     return;
   }
 
@@ -157,9 +181,19 @@ export async function backfillPlacePhoto(env: Env, key: string): Promise<void> {
     return;
   }
 
+  // The same guard for the other settled answer. Several messages for one
+  // place can be queued before the first of them writes its marker (one per
+  // colo per ten seconds, plus redeliveries); without this each of them
+  // would buy the same Place Details call to learn the same "no photo".
+  if (await env.MEDIA.head(noPhotoKey(key))) {
+    console.log(`media-backfill: ${key} already marked as having no photo`);
+    return;
+  }
+
   const photo = await fetchPhotoReference(env, place.placeId);
   if (!photo?.photo_reference) {
     console.log(`media-backfill: Google has no photo for ${place.placeId} (${key})`);
+    await markNoPhoto(env, key);
     return;
   }
 
@@ -183,6 +217,24 @@ export async function backfillPlacePhoto(env: Env, key: string): Promise<void> {
     bytes: bytes.byteLength,
     md5: put.etag,
   });
+
+  // The website only asks for a photo where place_has_photo is 1
+  // (wfbn/foodbank/index.njk and siblings), and nothing else sets it for a
+  // place added since the migration -- so without this a photo bought here
+  // was never shown. NULL -> 1 only: a 0 never reaches this line (the guard
+  // above returns), and a 1 needs no write.
+  //
+  // Then the food bank's pages are purged, because they are cached for a
+  // day and were rendered without the photo.
+  if (place.hasPhoto !== true) {
+    await setPlaceHasPhoto(env.DB.withSession("first-unconstrained"), place.table, place.id);
+    // A failed enqueue is logged rather than thrown: the photo and the flag
+    // are already written, and a retry would only find the photo in R2 and
+    // ack without purging anyway.
+    await env.PURGE_Q.send({ tags: [foodbankTag(place.foodbankSlug)] }).catch((err) =>
+      console.error(`media-backfill: purge enqueue failed for ${place.foodbankSlug}`, err),
+    );
+  }
 
   console.log(`media-backfill: stored ${key} (${bytes.byteLength} bytes)`);
 }

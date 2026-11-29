@@ -681,7 +681,9 @@ describe("media-backfill: place photos", () => {
 
     const message = await runOne({ type: "media-backfill", key: "media/needs/at/salisbury/photo.jpg" });
 
-    expect(media.size).toBe(0);
+    // Only the "no photo" marker (github #102), so the photo route stops
+    // queueing this job -- no photo, no row.
+    expect([...media.keys()]).toEqual(["nophoto/needs/at/salisbury/photo.jpg"]);
     expect(rows("SELECT id FROM placephoto")).toEqual([]);
     expect(message.ack).toHaveBeenCalledTimes(1);
     expect(message.retry).not.toHaveBeenCalled();

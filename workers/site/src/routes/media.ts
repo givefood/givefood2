@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import type { AppEnv } from "../types";
 import { timedR2 } from "../lib/timings";
+import { MEDIA_TAG, NO_PHOTO_MAX_AGE, mediaTag, noPhotoKey } from "@givefood/urls";
 
 // PLAN.md §3.7 "Media routes — PlacePhoto and the three families that were
 // missing". Explicitly called out as "the safest possible first thing to
@@ -112,9 +113,31 @@ function parseVariant(url: URL): Variant | null | "bad" {
 // short enough that a backfill which takes a few seconds becomes visible
 // almost immediately. A permanently missing object costs one queue message
 // per 10s per colo, which is why the consumer must be idempotent.
-function missing(c: Context<AppEnv>, key: string): Response {
+//
+// A PHOTO ALREADY CHECKED IS THE EXCEPTION (givefood/givefood2#102). When the
+// backfill job finds a place has no photo to fetch -- Google has none, the
+// place has no place_id, or an admin deleted its photo -- it writes an empty
+// marker under nophoto/ (@givefood/urls' noPhoto.ts). A miss with a marker is
+// a settled answer: it 404s for a day and queues nothing. Without this, a
+// place with no Google photo cost a billed Place Details call every ten
+// seconds in every colo that was asked for it, forever.
+//
+// Only photo.jpg paths are checked: nothing writes a marker for a map, so
+// the HEAD there would be a wasted R2 read on every map miss.
+//
+// The long 404 carries the media cache-tags so the admin's place_id save can
+// purge it along with the marker; the ten-second one needs none.
+const SHORT_404 = "public, max-age=10";
+
+async function missing(c: Context<AppEnv>, key: string): Promise<Response> {
+  if (key.endsWith("/photo.jpg") && (await timedR2(c, c.env.MEDIA).head(noPhotoKey(key)))) {
+    return c.body(null, 404, {
+      "cache-control": `public, max-age=${NO_PHOTO_MAX_AGE}`,
+      "cache-tag": `${MEDIA_TAG}, ${mediaTag(c.req.param("slug")!)}`,
+    });
+  }
   c.executionCtx.waitUntil(c.env.JOBS_Q.send({ type: "media-backfill", key }));
-  return c.body(null, 404, { "cache-control": "public, max-age=10" });
+  return c.body(null, 404, { "cache-control": SHORT_404 });
 }
 
 // The marker serveVariant() puts on its own subrequest. Checked before
@@ -161,7 +184,7 @@ async function serveMedia(c: Context<AppEnv>) {
   const h = new Headers();
   obj.writeHttpMetadata(h); // contentType + cacheControl from the object
   h.set("etag", obj.httpEtag);
-  h.set("cache-tag", `media, media-${c.req.param("slug")}`);
+  h.set("cache-tag", `${MEDIA_TAG}, ${mediaTag(c.req.param("slug")!)}`);
   return new Response(obj.body, { headers: h }); // STREAMED -- never buffered
 }
 
@@ -194,10 +217,24 @@ async function serveVariant(c: Context<AppEnv>, variant: Variant): Promise<Respo
   // enqueued the backfill on its way to producing it, so there is nothing
   // extra to do here.
   if (!res.ok) {
-    // The subrequest went through serveMedia's unresized branch, so the
-    // backfill is already enqueued and the short TTL reasoning applies here
-    // too -- do not let a variant 404 outlive the object it is waiting for.
-    if (res.status === 404) return c.body(null, 404, { "cache-control": "public, max-age=10" });
+    // The subrequest went through serveMedia's unresized branch, which has
+    // already decided between its two 404s -- ten seconds with a backfill
+    // queued, or a day for a place with a "no photo" marker -- so the
+    // variant repeats that decision rather than making its own. A variant
+    // 404 must not outlive the object it is waiting for, and need not be
+    // shorter than the original's when there is nothing to wait for.
+    //
+    // The tag is stamped here rather than copied from the subrequest, so a
+    // day-long variant 404 stays purgeable even if the resizing service does
+    // not pass Cache-Tag through. If it does not pass Cache-Control through
+    // either, this falls back to the short TTL -- which still queues nothing,
+    // because the subrequest itself found the marker.
+    if (res.status === 404) {
+      const cacheControl = res.headers.get("cache-control") ?? SHORT_404;
+      const h: Record<string, string> = { "cache-control": cacheControl };
+      if (cacheControl !== SHORT_404) h["cache-tag"] = `${MEDIA_TAG}, ${mediaTag(c.req.param("slug")!)}`;
+      return c.body(null, 404, h);
+    }
     // Any other failure (an undecodable source, a transform error) is better
     // answered with the original than with a broken <img>: correct pixels,
     // wrong size. Fetch it without the cf.image option.
@@ -214,7 +251,7 @@ async function serveVariant(c: Context<AppEnv>, variant: Variant): Promise<Respo
   // costs a dozen bytes.
   const sourceEtag = res.headers.get("etag")?.replace(/^W\//, "").replace(/"/g, "") ?? "0";
   h.set("etag", `"${sourceEtag}-${variant.width}-${variant.format ?? "orig"}"`);
-  h.set("cache-tag", `media, media-${c.req.param("slug")}`);
+  h.set("cache-tag", `${MEDIA_TAG}, ${mediaTag(c.req.param("slug")!)}`);
   // A derived variant has no cacheControl of its own. Immutable for a given
   // ETag, and the ETag moves when the photo does.
   h.set("cache-control", "public, max-age=31536000, immutable");

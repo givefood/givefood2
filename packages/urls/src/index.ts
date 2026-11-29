@@ -38,3 +38,4 @@ export function urlForLocale(locale: string, name: string, ...args: string[]): s
   return `/${locale}${path}`;
 }
 export * from "./cacheTags";
+export * from "./noPhoto";

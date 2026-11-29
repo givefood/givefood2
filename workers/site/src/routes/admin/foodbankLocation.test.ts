@@ -146,6 +146,10 @@ const execCtx = { waitUntil: () => {}, passThroughOnException: () => {} } as unk
 let db: DatabaseSync;
 let env: AppEnv["Bindings"];
 let app: Hono<AppEnv>;
+/** Every key MEDIA.delete() was asked to remove -- the "no photo" markers (github #102). */
+let mediaDeletes: string[];
+/** Every message sent to PURGE_Q. */
+let purged: unknown[];
 
 function seedParams(name: string, latLng = "51.0688,-1.7945") {
   return {
@@ -215,7 +219,14 @@ beforeEach(async () => {
     SALISBURY.contact_email,
   );
   const session = d1Session(db);
-  env = { DB: { withSession: () => session }, CSRF_SECRET: "s", PURGE_Q: { send: async () => {} } } as unknown as AppEnv["Bindings"];
+  mediaDeletes = [];
+  purged = [];
+  env = {
+    DB: { withSession: () => session },
+    CSRF_SECRET: "s",
+    PURGE_Q: { send: async (message: unknown) => void purged.push(message) },
+    MEDIA: { delete: async (key: string) => void mediaDeletes.push(key) },
+  } as unknown as AppEnv["Bindings"];
 
   // Seeded through the real writer so the rows the real checks read are the
   // rows the real writer would have produced -- slug derivation included.
@@ -732,5 +743,73 @@ describe("place_id", () => {
 
     expect(res.status).toBe(302);
     expect(stored(rowFor("Wilton").id).place_id).toBeNull();
+  });
+});
+
+// ===========================================================================
+// The photo's "no photo" marker -- github #102
+// ===========================================================================
+//
+// The media-backfill job writes nophoto/needs/at/<slug>/<loc>/photo.jpg when it
+// finds a location has no photo, and the photo route then 404s for a day
+// without asking again. A new place_id makes that answer stale, so the save
+// deletes the marker and adds the media tag to its purge.
+
+describe("the photo's 'no photo' marker", () => {
+  beforeEach(() => {
+    mocks.getFoodbankLocationBySlugs.mockImplementation(async (...args: unknown[]) =>
+      realGetFoodbankLocationBySlugs(args[0] as never, args[1] as never, args[2] as never),
+    );
+    mocks.upsertLocation.mockImplementation(async (...args: unknown[]) =>
+      realUpsertLocation(args[0] as never, args[1] as never, args[2] as never),
+    );
+  });
+
+  async function seedWithPlaceId(name: string, placeId: string | null) {
+    await realUpsertLocation(d1Session(db) as never, { ...seedParams(name), placeId }, undefined);
+    return rowFor(name);
+  }
+
+  // Waits for the save's waitUntil'd purge, which execCtx here does not track.
+  async function settle() {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+
+  it("deletes the marker and purges the media tag when the place_id changes", async () => {
+    const row = await seedWithPlaceId("Downton", PLACE_ID);
+    const res = await post(`/admin/foodbank/salisbury/location/${row.slug}/edit/`, { name: "Downton", ...TYPED, place_id: RELOOKED_UP_PLACE_ID });
+    await settle();
+
+    expect(res.status).toBe(302);
+    expect(mediaDeletes).toEqual([`nophoto/needs/at/salisbury/${row.slug}/photo.jpg`]);
+    expect(purged).toEqual([{ tags: ["fb-salisbury", "fb-all", "media-salisbury"] }]);
+  });
+
+  it("leaves the marker alone when the place_id and name are unchanged", async () => {
+    const row = await seedWithPlaceId("Downton", PLACE_ID);
+    await post(`/admin/foodbank/salisbury/location/${row.slug}/edit/`, { name: "Downton", ...TYPED, place_id: PLACE_ID });
+    await settle();
+
+    expect(mediaDeletes).toEqual([]);
+    expect(purged).toEqual([{ tags: ["fb-salisbury", "fb-all"] }]);
+  });
+
+  it("deletes the marker at the new slug on a rename", async () => {
+    const row = await seedWithPlaceId("Downton", PLACE_ID);
+    await post(`/admin/foodbank/salisbury/location/${row.slug}/edit/`, { name: "Downton Memorial Hall", ...TYPED, place_id: PLACE_ID });
+
+    expect(mediaDeletes).toEqual([`nophoto/needs/at/salisbury/${locationSlug("Downton Memorial Hall")}/photo.jpg`]);
+  });
+
+  it("clears the marker at the new location's path on a create", async () => {
+    await post("/admin/foodbank/salisbury/location/new/", { name: "Wilton", ...TYPED, place_id: PLACE_ID });
+
+    expect(mediaDeletes).toEqual([`nophoto/needs/at/salisbury/${locationSlug("Wilton")}/photo.jpg`]);
+  });
+
+  it("does nothing to the marker when the save is refused", async () => {
+    await post("/admin/foodbank/salisbury/location/new/", { name: "Bemerton Heath Centre", ...TYPED, place_id: PLACE_ID });
+
+    expect(mediaDeletes).toEqual([]);
   });
 });

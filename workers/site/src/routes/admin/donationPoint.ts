@@ -8,7 +8,8 @@ import {
   donationPointNameTaken,
 } from "@givefood/db";
 import { render } from "@givefood/templates";
-import { AGGREGATE_TAG, foodbankTag } from "@givefood/urls";
+import { AGGREGATE_TAG, foodbankTag, mediaTag, url } from "@givefood/urls";
+import { clearNoPhotoMarker } from "../../lib/noPhotoMarker";
 import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
 import { verifyCsrf } from "../../lib/csrf";
@@ -116,7 +117,7 @@ export async function adminDonationPointForm(c: Context<AppEnv>): Promise<Respon
 
     if (error) return renderForm({ ...parsed.values }, error);
 
-    await upsertDonationPoint(
+    const savedSlug = await upsertDonationPoint(
       db,
       {
         foodbankId: foodbank.id,
@@ -141,8 +142,23 @@ export async function adminDonationPointForm(c: Context<AppEnv>): Promise<Respon
     // A location/donation point change alters the food bank's own pages and
     // the aggregate list endpoints -- same tag purge foodbank.ts's save does.
     // waitUntil so a purge failure cannot fail a save that already happened.
+    //
+    // A new place_id clears the photo's "no photo" marker (github #102), and
+    // then the media tag joins the purge so its day-long 404 goes with it.
+    const purgeTags = [foodbankTag(foodbank.slug), AGGREGATE_TAG];
+    const placeId = (parsed.values.place_id as string | null) ?? null;
+    if (
+      await clearNoPhotoMarker(
+        c,
+        url("wfbn-generic:foodbank_donationpoint_photo", foodbank.slug, savedSlug),
+        existing ? { placeId: existing.place_id, slug: existing.slug } : null,
+        { placeId, slug: savedSlug },
+      )
+    ) {
+      purgeTags.push(mediaTag(foodbank.slug));
+    }
     c.executionCtx.waitUntil(
-      c.env.PURGE_Q.send({ tags: [foodbankTag(foodbank.slug), AGGREGATE_TAG] }).catch((err) =>
+      c.env.PURGE_Q.send({ tags: purgeTags }).catch((err) =>
         console.error("purge enqueue failed", err),
       ),
     );
