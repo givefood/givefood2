@@ -26,6 +26,7 @@ interface SeedRow {
   id: number;
   name: string;
   slug: string;
+  place_id?: string | null;
 }
 
 // The rows the check queries see. Kept module-level because vi.mock factories
@@ -39,6 +40,10 @@ const queries: { sql: string; params: unknown[] }[] = [];
 // mocked writer -- setDiscrepancyStatus is the only one, and a rejected save
 // must not have run it.
 const runCalls: { sql: string; params: unknown[] }[] = [];
+
+// The "no photo" marker deletes (github #102) and the purge messages a save sent.
+const mediaDeletes: string[] = [];
+const purged: unknown[] = [];
 
 // Set by the two backstop tests to make the row write fail the way D1 does
 // when a second admin took the name between the check and the write.
@@ -176,7 +181,11 @@ function makeContext(opts: ContextOptions): Context<AppEnv> {
       param: (name: string) => opts.params?.[name],
       query: (name: string) => opts.query?.[name],
     },
-    env: { CSRF_SECRET: "secret", PURGE_Q: { send: async () => {} } },
+    env: {
+      CSRF_SECRET: "secret",
+      PURGE_Q: { send: async (message: unknown) => void purged.push(message) },
+      MEDIA: { delete: async (key: string) => void mediaDeletes.push(key) },
+    },
     executionCtx: { waitUntil: (p: Promise<unknown>) => void p.catch(() => {}) },
     html: (content: string, status = 200) => new Response(content, { status, headers: { "content-type": "text/html" } }),
     redirect: (location: string, status = 302) => new Response(null, { status, headers: { location } }),
@@ -205,6 +214,8 @@ beforeEach(() => {
   updateCalls.length = 0;
   queries.length = 0;
   runCalls.length = 0;
+  mediaDeletes.length = 0;
+  purged.length = 0;
   writeError = null;
 });
 
@@ -450,5 +461,87 @@ describe("adminFoodbankPartialEdit", () => {
     expect(res.status).toBe(302);
     expect(updateCalls).toHaveLength(1);
     expect(queries).toHaveLength(0);
+  });
+});
+
+// github #102. The media-backfill job writes nophoto/needs/at/<slug>/photo.jpg
+// when it finds a food bank has no photo, and the photo route then 404s for a
+// day without asking again. A new place_id makes that answer stale, so the
+// save deletes the marker and adds the media tag to its purge.
+describe("the food bank photo's 'no photo' marker", () => {
+  function seedWithPlaceId(placeId: string | null): void {
+    seed("Brixton Food Bank");
+    rows[0]!.place_id = placeId;
+  }
+
+  it("deletes the marker and purges the media tag when the full form changes the place_id", async () => {
+    seedWithPlaceId("ChIJ-the-old-one");
+
+    await adminFoodbankEdit(makeContext({ method: "POST", params: { slug: "brixton-food-bank" }, form: body({ name: "Brixton Food Bank" }) }));
+
+    expect(mediaDeletes).toEqual(["nophoto/needs/at/brixton-food-bank/photo.jpg"]);
+    expect(purged).toEqual([{ tags: ["fb-brixton-food-bank", "fb-all", "media-brixton-food-bank"] }]);
+  });
+
+  it("leaves the marker alone when the place_id and name are unchanged", async () => {
+    seedWithPlaceId("ChIJ-lookup-result");
+
+    await adminFoodbankEdit(makeContext({ method: "POST", params: { slug: "brixton-food-bank" }, form: body({ name: "Brixton Food Bank" }) }));
+
+    expect(mediaDeletes).toEqual([]);
+    expect(purged).toEqual([{ tags: ["fb-brixton-food-bank", "fb-all"] }]);
+  });
+
+  it("deletes the marker at the new slug, and purges that slug's media tag, on a rename", async () => {
+    seedWithPlaceId("ChIJ-lookup-result");
+
+    await adminFoodbankEdit(
+      makeContext({ method: "POST", params: { slug: "brixton-food-bank" }, form: body({ name: "Brixton & Herne Hill Food Bank" }) }),
+    );
+
+    expect(mediaDeletes).toEqual(["nophoto/needs/at/brixton-herne-hill-food-bank/photo.jpg"]);
+    expect((purged[0] as { tags: string[] }).tags).toContain("media-brixton-herne-hill-food-bank");
+  });
+
+  // The address partial carries place_id (FOODBANK_PARTIAL_FORMS), so a new
+  // Lookup result saved from there counts.
+  it("deletes the marker when the address partial changes the place_id", async () => {
+    seedWithPlaceId("ChIJ-the-old-one");
+
+    await adminFoodbankPartialEdit(
+      makeContext({
+        method: "POST",
+        params: { slug: "brixton-food-bank", form: "address" },
+        form: { csrf_token: "test-token", address: "1 Test Street", postcode: "SW1A 1AA", lat_lng: "51.5,-0.1", place_id: "ChIJ-new" },
+      }),
+    );
+
+    expect(mediaDeletes).toEqual(["nophoto/needs/at/brixton-food-bank/photo.jpg"]);
+  });
+
+  // The phone partial never posts place_id. Treating the absent field as "now
+  // NULL" would delete the marker, and purge every photo and map, on every
+  // phone-number edit.
+  it("leaves the marker alone on a partial form that has no place_id", async () => {
+    seedWithPlaceId("ChIJ-the-old-one");
+
+    await adminFoodbankPartialEdit(
+      makeContext({
+        method: "POST",
+        params: { slug: "brixton-food-bank", form: "phone" },
+        form: { csrf_token: "test-token", phone_number: "020 7946 2222" },
+      }),
+    );
+
+    expect(mediaDeletes).toEqual([]);
+  });
+
+  it("does nothing to the marker when the save is blocked", async () => {
+    seedWithPlaceId("ChIJ-the-old-one");
+    seed("Camden Food Bank");
+
+    await adminFoodbankEdit(makeContext({ method: "POST", params: { slug: "brixton-food-bank" }, form: body({ name: "Camden Food Bank" }) }));
+
+    expect(mediaDeletes).toEqual([]);
   });
 });

@@ -252,6 +252,12 @@ function detailsOk(...photos: unknown[]): Reply {
 // ---------------------------------------------------------------------------
 
 let env: Env;
+/** Every message sent to PURGE_Q. */
+let purged: unknown[];
+/** Set to make the next PURGE_Q.send reject. */
+let purgeError: Error | null;
+/** Every console.error line. */
+let errorLogs: string[];
 /** Every console.log line -- on the quiet paths this is the module's ONLY output. */
 let logs: string[];
 
@@ -270,6 +276,13 @@ const DUNDEE = 41;
 const FOODBANK_KEY = "media/needs/at/salisbury/photo.jpg";
 const LOCATION_KEY = "media/needs/at/salisbury/central/photo.jpg";
 const DONATIONPOINT_KEY = "media/needs/at/salisbury/donationpoint/tesco/photo.jpg";
+
+// The "no photo" markers for the three keys above (github #102), spelled out
+// literally rather than through noPhotoKey(): routes/media.ts reads them with
+// that same helper, so the literal is the contract both Workers are held to.
+const FOODBANK_MARKER = "nophoto/needs/at/salisbury/photo.jpg";
+const LOCATION_MARKER = "nophoto/needs/at/salisbury/central/photo.jpg";
+const DONATIONPOINT_MARKER = "nophoto/needs/at/salisbury/donationpoint/tesco/photo.jpg";
 
 interface FoodbankSeed {
   id: number;
@@ -389,6 +402,9 @@ beforeEach(() => {
   events = [];
   sessionModes = [];
   logs = [];
+  purged = [];
+  purgeError = null;
+  errorLogs = [];
 
   stubFetch();
 
@@ -400,10 +416,18 @@ beforeEach(() => {
       },
     },
     MEDIA: mediaBucket(),
+    PURGE_Q: {
+      send: async (message: unknown) => {
+        events.push("purge-q send");
+        if (purgeError) throw purgeError;
+        purged.push(message);
+      },
+    },
     GMAP_PLACES_KEY: "places-key",
   } as unknown as Env;
 
   vi.spyOn(console, "log").mockImplementation((...args: unknown[]) => void logs.push(args.map((a) => String(a)).join(" ")));
+  vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => void errorLogs.push(args.map((a) => String(a)).join(" ")));
 });
 
 afterEach(() => {
@@ -685,7 +709,9 @@ describe("backfillPlacePhoto: the outcomes that return quietly", () => {
     await backfillPlacePhoto(env, FOODBANK_KEY);
 
     expect(logs).toEqual([`media-backfill: place has no place_id for ${FOODBANK_KEY}`]);
-    expect(mediaOps).toEqual([]);
+    // The marker, and nothing else: there is nothing to ask Google about, so
+    // the next request for this photo can 404 for a day without queueing.
+    expect(mediaOps).toEqual([`put ${FOODBANK_MARKER}`]);
     expect(fetchCalls).toEqual([]);
   });
 
@@ -704,9 +730,13 @@ describe("backfillPlacePhoto: the outcomes that return quietly", () => {
     await backfillPlacePhoto(env, FOODBANK_KEY);
 
     expect(logs).toEqual([`media-backfill: place_has_photo is 0, not refetching ${FOODBANK_KEY}`]);
-    expect(mediaOps).toEqual([]);
+    // No HEAD of the photo, and no Google -- only the marker, so a deleted
+    // photo's URL stops queueing this job at all.
+    expect(mediaOps).toEqual([`put ${FOODBANK_MARKER}`]);
     expect(fetchCalls).toEqual([]);
     expect(photoRows()).toEqual([]);
+    // The admin's 0 is left alone: it means "deleted", not "never checked".
+    expect(db.prepare("SELECT place_has_photo FROM foodbank WHERE slug = 'salisbury'").get()!.place_has_photo).toBe(0);
   });
 
   // The same guard on the other two shapes. All three read the flag through a
@@ -726,6 +756,7 @@ describe("backfillPlacePhoto: the outcomes that return quietly", () => {
       `media-backfill: place_has_photo is 0, not refetching ${DONATIONPOINT_KEY}`,
     ]);
     expect(fetchCalls).toEqual([]);
+    expect(mediaOps).toEqual([`put ${LOCATION_MARKER}`, `put ${DONATIONPOINT_MARKER}`]);
   });
 
   // SUSPECT, pinned rather than changed. The guard is `place.hasPhoto === false`,
@@ -738,6 +769,11 @@ describe("backfillPlacePhoto: the outcomes that return quietly", () => {
   // Whether this matters depends on how many production rows are NULL, which is
   // NOT VERIFIED here -- no production query was run. It is a divergence in the
   // spending direction, so it is reported.
+  //
+  // Since github #102 that is deliberate rather than suspect: NULL is every
+  // place added since the migration, and fetching for them is this module's
+  // whole job. The flag is set to 1 once the photo is stored -- see the
+  // "place_has_photo after a stored photo" block below.
   it("SUSPECT: a NULL place_has_photo does NOT block the fetch, unlike Django's falsy test", async () => {
     db.prepare("UPDATE foodbank SET place_has_photo = NULL WHERE slug = 'salisbury'").run();
 
@@ -766,7 +802,10 @@ describe("backfillPlacePhoto: the outcomes that return quietly", () => {
     expect(logs).toEqual([`media-backfill: Google has no photo for ${FOODBANK_PLACE} (${FOODBANK_KEY})`]);
     // Only ONE billed call was made: the photo fetch is never attempted.
     expect(fetchCalls.map(routeKey)).toEqual([PLACE_DETAILS]);
-    expect(media.size).toBe(0);
+    // The answer is recorded, as an empty object under nophoto/ -- and only
+    // that: no photo key, no row.
+    expect([...media.keys()]).toEqual([FOODBANK_MARKER]);
+    expect(media.get(FOODBANK_MARKER)!.body.byteLength).toBe(0);
     expect(photoRows()).toEqual([]);
   });
 
@@ -802,6 +841,7 @@ describe("backfillPlacePhoto: the outcomes that return quietly", () => {
     expect(logs).toEqual([`media-backfill: Google has no photo for ${FOODBANK_PLACE} (${FOODBANK_KEY})`]);
     expect(fetchCalls.map(routeKey)).toEqual([PLACE_DETAILS]);
     expect(photoRows()).toEqual([]);
+    expect([...media.keys()]).toEqual([FOODBANK_MARKER]);
   });
 });
 
@@ -921,10 +961,12 @@ describe("backfillPlacePhoto: what it stores on success", () => {
       "d1 SELECT foodbank",
       "d1 SELECT foodbankchange_full",
       `r2 head ${FOODBANK_KEY}`,
+      `r2 head ${FOODBANK_MARKER}`,
       `fetch ${PLACE_DETAILS}`,
       `fetch ${PLACE_PHOTO}`,
       `r2 put ${FOODBANK_KEY}`,
       "d1 INSERT INTO placephoto",
+      // No UPDATE and no purge: this fixture's place_has_photo is already 1.
     ]);
   });
 
@@ -968,7 +1010,7 @@ describe("backfillPlacePhoto: redelivery", () => {
     await backfillPlacePhoto(env, FOODBANK_KEY);
 
     expect(fetchCalls.map(routeKey)).toEqual([PLACE_DETAILS, PLACE_PHOTO]);
-    expect(mediaOps).toEqual([`head ${FOODBANK_KEY}`, `put ${FOODBANK_KEY}`, `head ${FOODBANK_KEY}`]);
+    expect(mediaOps).toEqual([`head ${FOODBANK_KEY}`, `head ${FOODBANK_MARKER}`, `put ${FOODBANK_KEY}`, `head ${FOODBANK_KEY}`]);
     // THE ROW'S CONTENT, not its count. md5 still "etag-1" is the proof the
     // second delivery never reached the put: mediaBucket mints the next counter
     // etag on every put, so a second put that ON CONFLICT-updated the same row
@@ -1023,6 +1065,181 @@ describe("backfillPlacePhoto: redelivery", () => {
 
     expect(media.has(FOODBANK_KEY)).toBe(true);
     expect(photoRows().map((row) => row.place_id)).toEqual([FOODBANK_PLACE]);
+  });
+});
+
+// ===========================================================================
+// The "no photo" marker -- github #102
+// ===========================================================================
+//
+// Before the marker, "Google has no photo" was learned and forgotten: the
+// message acked, nothing was recorded, and routes/media.ts's ten-second 404
+// queued the same job again -- one billed Place Details call per ten seconds
+// per colo, forever, for every place Google has no photo of. The marker is the
+// record. routes/media.ts reads it and stops queueing; this module reads it
+// too, so the messages already in flight when it was written cost a HEAD
+// rather than another billed call.
+
+describe("backfillPlacePhoto: the 'no photo' marker", () => {
+  const ZERO_RESULTS: Reply = { status: 200, body: JSON.stringify({ status: "ZERO_RESULTS" }) };
+
+  beforeEach(() => {
+    seedAll();
+    reply(PLACE_DETAILS, ZERO_RESULTS);
+    reply(PLACE_PHOTO, { status: 200, body: JPEG_BYTES });
+  });
+
+  // THE ISSUE'S OWN TEST: Place Details once, not again until the marker goes.
+  it("calls Place Details once for a place Google has no photo of, however many messages arrive", async () => {
+    await backfillPlacePhoto(env, FOODBANK_KEY);
+    await backfillPlacePhoto(env, FOODBANK_KEY);
+    await backfillPlacePhoto(env, FOODBANK_KEY);
+
+    expect(fetchCalls.map(routeKey)).toEqual([PLACE_DETAILS]);
+    expect(logs).toEqual([
+      `media-backfill: Google has no photo for ${FOODBANK_PLACE} (${FOODBANK_KEY})`,
+      `media-backfill: ${FOODBANK_KEY} already marked as having no photo`,
+      `media-backfill: ${FOODBANK_KEY} already marked as having no photo`,
+    ]);
+  });
+
+  // And again once the marker has gone -- which is what the 30-day lifecycle
+  // rule (or an admin's new place_id) does to it.
+  it("asks Google again once the marker is gone", async () => {
+    await backfillPlacePhoto(env, FOODBANK_KEY);
+    media.delete(FOODBANK_MARKER);
+    await backfillPlacePhoto(env, FOODBANK_KEY);
+
+    expect(fetchCalls.map(routeKey)).toEqual([PLACE_DETAILS, PLACE_DETAILS]);
+  });
+
+  it.each([
+    [FOODBANK_KEY, FOODBANK_MARKER, FOODBANK_PLACE, "a food bank"],
+    [LOCATION_KEY, LOCATION_MARKER, LOCATION_PLACE, "a location"],
+    [DONATIONPOINT_KEY, DONATIONPOINT_MARKER, DONATIONPOINT_PLACE, "a donation point"],
+  ])("writes %s's marker at %s, empty, when Google has no photo (%s)", async (key, marker, placeId) => {
+    await backfillPlacePhoto(env, key);
+
+    expect(new URL(fetchCalls[0]!).searchParams.get("place_id")).toBe(placeId);
+    expect([...media.keys()]).toEqual([marker]);
+    expect(media.get(marker)!.body.byteLength).toBe(0);
+  });
+
+  it.each([
+    [FOODBANK_KEY, FOODBANK_MARKER, "a food bank"],
+    [LOCATION_KEY, LOCATION_MARKER, "a location"],
+    [DONATIONPOINT_KEY, DONATIONPOINT_MARKER, "a donation point"],
+  ])("does not call Google for %s when its marker %s is already there (%s)", async (key, marker) => {
+    media.set(marker, { key: marker, body: new Uint8Array(0), etag: "etag-marker", httpMetadata: {} });
+
+    await backfillPlacePhoto(env, key);
+
+    expect(fetchCalls).toEqual([]);
+    expect(mediaOps).toEqual([`head ${key}`, `head ${marker}`]);
+    expect(logs).toEqual([`media-backfill: ${key} already marked as having no photo`]);
+  });
+
+  it.each([
+    ["location", "UPDATE foodbanklocation SET place_id = NULL WHERE id = 1", LOCATION_KEY, LOCATION_MARKER],
+    ["donation point", "UPDATE foodbankdonationpoint SET place_id = NULL WHERE id = 1", DONATIONPOINT_KEY, DONATIONPOINT_MARKER],
+  ])("marks a %s with no place_id", async (_kind, sql, key, marker) => {
+    db.prepare(sql).run();
+
+    await backfillPlacePhoto(env, key);
+
+    expect(mediaOps).toEqual([`put ${marker}`]);
+    expect(fetchCalls).toEqual([]);
+  });
+
+  // One place's marker must not settle another's. The location shares the
+  // food bank's prefix, so a marker check that matched by prefix would stop
+  // the location ever being fetched.
+  it("is per place: the food bank's marker does not stop its location being fetched", async () => {
+    media.set(FOODBANK_MARKER, { key: FOODBANK_MARKER, body: new Uint8Array(0), etag: "etag-marker", httpMetadata: {} });
+    reply(PLACE_DETAILS, detailsOk({ photo_reference: "PHOTOREF-1" }));
+
+    await backfillPlacePhoto(env, LOCATION_KEY);
+
+    expect(fetchCalls.map(routeKey)).toEqual([PLACE_DETAILS, PLACE_PHOTO]);
+    expect(media.has(LOCATION_KEY)).toBe(true);
+  });
+
+  // A failed marker write is a retry, like any other R2 failure: acking would
+  // leave the place unmarked and the ten-second loop running.
+  it("throws when the marker cannot be written", async () => {
+    mediaPutError = new Error("R2 put failed");
+
+    await expect(backfillPlacePhoto(env, FOODBANK_KEY)).rejects.toThrow("R2 put failed");
+  });
+});
+
+// ===========================================================================
+// place_has_photo after a stored photo -- github #102
+// ===========================================================================
+//
+// The website only asks for a photo where place_has_photo is 1, and nothing
+// set it for a place added since the migration (those are NULL) -- so a photo
+// this module bought for one was stored and never shown. It now sets the
+// flag, by the row's own id, and purges the food bank's cached pages, which
+// were rendered without the photo.
+
+describe("backfillPlacePhoto: place_has_photo after a stored photo", () => {
+  beforeEach(() => {
+    seedAll();
+    reply(PLACE_DETAILS, detailsOk({ photo_reference: "PHOTOREF-1" }));
+    reply(PLACE_PHOTO, { status: 200, body: JPEG_BYTES });
+  });
+
+  function flag(table: string, id: number): unknown {
+    return db.prepare(`SELECT place_has_photo FROM ${table} WHERE id = ?`).get(id)!.place_has_photo;
+  }
+
+  it.each([
+    ["foodbank", SALISBURY, FOODBANK_KEY],
+    ["foodbanklocation", 1, LOCATION_KEY],
+    ["foodbankdonationpoint", 1, DONATIONPOINT_KEY],
+  ])("sets %s %s's NULL flag to 1 and purges the food bank's pages", async (table, id, key) => {
+    db.prepare(`UPDATE ${table} SET place_has_photo = NULL WHERE id = ?`).run(id);
+
+    await backfillPlacePhoto(env, key);
+
+    expect(flag(table, id)).toBe(1);
+    // The parent food bank's tag in every case: location and donation point
+    // pages are under it (@givefood/urls' foodbankTag).
+    expect(purged).toEqual([{ tags: ["fb-salisbury"] }]);
+    // After the photo and its row, never before: a flag of 1 with no photo
+    // behind it is a broken <img> on the food bank's page.
+    expect(events.slice(-4)).toEqual([`r2 put ${key}`, "d1 INSERT INTO placephoto", `d1 UPDATE ${table}`, "purge-q send"]);
+  });
+
+  // By id, so the same-slugged decoy under another food bank is untouched.
+  it("updates only the row the key resolved to", async () => {
+    db.prepare("UPDATE foodbanklocation SET place_has_photo = NULL").run();
+
+    await backfillPlacePhoto(env, LOCATION_KEY);
+
+    expect(flag("foodbanklocation", 1)).toBe(1);
+    expect(flag("foodbanklocation", 2)).toBeNull();
+    expect(flag("foodbanklocation", 3)).toBeNull();
+  });
+
+  it("neither writes nor purges when the flag is already 1", async () => {
+    await backfillPlacePhoto(env, FOODBANK_KEY);
+
+    expect(events.filter((e) => e.startsWith("d1 UPDATE"))).toEqual([]);
+    expect(purged).toEqual([]);
+  });
+
+  // The photo and the flag are already written; a throw would retry into the
+  // "already in R2" guard and ack without purging anyway.
+  it("logs a failed purge enqueue rather than throwing", async () => {
+    db.prepare("UPDATE foodbank SET place_has_photo = NULL WHERE id = ?").run(SALISBURY);
+    purgeError = new Error("queue down");
+
+    await expect(backfillPlacePhoto(env, FOODBANK_KEY)).resolves.toBeUndefined();
+
+    expect(flag("foodbank", SALISBURY)).toBe(1);
+    expect(errorLogs).toEqual(["media-backfill: purge enqueue failed for salisbury Error: queue down"]);
   });
 });
 
