@@ -94,6 +94,9 @@ api2FoodbanksApp.get("/foodbanks/", async (c) => {
     responseData = foodbanks.map((foodbank) => ({
       id: toDashedUuid(foodbank.uuid),
       name: fullNameFoodbank(foodbank.name),
+      // github #96: the same value as `name` on this endpoint only, so every
+      // endpoint carries a `full_name` the apps can read without caring which.
+      full_name: fullNameFoodbank(foodbank.name),
       alt_name: foodbank.alt_name,
       slug: foodbank.slug,
       phone: foodbank.phone_number,
@@ -139,6 +142,8 @@ api2FoodbanksApp.get("/foodbanks/", async (c) => {
           // Deliberately foodbank.name here, NOT full_name() -- differs
           // from the non-geojson branch above, matching the source.
           name: foodbank.name,
+          // github #96.
+          full_name: fullNameFoodbank(foodbank.name),
           slug: foodbank.slug,
           address: fullAddressUnconditional(foodbank.address, foodbank.postcode),
           country: foodbank.country,
@@ -293,6 +298,8 @@ api2FoodbanksApp.get("/foodbank/:slug/", async (c) => {
     // this handler. The shaping below is unchanged.
     const nearbyFoodbankList = nearbyFoodbanks.map((nearbyFoodbank) => ({
       name: nearbyFoodbank.name,
+      // github #96.
+      full_name: fullNameFoodbank(nearbyFoodbank.name),
       slug: nearbyFoodbank.slug,
       urls: {
         self: `${SITE_DOMAIN}/api/2/foodbank/${nearbyFoodbank.slug}/`,
@@ -317,6 +324,10 @@ api2FoodbanksApp.get("/foodbank/:slug/", async (c) => {
       // the foodbanks() list endpoint above (frozen inconsistency, verified
       // directly against gfapi2/views.py).
       name: foodbank.name,
+      // github #96: the display name ("Camden Foodbank") beside the frozen
+      // short `name`, so the apps don't have to copy fullNameFoodbank()'s
+      // rules and its DONT_APPEND_FOOD_BANK list.
+      full_name: fullNameFoodbank(foodbank.name),
       alt_name: foodbank.alt_name,
       slug: foodbank.slug,
       phone: foodbank.phone_number,
@@ -391,6 +402,8 @@ api2FoodbanksApp.get("/foodbank/:slug/", async (c) => {
         geometry: { type: "Point", coordinates: [fbLng, fbLat] },
         properties: {
           name: foodbank.name,
+          // github #96.
+          full_name: fullNameFoodbank(foodbank.name),
           slug: foodbank.slug,
           address: fullAddressUnconditional(foodbank.address, foodbank.postcode),
           url: `${SITE_DOMAIN}/needs/at/${foodbank.slug}/`,
@@ -528,6 +541,8 @@ api2FoodbanksApp.get("/foodbanks/search/", async (c) => {
     return {
       id: toDashedUuid(foodbank.uuid),
       name: foodbank.name,
+      // github #96.
+      full_name: fullNameFoodbank(foodbank.name),
       alt_name: foodbank.alt_name,
       slug: foodbank.slug,
       phone: foodbank.phone_number,

@@ -504,6 +504,7 @@ const NEARBY_SLUGS = ["nb-1", "nb-2", "nb-3", "nb-4", "nb-5", "nb-6", "nb-7", "n
 
 const nearbyEntry = (slug: string, name: string) => ({
   name,
+  full_name: `${name} Foodbank`, // github #96
   slug,
   urls: {
     self: `${ORIGIN}/api/2/foodbank/${slug}/`,
@@ -539,6 +540,7 @@ describe("GET /api/2/foodbank/<slug>/", () => {
     expect(JSON.parse(await res.text())).toEqual({
       id: "f0000000-0000-0000-0000-000000000001",
       name: "Salisbury",
+      full_name: "Salisbury Foodbank", // github #96
       alt_name: "Banc Bwyd Caersallog",
       slug: "salisbury",
       phone: "01722 411900",
@@ -740,6 +742,7 @@ describe("GET /api/2/foodbank/<slug>/", () => {
           geometry: { type: "Point", coordinates: [-1.7945, 51.0688] },
           properties: {
             name: "Salisbury",
+            full_name: "Salisbury Foodbank", // github #96
             slug: "salisbury",
             address: "1 High Street\r\nSP1 1AA",
             url: `${ORIGIN}/needs/at/salisbury/`,
@@ -1034,6 +1037,70 @@ describe("GET /api/2/foodbank/<slug>/ -- the fields the apps asked for", () => {
     expect(salisbury).not.toHaveProperty("address_is_administrative");
     expect(salisbury.urls).not.toHaveProperty("network");
     expect(Object.keys(salisbury.charity)).toEqual(["registration_id", "register_url"]);
+  });
+});
+
+// ===========================================================================
+// github #96 -- full_name
+// ===========================================================================
+// The apps show a food bank's display name ("Salisbury Foodbank"), so every
+// food bank object carries fullNameFoodbank() of its name as `full_name`,
+// beside a `name` that keeps whatever each endpoint already published. The
+// shared fixture holds only ordinary names; this adds one on
+// fullNameFoodbank()'s DONT_APPEND_FOOD_BANK list, which must not gain
+// " Foodbank", far enough north to stay out of Salisbury's nearby list.
+describe("full_name on the food bank endpoints (github #96)", () => {
+  const seedSalvationArmy = (): void => {
+    seedFoodbank({ id: 95, slug: "salvation-army", name: "Salvation Army", latitude: 55.9, longitude: -3.2, latestNeedId: 500 });
+  };
+
+  it("adds full_name to /api/2/foodbanks/, where name is already the full name", async () => {
+    seedSalvationArmy();
+    const list = JSON.parse(await (await get("/api/2/foodbanks/")).text()) as Array<Record<string, any>>;
+    const bySlug = new Map(list.map((fb) => [fb.slug, fb]));
+    expect(bySlug.get("salisbury")).toMatchObject({ name: "Salisbury Foodbank", full_name: "Salisbury Foodbank" });
+    expect(bySlug.get("salvation-army")).toMatchObject({ name: "Salvation Army", full_name: "Salvation Army" });
+    // Right after name, so the key order reads naturally in json and xml.
+    expect(Object.keys(bySlug.get("salisbury")!).slice(1, 3)).toEqual(["name", "full_name"]);
+  });
+
+  it("adds full_name to the /api/2/foodbanks/ geojson, beside its short name", async () => {
+    seedSalvationArmy();
+    const geo = JSON.parse(await (await get("/api/2/foodbanks/?format=geojson")).text()) as {
+      features: Array<{ properties: Record<string, any> }>;
+    };
+    const bySlug = new Map(geo.features.map((f) => [f.properties.slug, f.properties]));
+    expect(bySlug.get("salisbury")).toMatchObject({ name: "Salisbury", full_name: "Salisbury Foodbank" });
+    expect(bySlug.get("salvation-army")).toMatchObject({ name: "Salvation Army", full_name: "Salvation Army" });
+  });
+
+  it("adds full_name to the detail endpoint and to each of its nearby_foodbanks", async () => {
+    seedSalvationArmy();
+    const body = JSON.parse(await (await get("/api/2/foodbank/salvation-army/")).text()) as Record<string, any>;
+    expect(body).toMatchObject({ name: "Salvation Army", full_name: "Salvation Army" });
+    for (const nearby of body.nearby_foodbanks as Array<{ name: string; full_name: string }>) {
+      expect(nearby.full_name).toBe(`${nearby.name} Foodbank`);
+    }
+
+    const geo = JSON.parse(await (await get("/api/2/foodbank/salvation-army/?format=geojson")).text()) as {
+      features: Array<{ properties: Record<string, any> }>;
+    };
+    expect(geo.features[0]!.properties).toMatchObject({ name: "Salvation Army", full_name: "Salvation Army" });
+  });
+
+  it("adds full_name to /api/2/foodbanks/search/", async () => {
+    seedSalvationArmy();
+    db.exec("UPDATE foodbank SET latest_need_id = 500 WHERE is_closed = 0");
+    const body = JSON.parse(await (await get("/api/2/foodbanks/search/?lat_lng=55.9,-3.2")).text()) as Array<Record<string, any>>;
+    expect(body[0]).toMatchObject({ slug: "salvation-army", name: "Salvation Army", full_name: "Salvation Army" });
+    expect(body.find((fb) => fb.slug === "salisbury")).toMatchObject({ name: "Salisbury", full_name: "Salisbury Foodbank" });
+  });
+
+  it("renders full_name in xml and yaml too", async () => {
+    const xml = await (await get("/api/2/foodbank/salisbury/?format=xml")).text();
+    expect(xml).toContain("<name>Salisbury</name>\n    <full_name>Salisbury Foodbank</full_name>");
+    const yaml = await (await get("/api/2/foodbank/salisbury/?format=yaml")).text();
+    expect(yaml).toContain("\nfull_name: Salisbury Foodbank\n");
   });
 });
 

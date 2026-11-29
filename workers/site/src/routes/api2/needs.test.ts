@@ -227,6 +227,9 @@ afterEach(() => {
 
 const SALISBURY_FOODBANK_DICT = {
   name: "Trussell Trust, Salisbury",
+  // github #96: fullNameFoodbank() of the name, an ordinary name, so
+  // " Foodbank" is appended.
+  full_name: "Trussell Trust, Salisbury Foodbank",
   slug: "salisbury",
   urls: {
     self: `${ORIGIN}/api/2/foodbank/salisbury/`,
@@ -258,6 +261,11 @@ const NEEDS_IN_ORDER = [
     found: "2026-09-04T10:00:00",
     foodbank: {
       name: "Perth & Kinross Foodbank",
+      // fullNameFoodbank() appends to ANY name not on its exception list, even
+      // one already ending in "Foodbank" -- the website's heading does the
+      // same with this name. Production stores names bare ("Salisbury"), so
+      // this is a fixture artefact, pinned rather than special-cased.
+      full_name: "Perth & Kinross Foodbank Foodbank",
       slug: "perth-kinross-foodbank",
       urls: {
         self: `${ORIGIN}/api/2/foodbank/perth-kinross-foodbank/`,
@@ -274,6 +282,7 @@ const NEEDS_IN_ORDER = [
     foodbank: {
       // The name is published RAW, leading space and all.
       name: " St. Mary's Foodbank (Andover)",
+      full_name: " St. Mary's Foodbank (Andover) Foodbank",
       // The row's real slug, from the view. See "links a food bank with an
       // apostrophe in its name to a URL that resolves".
       slug: "st-marys-foodbank-andover",
@@ -291,6 +300,8 @@ const NEEDS_IN_ORDER = [
     found: "2026-08-01T00:00:00",
     foodbank: {
       name: null,
+      // null like `name`, not "null Foodbank".
+      full_name: null,
       // Django's slugify(None) is "none" -- str(None) first. Run, not assumed.
       slug: "",
       urls: {
@@ -551,6 +562,34 @@ describe("GET /api/2/need/<id>/", () => {
 });
 
 // ===========================================================================
+// full_name (github #96)
+// ===========================================================================
+
+// The apps show the food bank's display name, so both endpoints publish
+// fullNameFoodbank() of it beside the unchanged short `name`. The fixture
+// above holds only ordinary names; this adds one on fullNameFoodbank()'s
+// DONT_APPEND_FOOD_BANK list, which must come back without " Foodbank".
+describe("full_name", () => {
+  const NEED_SALVATION = { dashless: "5a1a7105a1a7405a8a1a7105a1a71050", dashed: "5a1a7105-a1a7-405a-8a1a-7105a1a71050" };
+
+  it("leaves a name on the exception list alone, and appends Foodbank to an ordinary one", async () => {
+    seedFoodbank(40, "salvation-army", "Salvation Army");
+    seedNeed(570, NEED_SALVATION.dashless, 40, "Tea", null, 1, "2026-09-06 09:00:00.000000");
+
+    const one = (await json(`/api/2/need/${NEED_SALVATION.dashed}/`)) as { foodbank: { name: string; full_name: string } };
+    expect(one.foodbank).toMatchObject({ name: "Salvation Army", full_name: "Salvation Army" });
+
+    const list = (await json("/api/2/needs/")) as Array<{ id: string; foodbank: { name: string | null; full_name: string | null } }>;
+    const byId = new Map(list.map((n) => [n.id, n.foodbank]));
+    expect(byId.get(NEED_SALVATION.dashed)).toMatchObject({ name: "Salvation Army", full_name: "Salvation Army" });
+    expect(byId.get(NEED_SALISBURY.dashed)).toMatchObject({
+      name: "Trussell Trust, Salisbury",
+      full_name: "Trussell Trust, Salisbury Foodbank",
+    });
+  });
+});
+
+// ===========================================================================
 // THE FOODBANK SLUG
 // ===========================================================================
 
@@ -646,6 +685,7 @@ const ONE_NEED_XML_BODY =
   "    <found>2020-01-24T16:30:23.173268</found>\n" +
   "    <foodbank>\n" +
   "        <name>Trussell Trust, Salisbury</name>\n" +
+  "        <full_name>Trussell Trust, Salisbury Foodbank</full_name>\n" +
   "        <slug>salisbury</slug>\n" +
   "        <urls>\n" +
   "            <self>https://www.givefood.org.uk/api/2/foodbank/salisbury/</self>\n" +
@@ -666,6 +706,7 @@ const ONE_NEED_XML_BODY =
 const ONE_NEED_YAML_BODY =
   'excess: "Baked beans\\r\\nPasta"\n' +
   "foodbank:\n" +
+  "  full_name: Trussell Trust, Salisbury Foodbank\n" +
   "  name: Trussell Trust, Salisbury\n" +
   "  slug: salisbury\n" +
   "  urls:\n" +
@@ -703,6 +744,7 @@ describe("the ?format= parameter", () => {
         '  "found": "2026-09-04T10:00:00",\n' +
         '  "foodbank": {\n' +
         '    "name": "Perth & Kinross Foodbank",\n' +
+        '    "full_name": "Perth & Kinross Foodbank Foodbank",\n' +
         '    "slug": "perth-kinross-foodbank",\n' +
         '    "urls": {\n' +
         '      "self": "https://www.givefood.org.uk/api/2/foodbank/perth-kinross-foodbank/",\n' +
@@ -745,6 +787,7 @@ describe("the ?format= parameter", () => {
         "        <found>2020-01-24T16:30:23.173268</found>\n" +
         "        <foodbank>\n" +
         "            <name>Trussell Trust, Salisbury</name>\n" +
+        "            <full_name>Trussell Trust, Salisbury Foodbank</full_name>\n" +
         "            <slug>salisbury</slug>\n" +
         "            <urls>\n" +
         "                <self>https://www.givefood.org.uk/api/2/foodbank/salisbury/</self>\n" +
@@ -807,6 +850,7 @@ describe("the ?format= parameter", () => {
     expect(await res.text()).toBe(
       '- excess: "Baked beans\\r\\nPasta"\n' +
         "  foodbank:\n" +
+        "    full_name: Trussell Trust, Salisbury Foodbank\n" +
         "    name: Trussell Trust, Salisbury\n" +
         "    slug: salisbury\n" +
         "    urls:\n" +

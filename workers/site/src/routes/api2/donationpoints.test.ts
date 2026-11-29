@@ -243,6 +243,7 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/", () => {
             telephone: null,
             web: false, // Python's `return False`, not null -- see urlWithRefDonationPoint
             foodbank: "Westbury",
+            foodbank_full_name: "Westbury Foodbank", // github #96
             foodbank_slug: "westbury",
             foodbank_url: `${ORIGIN}/needs/at/westbury/`,
             parliamentary_constituency: "Salisbury",
@@ -263,6 +264,7 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/", () => {
             // urlWithRefDonationPoint: utm_* stripped, ref= appended.
             web: "https://tesco.invalid/store/?ref=givefood.org.uk",
             foodbank: "Salisbury",
+            foodbank_full_name: "Salisbury Foodbank", // github #96
             foodbank_slug: "salisbury",
             foodbank_url: `${ORIGIN}/needs/at/salisbury/`,
             parliamentary_constituency: "Salisbury",
@@ -282,6 +284,7 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/", () => {
             telephone: "01722 411900",
             web: "https://westbury.invalid/?ref=givefood.org.uk",
             foodbank: "Westbury",
+            foodbank_full_name: "Westbury Foodbank", // github #96
             foodbank_slug: "westbury",
             foodbank_url: `${ORIGIN}/needs/at/westbury/`,
             parliamentary_constituency: "Salisbury",
@@ -362,6 +365,8 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/", () => {
 
     expect(orphan).toBeDefined();
     expect(orphan!.properties.foodbank).toBeNull();
+    // github #96: null like `foodbank`, not "null Foodbank".
+    expect(orphan!.properties.foodbank_full_name).toBeNull();
     expect(orphan!.properties.network).toBeNull();
     // Current behaviour, pinned rather than wished away: the URL interpolates
     // the null slug, exactly as getAllOpenDonationPointSlugs' own orphan case
@@ -489,5 +494,50 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/search/ company field
       const keys = Object.keys(row);
       expect(keys.slice(keys.indexOf("name") + 1, keys.indexOf("name") + 3), String(row.slug)).toEqual(["company", "company_slug"]);
     }
+  });
+});
+
+// ===========================================================================
+// full_name -- github #96
+// ===========================================================================
+// The parent food bank's display name: `foodbank_full_name` beside the bare
+// `foodbank` string in the geojson feed (covered whole-body above for the
+// ordinary names), `foodbank.full_name` in the search. "Salvation Army" is on
+// fullNameFoodbank()'s DONT_APPEND_FOOD_BANK list and must not gain
+// " Foodbank".
+describe("api2 donationpoints -- full_name (github #96)", () => {
+  const seedSalvationArmy = (): void => {
+    seedFoodbank({ id: 3, slug: "salvation-army", name: "Salvation Army", deliveryAddress: "Citadel Yard", deliveryLatLng: "51.30,-1.79" });
+    seedDonationPoint({ id: 16, foodbankId: 3, slug: "citadel-spar", name: "Citadel Spar", latitude: 51.031 });
+    db.exec(`
+      INSERT INTO foodbankchange (id, need_id, foodbank_id, change_text, input_method, published, created, modified)
+        VALUES (700, '00000000000000000000000000000700', 1, 'Pasta', 'manual', 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000'),
+               (701, '00000000000000000000000000000701', 2, 'Rice',  'manual', 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000'),
+               (703, '00000000000000000000000000000703', 3, 'Tea',   'manual', 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
+      UPDATE foodbank SET latest_need_id = 700 WHERE id = 1;
+      UPDATE foodbank SET latest_need_id = 701 WHERE id = 2;
+      UPDATE foodbank SET latest_need_id = 703 WHERE id = 3;
+    `);
+  };
+
+  it("leaves a name on the exception list alone in the geojson feed, delivery addresses included", async () => {
+    seedSalvationArmy();
+    const geo = JSON.parse(await (await get("/api/2/donationpoints/")).text()) as {
+      features: Array<{ properties: Record<string, unknown> }>;
+    };
+    const salvation = geo.features.filter((f) => f.properties.foodbank_slug === "salvation-army").map((f) => f.properties);
+    expect(salvation.map((p) => p.name).sort()).toEqual(["Citadel Spar", "Salvation Army delivery address"]);
+    for (const p of salvation) expect(p).toMatchObject({ foodbank: "Salvation Army", foodbank_full_name: "Salvation Army" });
+  });
+
+  it("adds foodbank.full_name to /api/2/donationpoints/search/", async () => {
+    seedSalvationArmy();
+    const res = await get("/api/2/donationpoints/search/?lat_lng=51.03,-1.79");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Array<{ slug: string; foodbank: Record<string, unknown> }>;
+    const bySlug = new Map(body.map((r) => [r.slug, r.foodbank]));
+    expect(bySlug.get("citadel-spar")).toMatchObject({ name: "Salvation Army", full_name: "Salvation Army" });
+    expect(bySlug.get("tesco-extra")).toMatchObject({ name: "Salisbury", full_name: "Salisbury Foodbank" });
+    expect(bySlug.get("aldi")).toMatchObject({ name: "Westbury", full_name: "Westbury Foodbank" });
   });
 });

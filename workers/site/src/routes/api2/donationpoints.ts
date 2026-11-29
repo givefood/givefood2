@@ -21,6 +21,7 @@ import { dbSession } from "../../lib/session";
 import { geocode } from "../../lib/geocode";
 import { donationPointCompany } from "../../lib/donationPointCompany";
 import { apiResponse, SECONDS_IN_DAY, SECONDS_IN_WEEK } from "../../lib/apiResponse";
+import { foodbankFullName } from "../../lib/foodbankFullName";
 import {
   emailOrFoodbankEmail,
   fullAddressNullable,
@@ -118,6 +119,8 @@ api2DonationpointsApp.get("/donationpoints/", async (c) => {
         // `return False`.
         web: urlWithRefDonationPoint(dp.url),
         foodbank: dp.foodbank_name,
+        // github #96.
+        foodbank_full_name: foodbankFullName(dp.foodbank_name),
         foodbank_slug: dp.foodbank_slug,
         foodbank_url: `${SITE_DOMAIN}/needs/at/${dp.foodbank_slug}/`,
         parliamentary_constituency: dp.parliamentary_constituency_name,
@@ -152,6 +155,8 @@ api2DonationpointsApp.get("/donationpoints/", async (c) => {
         // template uniformity: a delivery-address entry's "foodbank" and
         // "foodbank_url" are its own.
         foodbank: fb.name,
+        // github #96.
+        foodbank_full_name: foodbankFullName(fb.name),
         foodbank_slug: fb.slug,
         foodbank_url: `${SITE_DOMAIN}/needs/at/${fb.slug}/`,
         parliamentary_constituency: fb.parliamentary_constituency_name,
@@ -317,6 +322,8 @@ api2DonationpointsApp.get("/donationpoints/search/", async (c) => {
       },
       foodbank: {
         name: common.foodbank_name,
+        // github #96.
+        full_name: foodbankFullName(common.foodbank_name),
         slug: common.foodbank_slug,
         network: common.foodbank_network,
         urls: {

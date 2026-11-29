@@ -181,3 +181,58 @@ describe("the document is internally consistent", () => {
     }
   });
 });
+
+// github #96: the apps read a food bank's display name from `full_name` (or
+// `foodbank_full_name`, beside a bare `foodbank` string) on every endpoint,
+// rather than copying fullNameFoodbank()'s rules. Each schema that publishes
+// a food bank's name must declare the field and require it, so a client
+// generated from this document gets it as non-optional. The route tests pin
+// the values; this pins the document to them.
+describe("full_name (github #96)", () => {
+  type S = { properties?: Record<string, S>; required?: string[]; type?: unknown };
+  const schemas = API2_OPENAPI.components.schemas as unknown as Record<string, S>;
+  // A schema's properties, or a GeoJSON collection's feature properties.
+  const props = (name: string, ...path: string[]): S => {
+    let schema = schemas[name]!;
+    for (const key of path) schema = schema.properties![key]!;
+    return schema;
+  };
+  const featureProps = (collection: string): S => {
+    const features = props(collection, "features") as unknown as { items: S };
+    return features.items.properties!.properties!;
+  };
+
+  const withFullName: Array<[string, S]> = [
+    ["Foodbank", props("Foodbank")],
+    ["FoodbankDetail", props("FoodbankDetail")],
+    ["NearbyFoodbank", props("NearbyFoodbank")],
+    ["FoodbankSearchResult", props("FoodbankSearchResult")],
+    ["Location.foodbank", props("Location", "foodbank")],
+    ["LocationSearchResult.foodbank", props("LocationSearchResult", "foodbank")],
+    ["DonationPointSearchResult.foodbank", props("DonationPointSearchResult", "foodbank")],
+    ["Need.foodbank", props("Need", "foodbank")],
+    ["FoodbanksFeatureCollection feature", featureProps("FoodbanksFeatureCollection")],
+    ["FoodbankFeature", props("FoodbankFeature", "properties")],
+  ];
+
+  it.each(withFullName)("declares and requires full_name on %s", (_label, schema) => {
+    expect(schema.properties).toHaveProperty("full_name");
+    expect(schema.properties).toHaveProperty("name");
+    expect(schema.required).toContain("full_name");
+  });
+
+  it.each([
+    ["LocationsFeatureCollection", featureProps("LocationsFeatureCollection")],
+    ["DonationPointsFeatureCollection", featureProps("DonationPointsFeatureCollection")],
+  ])("declares and requires foodbank_full_name beside foodbank on %s", (_label, schema) => {
+    expect(schema.properties).toHaveProperty("foodbank");
+    expect(schema.properties).toHaveProperty("foodbank_full_name");
+    expect(schema.required).toContain("foodbank_full_name");
+  });
+
+  // Null exactly where `name` is: a need whose food bank has gone.
+  it("lets Need.foodbank.full_name be null, like its name", () => {
+    expect(props("Need", "foodbank", "full_name").type).toEqual(["string", "null"]);
+    expect(props("Need", "foodbank", "name").type).toEqual(["string", "null"]);
+  });
+});
