@@ -46,6 +46,10 @@ export interface Tool<Ctx> {
   // isError result the model can read and act on; anything else thrown is
   // logged and becomes a generic isError result (see callTool below).
   run(args: Record<string, unknown>, ctx: Ctx): Promise<JsonObject>;
+  // Whether a result found nothing (a search with no places), so a call
+  // that answered but found nothing is counted apart from one that found
+  // something: "ok:empty" rather than "ok" in ToolCallRecord.outcome.
+  isEmpty?(data: JsonObject): boolean;
 }
 
 export interface ServerDef<Ctx> {
@@ -56,7 +60,42 @@ export interface ServerDef<Ctx> {
 
 // A failure the caller can fix -- an unknown postcode, an ambiguous name, an
 // argument of the wrong type. Its message is shown to the model verbatim.
-export class ToolError extends Error {}
+// `kind` is never shown to anyone: it only sorts the failure for analytics
+// (ToolCallRecord.outcome), so a wave of unknown places can be told apart
+// from a client sending malformed arguments.
+export type ToolErrorKind = "invalid_argument" | "not_found" | "ambiguous";
+
+export class ToolError extends Error {
+  constructor(
+    message: string,
+    readonly kind: ToolErrorKind = "invalid_argument",
+  ) {
+    super(message);
+  }
+}
+
+// One tools/call that ran a tool, reported after it has its answer (see
+// handleMcp's onToolCall). Nothing in it comes from the call's arguments, so
+// nothing a person typed -- a postcode, a name -- ever leaves the Worker this
+// way.
+//
+//   outcome   "ok", "ok:empty" (answered, found nothing), "isError:<kind>"
+//             for a ToolError, "isError:unavailable" for anything else
+//             thrown (a D1 failure or a bug).
+//   client    The calling app's clientInfo.name. Only the 2026-07-28
+//             revision sends it on every request (in _meta); a legacy
+//             client sends it once, in initialize, which a stateless server
+//             can't connect to later calls -- so null there.
+//   durationMs  Wall-clock time the tool took. On Workers this only moves
+//             at I/O boundaries, which is all a tool does that takes time.
+export interface ToolCallRecord {
+  tool: string;
+  outcome: string;
+  client: string | null;
+  durationMs: number;
+}
+
+export type OnToolCall = (record: ToolCallRecord) => void;
 
 export const MODERN_VERSIONS = ["2026-07-28"] as const;
 export const LEGACY_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"] as const;
@@ -64,6 +103,7 @@ const SUPPORTED: string[] = [...MODERN_VERSIONS, ...LEGACY_VERSIONS];
 const META_VERSION = "io.modelcontextprotocol/protocolVersion";
 const META_CLIENT_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities";
 const META_SERVER_INFO = "io.modelcontextprotocol/serverInfo";
+const META_CLIENT_INFO = "io.modelcontextprotocol/clientInfo";
 
 // 64 KB. The largest legitimate request -- a tools/call with a 200-character
 // argument -- is well under 1 KB, so this only stops someone making the Worker
@@ -128,10 +168,19 @@ function decodeHeaderValue(value: string): string | null {
   }
 }
 
-export async function handleMcp<Ctx>(req: Request, server: ServerDef<Ctx>, ctx: () => Ctx): Promise<Response> {
+// onToolCall is told about every tools/call that ran a tool, once its answer
+// is ready and before it is returned. It must not block or throw: anything
+// it starts belongs in waitUntil, and a throw is caught and logged here so
+// analytics can never break an answer.
+export async function handleMcp<Ctx>(
+  req: Request,
+  server: ServerDef<Ctx>,
+  ctx: () => Ctx,
+  onToolCall?: OnToolCall,
+): Promise<Response> {
   let res: Response;
   try {
-    res = await dispatch(req, server, ctx);
+    res = await dispatch(req, server, ctx, onToolCall);
   } catch (err) {
     // Nothing above should throw -- tool failures are caught where tools run
     // -- but if something does, the answer is still JSON-RPC, never the
@@ -171,7 +220,7 @@ async function readCapped(req: Request): Promise<string | null> {
   return new TextDecoder().decode(body);
 }
 
-async function dispatch<Ctx>(req: Request, server: ServerDef<Ctx>, ctx: () => Ctx): Promise<Response> {
+async function dispatch<Ctx>(req: Request, server: ServerDef<Ctx>, ctx: () => Ctx, onToolCall?: OnToolCall): Promise<Response> {
   if (badOrigin(req)) return rpcError(null, -32600, "Invalid Origin", 403);
   if (req.method === "OPTIONS") return new Response(null, { status: 204 });
   if (req.method !== "POST") {
@@ -284,22 +333,57 @@ async function dispatch<Ctx>(req: Request, server: ServerDef<Ctx>, ctx: () => Ct
       if (params.arguments !== undefined && !isObject(params.arguments)) {
         return rpcError(id, -32602, "arguments must be an object", 200);
       }
-      return ok(await callTool(tool, (params.arguments ?? {}) as Record<string, unknown>, ctx));
+      const started = performance.now();
+      const { result, outcome } = await callTool(tool, (params.arguments ?? {}) as Record<string, unknown>, ctx);
+      if (onToolCall) {
+        try {
+          onToolCall({ tool: tool.name, outcome, client: modern ? clientName(meta) : null, durationMs: performance.now() - started });
+        } catch (err) {
+          console.error(err);
+        }
+      }
+      return ok(result);
     }
   }
   return rpcError(id, -32601, `Method not found: ${method}`, modern ? 404 : 200);
 }
 
-async function callTool<Ctx>(tool: Tool<Ctx>, args: Record<string, unknown>, ctx: () => Ctx): Promise<Record<string, unknown>> {
+// The calling app's name from a modern request's _meta clientInfo, or null.
+// Trimmed and capped: it is the client's own text, and goes on to analytics.
+function clientName(meta: Record<string, unknown> | undefined): string | null {
+  const info = meta?.[META_CLIENT_INFO];
+  if (!isObject(info) || typeof info.name !== "string") return null;
+  const name = info.name.trim().slice(0, 100);
+  return name === "" ? null : name;
+}
+
+interface ToolOutcome {
+  result: Record<string, unknown>;
+  outcome: string;
+}
+
+async function callTool<Ctx>(tool: Tool<Ctx>, args: Record<string, unknown>, ctx: () => Ctx): Promise<ToolOutcome> {
+  let data: JsonObject;
   try {
-    const data = await tool.run(args, ctx());
-    return { content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data };
+    data = await tool.run(args, ctx());
   } catch (err) {
-    if (err instanceof ToolError) return { content: [{ type: "text", text: err.message }], isError: true };
+    if (err instanceof ToolError) {
+      return { result: { content: [{ type: "text", text: err.message }], isError: true }, outcome: `isError:${err.kind}` };
+    }
     // A D1 hiccup or a bug. Still a tool result, not a protocol error: the
     // model can tell the user and retry, where a 500 just looks like the
     // server is down.
     console.error(err);
-    return { content: [{ type: "text", text: TOOL_FAILURE_TEXT }], isError: true };
+    return { result: { content: [{ type: "text", text: TOOL_FAILURE_TEXT }], isError: true }, outcome: "isError:unavailable" };
   }
+  let empty = false;
+  try {
+    empty = tool.isEmpty?.(data) ?? false;
+  } catch (err) {
+    console.error(err);
+  }
+  return {
+    result: { content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data },
+    outcome: empty ? "ok:empty" : "ok",
+  };
 }

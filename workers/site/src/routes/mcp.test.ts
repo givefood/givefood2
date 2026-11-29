@@ -2055,3 +2055,180 @@ describe("failure", () => {
     expect(r.message).toBe(TOOL_FAILURE_TEXT);
   });
 });
+
+// ===========================================================================
+// FIVEBAR -- each tool call as a server event (lib/fivebar.ts)
+// ===========================================================================
+
+describe("counting tool calls on fivebar", () => {
+  interface Sent {
+    url: string;
+    headers: Record<string, string>;
+    body: Record<string, any>;
+  }
+
+  // One tools/call through the real router, with fetch swapped for a recorder
+  // just for it (the file's canary goes back afterwards, so every other test
+  // still proves no tool fetches anything), and waitUntil's promises awaited
+  // so a send that would have happened has.
+  async function callCounted(
+    name: string,
+    args: Record<string, unknown>,
+    opts: { token?: string | null; headers?: Record<string, string>; modernClient?: string } = {},
+  ): Promise<{ sent: Sent[]; waited: number; body: any }> {
+    const sent: Sent[] = [];
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p), passThroughOnException: () => {} } as unknown as ExecutionContext;
+    const e = { ...env(), ...(opts.token === null ? {} : { FIVEBAR_TOKEN: opts.token ?? "not-a-real-fivebar-token" }) } as AppEnv["Bindings"];
+    const id = rpcId++;
+    let init: RequestInit;
+    if (opts.modernClient !== undefined) {
+      const meta = {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {},
+        "io.modelcontextprotocol/clientInfo": { name: opts.modernClient, version: "1" },
+      };
+      init = {
+        method: "POST",
+        headers: { ...jsonHeaders, "MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/call", "Mcp-Name": name, ...opts.headers },
+        body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args, _meta: meta } }),
+      };
+    } else {
+      init = {
+        method: "POST",
+        headers: { ...jsonHeaders, "MCP-Protocol-Version": "2025-11-25", ...opts.headers },
+        body: JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } }),
+      };
+    }
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, reqInit?: RequestInit) => {
+      sent.push({
+        url: String(input),
+        headers: reqInit?.headers as Record<string, string>,
+        body: JSON.parse(String(reqInit?.body)),
+      });
+      return new Response(null, { status: 202 });
+    });
+    try {
+      const res = await app.fetch(new Request(`${ORIGIN}/mcp`, init), e, ctx);
+      const text = await res.text();
+      bodies.push(text);
+      await Promise.all(pending);
+      return { sent, waited: pending.length, body: JSON.parse(text) };
+    } finally {
+      vi.stubGlobal("fetch", (input: unknown) => {
+        fetchAttempts.push(String(input instanceof Request ? input.url : input));
+        throw new Error("routes/mcp.test.ts: no external fetch allowed");
+      });
+    }
+  }
+
+  const CALLER = { "CF-Connecting-IP": "203.0.113.7", "User-Agent": "Claude-User (claude-code/2.1)" };
+
+  it("sends one event per tool call, in the OpenCommons servers' shape", async () => {
+    const { sent, waited, body } = await callCounted("find_food_banks", { near: "SE1 7PB", limit: 3 }, { headers: CALLER });
+
+    expect(body.result.isError).toBeUndefined();
+    expect(waited).toBe(1);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.url).toBe("https://fiveb.ar/api/events");
+    expect(sent[0]!.headers.Authorization).toBe("Bearer not-a-real-fivebar-token");
+    const event = sent[0]!.body;
+    expect(Object.keys(event).sort()).toEqual(["ip", "name", "props", "server_timing", "site", "user_agent"]);
+    expect(event).toMatchObject({
+      site: "givefood.org.uk",
+      name: "/mcp/find_food_banks",
+      ip: "203.0.113.7",
+      user_agent: "Claude-User (claude-code/2.1)",
+    });
+    expect(event.props).toEqual({ mcp_outcome: "ok" });
+    // D1's time (from the serverTiming middleware's collector) beside the
+    // tool's own, as fivebar's Speed page reads a Server-Timing header.
+    expect(event.server_timing).toMatch(/^db;dur=\d+\.\d{3};desc="\d+ round trips?", tool;dur=\d+\.\d{3}$/);
+  });
+
+  it("never sends what the caller typed", async () => {
+    const { sent } = await callCounted("find_food_banks", { near: "SE1 7PB", item: "Tinned Tomatoes" }, { headers: CALLER });
+    const wire = JSON.stringify(sent);
+    expect(wire).not.toContain("SE1");
+    expect(wire).not.toContain("Tomatoes");
+    expect(wire).not.toContain("PRIVATE");
+  });
+
+  it("names a modern client as the event's source", async () => {
+    const { sent } = await callCounted("get_food_bank", { food_bank: "lambeth" }, { headers: CALLER, modernClient: "claude-ai" });
+    expect(sent[0]!.body).toMatchObject({ name: "/mcp/get_food_bank", client: "claude-ai", props: { mcp_outcome: "ok" } });
+  });
+
+  it.each([
+    ["ok:empty for a search that answered but found nothing", "find_food_banks", { near: "49.19,-2.11", item: "Tinned Tomatoes" }, "ok:empty"],
+    ["isError:not_found for a place Give Food doesn't know", "find_food_banks", { near: "Atlantis" }, "isError:not_found"],
+    ["isError:not_found for a point outside the UK", "find_food_banks", { near: "48.85,2.35" }, "isError:not_found"],
+    ["isError:not_found for a food bank that doesn't exist", "get_food_bank", { food_bank: "Atlantis" }, "isError:not_found"],
+    ["isError:ambiguous for a name that matches several food banks", "get_food_bank", { food_bank: "Newham" }, "isError:ambiguous"],
+    ["isError:not_found for an unknown full postcode", "find_food_banks", { near: "SW1A 9ZZ" }, "isError:not_found"],
+    ["isError:not_found for an unknown postcode area", "find_food_banks", { near: "ZZ99" }, "isError:not_found"],
+    ["isError:not_found for a place not in the named county", "find_food_banks", { near: "Hebden Bridge, Kent" }, "isError:not_found"],
+    ["ok:empty for donation points with no match", "find_donation_points", { near: "49.19,-2.11", company: "Waitrose" }, "ok:empty"],
+    ["isError:invalid_argument for an unknown item", "find_food_banks", { near: "SE1 7PB", item: "Caviar" }, "isError:invalid_argument"],
+    ["isError:invalid_argument for a missing argument", "find_donation_points", {}, "isError:invalid_argument"],
+    ["isError:invalid_argument for a bad days value", "get_most_requested_items", { days: 3 }, "isError:invalid_argument"],
+  ])("reports %s", async (_, tool, args, outcome) => {
+    const { sent } = await callCounted(tool, args, { headers: CALLER });
+    expect(sent.map((s) => [s.body.name, s.body.props.mcp_outcome])).toEqual([[`/mcp/${tool}`, outcome]]);
+  });
+
+  it("sends nothing without a FIVEBAR_TOKEN", async () => {
+    const { sent, waited, body } = await callCounted("find_food_banks", { near: "SE1 7PB" }, { token: null, headers: CALLER });
+    expect(body.result.isError).toBeUndefined();
+    expect(waited).toBe(0);
+    expect(sent).toEqual([]);
+  });
+
+  it("sends nothing without the caller's address, which fivebar would refuse", async () => {
+    const { sent, waited } = await callCounted("find_food_banks", { near: "SE1 7PB" }, { headers: { "User-Agent": "x" } });
+    expect(waited).toBe(0);
+    expect(sent).toEqual([]);
+  });
+
+  it("reports isError:ambiguous for a name that matches more than ten food banks", async () => {
+    for (let i = 0; i < 11; i++) seedFoodbank(300 + i, `northfield-${i}`, `Northfield ${String.fromCharCode(65 + i)}`, 52 + i / 100, -1.9);
+    const { sent, body } = await callCounted("get_food_bank", { food_bank: "Northfield" }, { headers: CALLER });
+    expect(body.result.content[0].text).toMatch(/^11 food banks match/);
+    expect(sent[0]!.body.props).toEqual({ mcp_outcome: "isError:ambiguous" });
+  });
+
+  it("takes the address from CF-Connecting-IP alone, never a header the caller can set", async () => {
+    const { sent } = await callCounted("find_food_banks", { near: "SE1 7PB" }, {
+      headers: { ...CALLER, "X-Forwarded-For": "198.51.100.1", "X-Real-IP": "198.51.100.2" },
+    });
+    expect(sent[0]!.body.ip).toBe("203.0.113.7");
+  });
+
+  it("caps a long user agent", async () => {
+    const { sent } = await callCounted("find_food_banks", { near: "SE1 7PB" }, { headers: { ...CALLER, "User-Agent": "u".repeat(5000) } });
+    expect(sent[0]!.body.user_agent).toBe("u".repeat(512));
+  });
+
+  it("leaves out a user agent the caller didn't send", async () => {
+    const { sent } = await callCounted("find_food_banks", { near: "SE1 7PB" }, { headers: { "CF-Connecting-IP": "203.0.113.7" } });
+    expect(sent[0]!.body).not.toHaveProperty("user_agent");
+    expect(sent[0]!.body).not.toHaveProperty("client");
+  });
+
+  it("sends nothing for requests that run no tool", async () => {
+    const pending: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => void pending.push(p), passThroughOnException: () => {} } as unknown as ExecutionContext;
+    const e = { ...env(), FIVEBAR_TOKEN: "not-a-real-fivebar-token" } as AppEnv["Bindings"];
+    const post = (body: unknown) =>
+      app.fetch(
+        new Request(`${ORIGIN}/mcp`, { method: "POST", headers: { ...jsonHeaders, ...CALLER }, body: JSON.stringify(body) }),
+        e,
+        ctx,
+      );
+    await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "c", version: "1" } } });
+    await post({ jsonrpc: "2.0", id: 2, method: "tools/list" });
+    await post({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "no_such_tool" } });
+    await app.fetch(new Request(`${ORIGIN}/mcp`, { headers: CALLER }), e, ctx);
+    expect(pending).toEqual([]);
+  });
+});

@@ -293,6 +293,13 @@
     // the order the note above insists on: listing a name in "required"
     // that has not been set fails Workers Builds and blocks every deploy
     // from main.
+    //
+    // FIVEBAR_TOKEN: lib/fivebar.ts, counting the MCP server's tool calls on
+    // fivebar. DELIBERATELY NOT LISTED in "required": it is optional (with
+    // no token, nothing is sent), and listing it before it is set would fail
+    // every deploy, per the note above. Make it in fivebar under Settings ->
+    // API tokens, for givefood.org.uk only, "Send events" ticked and "Read
+    // stats" unticked, then `wrangler secret put FIVEBAR_TOKEN`.
     "required": [
       "GEMINI_API_KEY",
       "GMAP_GEOCODE_KEY",
