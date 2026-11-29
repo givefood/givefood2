@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import type { AppEnv } from "../../types";
-import { SECONDS_IN_DAY, SECONDS_IN_HOUR, SECONDS_IN_MONTH, SECONDS_IN_WEEK } from "../../lib/apiResponse";
+import { apiCacheControl, SECONDS_IN_DAY, SECONDS_IN_HOUR, SECONDS_IN_MONTH, SECONDS_IN_WEEK } from "../../lib/apiResponse";
 import { ITEM_CATEGORIES } from "../../lib/itemCategories";
 
 // GET /api/2/openapi.json -- an OpenAPI 3.1 description of every gfapi2 data
@@ -94,8 +94,9 @@ const FORMAT_DESCRIPTION = "Response format. Any other value returns an empty 40
 // --- responses ----------------------------------------------------------------
 
 const cacheHeader = (maxAge: number): Schema => ({
-  description: "How long the response may be cached, by browsers and shared caches alike.",
-  schema: { type: "string", example: `public, max-age=${maxAge}, s-maxage=${maxAge}` },
+  description:
+    "How long the response may be cached. Browsers and apps may keep it for at most five minutes (max-age); shared caches may keep it for the full s-maxage.",
+  schema: { type: "string", example: apiCacheControl(maxAge) },
 });
 
 const XML_NOTE =
@@ -1102,7 +1103,7 @@ export function api2OpenApi(_c: Context<AppEnv>): Response {
     headers: {
       "Content-Type": "application/json",
       "Access-Control-Allow-Origin": "*",
-      "Cache-Control": `public, max-age=${SECONDS_IN_HOUR}, s-maxage=${SECONDS_IN_HOUR}`,
+      "Cache-Control": apiCacheControl(SECONDS_IN_HOUR),
     },
   });
 }

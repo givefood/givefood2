@@ -837,7 +837,7 @@ describe("GET /api/2/foodbank/<slug>/", () => {
   it("sets the day-long public cache headers and the CORS header", async () => {
     const res = await get("/api/2/foodbank/salisbury/");
 
-    expect(res.headers.get("Cache-Control")).toBe("public, max-age=86400, s-maxage=86400");
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=86400");
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
   });
 

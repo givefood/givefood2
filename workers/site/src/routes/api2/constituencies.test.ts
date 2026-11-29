@@ -526,7 +526,7 @@ describe("api2 constituencies -- GET /api/2/constituencies/", () => {
   it("caches for a day and allows any origin", async () => {
     const res = await get("/api/2/constituencies/");
 
-    expect(res.headers.get("Cache-Control")).toBe("public, max-age=86400, s-maxage=86400");
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=86400");
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
   });
 
@@ -822,7 +822,7 @@ describe("api2 constituency -- GET /api/2/constituency/<slug>/", () => {
   it("caches for a week and allows any origin", async () => {
     const res = await get("/api/2/constituency/salisbury/");
 
-    expect(res.headers.get("Cache-Control")).toBe("public, max-age=604800, s-maxage=604800");
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=604800");
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
   });
 
@@ -1093,7 +1093,7 @@ describe("api2 constituency -- the geojson branch", () => {
   it("caches for a week and allows any origin", async () => {
     const res = await get("/api/2/constituency/salisbury/?format=geojson");
 
-    expect(res.headers.get("Cache-Control")).toBe("public, max-age=604800, s-maxage=604800");
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=604800");
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
   });
 });
