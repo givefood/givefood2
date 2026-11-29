@@ -375,6 +375,7 @@ const NEED_VANISHED_FB = 503;
 const NEED_NOTHING = 504;
 const NEED_LONG = 505;
 const NEED_BLANK_LINE = 506;
+const NEED_ONE_ITEM = 507;
 
 const SITE_DOMAIN = "https://www.givefood.org.uk";
 
@@ -1006,6 +1007,17 @@ describe("the notification body", () => {
     // The COUNT is the whole list, not the truncated one -- the title says 12
     // while the body lists 9, which is what Django sends.
     expect(payload.head).toBe("Salisbury Foodbank needs 12 items");
+  });
+
+  // Issue #100: Django said "needs 1 items". The apps show this title as sent,
+  // so one item reads "item" -- and only the word changes, never the payload.
+  it("says 'item', not 'items', when the need has exactly one item", async () => {
+    seedNeed({ id: NEED_ONE_ITEM, needId: "5".repeat(32), foodbankId: SALISBURY, changeText: "Beans" });
+
+    const payload = await bodyFor(NEED_ONE_ITEM);
+
+    expect(payload.head).toBe("Salisbury Foodbank needs 1 item");
+    expect(payload.body).toBe("Beans");
   });
 
   it("sends the 'Nothing' sentinel as a zero-item notification, exactly as Django does", async () => {

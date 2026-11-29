@@ -18,6 +18,11 @@ import type { FoodbankNotifyTarget } from "@givefood/db";
 //
 // COUNT IS THE RAW NUMBER here (`{need.no_items()} items`), where the
 // email subject spells one-to-nine as words via apnumber(). Also Django's.
+//
+// "item" FOR ONE, "items" otherwise. Django always said "items", so a
+// one-item need read "needs 1 items"; the apps show this title verbatim, so
+// the wording is fixed here (issue #100). Only the wording changed: the
+// payload shape the apps depend on is untouched.
 
 export interface NeedNotificationPayload {
   title: string;
@@ -40,6 +45,12 @@ function joinWithinBudget(items: readonly string[], budget: number, measure: (s:
   return current;
 }
 
+// "item" or "items" for a count. Shared with the email subject, which puts
+// apnumber()'s word ("one") in front of it rather than the digit.
+export function itemsWord(count: number): string {
+  return count === 1 ? "item" : "items";
+}
+
 const byteLength = (s: string) => new TextEncoder().encode(s).length;
 const charLength = (s: string) => s.length;
 
@@ -58,8 +69,9 @@ function build(
   budget: number,
   measure: (s: string) => number,
 ): NeedNotificationPayload {
+  const count = noItems(changeText);
   return {
-    title: `${foodbank.name} needs ${noItems(changeText)} items`,
+    title: `${foodbank.name} needs ${count} ${itemsWord(count)}`,
     // change_list(), the RAW split -- blank lines included, sentinels
     // ("Nothing"/"Unknown") not special-cased. no_items() above DOES
     // special-case the sentinels, so a "Nothing" need notifies as
