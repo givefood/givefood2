@@ -118,6 +118,11 @@ const SALISBURY_ID = 7;
 const SALISBURY_UUID = "b0a1c2d3e4f5460788990a1b2c3d4e5f";
 const DEVIZES_ID = 19;
 const DEVIZES_UUID = "11112222333344445555666677778888";
+// The topics the apps subscribe to: `foodbank-` plus the dashed id the API
+// returns. Spelled out rather than derived, so the test cannot agree with a
+// handler that formats the uuid the same wrong way.
+const SALISBURY_TOPIC = "foodbank-b0a1c2d3-e4f5-4607-8899-0a1b2c3d4e5f";
+const DEVIZES_TOPIC = "foodbank-11112222-3333-4444-5555-666677778888";
 
 const NEED_ID = 19; // foodbank 7 (Salisbury)
 const DECOY_NEED_ID = 20; // foodbank 19 (Devizes)
@@ -579,7 +584,7 @@ describe("the rows it reads", () => {
 
     expect(prepared.map((p) => p.params)).toEqual([[DECOY_NEED_ID], [DEVIZES_ID]]);
     expect(sentMessage().message).toMatchObject({
-      topic: `foodbank-${DEVIZES_UUID}`,
+      topic: DEVIZES_TOPIC,
       notification: { title: "Devizes needs 2 items", body: "Nappies, Washing powder" },
       data: { foodbank_slug: "devizes" },
     });
@@ -594,7 +599,7 @@ describe("the rows it reads", () => {
     await notify(NEED_ID);
 
     expect(prepared[1]!.params).toEqual([SALISBURY_ID]);
-    expect(sentMessage().message).toMatchObject({ topic: `foodbank-${SALISBURY_UUID}` });
+    expect(sentMessage().message).toMatchObject({ topic: SALISBURY_TOPIC });
   });
 
   // The need is read BEFORE the credential is exchanged. Not cosmetic: a
@@ -626,7 +631,7 @@ describe("the rows it reads", () => {
     // "it sent something" is not the claim being pinned here.
     expect(fcmCalls()).toHaveLength(1);
     expect(sentMessage().message).toMatchObject({
-      topic: `foodbank-${SALISBURY_UUID}`,
+      topic: SALISBURY_TOPIC,
       notification: { title: "Salisbury needs 3 items", body: "Beans, Pasta, Tinned Tomatoes" },
     });
   });
@@ -961,7 +966,7 @@ describe("the FCM v1 message -- notifications.py:238-269's messaging.Message, fi
 
     expect(sentMessage()).toEqual({
       message: {
-        topic: `foodbank-${SALISBURY_UUID}`,
+        topic: SALISBURY_TOPIC,
         notification: { title: "Salisbury needs 3 items", body: "Beans, Pasta, Tinned Tomatoes" },
         data: { foodbank_slug: "salisbury" },
         webpush: {
@@ -999,7 +1004,10 @@ describe("the FCM v1 message -- notifications.py:238-269's messaging.Message, fi
     await notify();
 
     const topic = (sentMessage().message as Record<string, unknown>).topic;
-    expect(topic).toBe("foodbank-b0a1c2d3e4f5460788990a1b2c3d4e5f");
+    expect(topic).toBe("foodbank-b0a1c2d3-e4f5-4607-8899-0a1b2c3d4e5f");
+    // The dashless D1 column is the third wrong spelling: FCM accepts it and
+    // no app is subscribed to it.
+    expect(topic).not.toBe(`foodbank-${SALISBURY_UUID}`);
     // The two plausible wrong spellings, named rather than pattern-matched:
     // the uuid is hex, so "does not contain 7" would be false for the right
     // answer too.
@@ -1217,7 +1225,7 @@ describe("the FCM v1 message -- notifications.py:238-269's messaging.Message, fi
     await notify();
 
     expect(consoleLog).toHaveBeenCalledWith(
-      `notify-need-firebase: sent need ${NEED_ID} to topic foodbank-${SALISBURY_UUID}: projects/givefood-test/messages/0:1757332800000000%deadbeef`,
+      `notify-need-firebase: sent need ${NEED_ID} to topic ${SALISBURY_TOPIC}: projects/givefood-test/messages/0:1757332800000000%deadbeef`,
     );
     expect(consoleError).not.toHaveBeenCalled();
   });
@@ -1228,7 +1236,7 @@ describe("the FCM v1 message -- notifications.py:238-269's messaging.Message, fi
     await notify();
 
     expect(consoleLog).toHaveBeenCalledWith(
-      `notify-need-firebase: sent need ${NEED_ID} to topic foodbank-${SALISBURY_UUID}: (no name)`,
+      `notify-need-firebase: sent need ${NEED_ID} to topic ${SALISBURY_TOPIC}: (no name)`,
     );
   });
 });
@@ -1250,7 +1258,7 @@ describe("when FCM refuses the message", () => {
     await expect(notify()).resolves.toBeUndefined();
 
     expect(consoleError).toHaveBeenCalledWith(
-      `notify-need-firebase: FCM 404 for need ${NEED_ID} topic foodbank-${SALISBURY_UUID}: ` +
+      `notify-need-firebase: FCM 404 for need ${NEED_ID} topic ${SALISBURY_TOPIC}: ` +
         '{"error":{"code":404,"status":"NOT_FOUND","message":"Requested entity was not found."}}',
     );
     // Crucially NOT logged as a success: the success line is what an
@@ -1487,8 +1495,8 @@ describe("through the real jobs consumer -- what actually gets acked", () => {
     expect(retried).toEqual([]);
     expect(tokenCalls()).toHaveLength(1);
     expect(fcmCalls().map((c) => (JSON.parse(c.body) as { message: { topic: string } }).message.topic)).toEqual([
-      `foodbank-${SALISBURY_UUID}`,
-      `foodbank-${DEVIZES_UUID}`,
+      SALISBURY_TOPIC,
+      DEVIZES_TOPIC,
     ]);
   });
 });

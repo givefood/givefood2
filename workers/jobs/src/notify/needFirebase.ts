@@ -1,4 +1,4 @@
-import { getFoodbankNotifyTarget, getNeedById, type Session } from "@givefood/db";
+import { getFoodbankNotifyTarget, getNeedById, toDashedUuid, type Session } from "@givefood/db";
 import type { Env } from "../../worker-configuration";
 import { importRs256Key, signJwtRs256 } from "./jwt";
 import { buildFirebasePayload, NOTIFICATION_ICON } from "./payload";
@@ -7,7 +7,7 @@ import { buildFirebasePayload, NOTIFICATION_ICON } from "./payload";
 // the mobile-app channel of gfadmin/views.py:2000's Notify.
 //
 // ONE HTTP CALL PER NEED, not per subscriber. FCM addresses a TOPIC
-// (`foodbank-<uuid>`) that the apps subscribe themselves to; the server
+// (`foodbank-<dashed uuid>`) that the apps subscribe themselves to; the server
 // never holds a device list, which is why there is no mobilesubscriber
 // read here even though that table exists. mobilesubscriber is the
 // analytics/"who is watching what" record the /mobsub/ endpoint writes --
@@ -138,7 +138,10 @@ export async function handleNotifyNeedFirebase(msg: NotifyNeedFirebaseMessage, e
   if (!accessToken) return;
 
   const payload = buildFirebasePayload(foodbank, need.change_text, env.SITE_DOMAIN);
-  const topic = `foodbank-${foodbank.uuid}`;
+  // The dashed form, as Django's str(uuid) gave it and as the API's `id` is
+  // (gfapi2 runs it through toDashedUuid too). The apps subscribe with that
+  // id, so the dashless D1 column would name a topic nobody listens to.
+  const topic = `foodbank-${toDashedUuid(foodbank.uuid)}`;
 
   // notifications.py:238-269's messaging.Message, field for field. The
   // notification/data/webpush split is not redundancy: `notification` is
