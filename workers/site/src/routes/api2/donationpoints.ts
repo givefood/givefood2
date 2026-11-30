@@ -339,8 +339,14 @@ api2DonationpointsApp.get("/donationpoints/search/", async (c) => {
     // no "email"; location gets no conditional "homepage"). Assigned here
     // rather than interleaved into the object literal, to preserve that
     // exact insertion order.
+    // `url` (the place's own website) sits after `phone`/`email` in both
+    // branches: the donation point's stored website, formatted as on
+    // /foodbank/{slug}/'s donationpoints (no ref parameter, null when there
+    // is none). A location has no website of its own, so it gets the key as
+    // null, like `company`, so every result has the same keys for the apps.
     if (dp) {
       result.phone = dp.phone_number;
+      result.url = dp.url || null;
       const urls: Record<string, SerialisableValue> = {
         html: `${SITE_DOMAIN}/needs/at/${dp.foodbank_slug}/donationpoint/${dp.slug}/`,
       };
@@ -349,6 +355,7 @@ api2DonationpointsApp.get("/donationpoints/search/", async (c) => {
     } else {
       result.phone = phoneOrFoodbankPhone(loc!.phone_number, loc!.foodbank_phone_number);
       result.email = emailOrFoodbankEmail(loc!.email, loc!.foodbank_email);
+      result.url = null;
       result.urls = { html: `${SITE_DOMAIN}/needs/at/${loc!.foodbank_slug}/${loc!.slug}/` };
     }
 

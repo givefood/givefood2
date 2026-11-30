@@ -300,6 +300,8 @@ interface DonationPointSeed {
   // github #89. Default Tesco/tesco.
   company?: string | null;
   companySlug?: string | null;
+  // The point's own website. Default https://tesco.invalid/store/.
+  url?: string | null;
 }
 
 function seedDonationPoint(d: DonationPointSeed): void {
@@ -317,7 +319,7 @@ function seedDonationPoint(d: DonationPointSeed): void {
         'Wiltshire', 'Salisbury DpDistrict', 'Bemerton DpWard', 'E01032099', 'E02006699',
         41, 'Salisbury', 'salisbury',
         'John Glen', 'Conservative', 4242,
-        ?, ?, '01722 333333', 'https://tesco.invalid/store/', 'Mon-Sat 08:00-20:00', ?,
+        ?, ?, '01722 333333', ?, 'Mon-Sat 08:00-20:00', ?,
         ?, ?, 'STORE-4471', ?, ?)`,
   ).run(
     d.id,
@@ -331,6 +333,7 @@ function seedDonationPoint(d: DonationPointSeed): void {
     d.longitude,
     d.isClosed ?? 0,
     d.inStoreOnly ?? 0,
+    d.url === undefined ? "https://tesco.invalid/store/" : d.url,
     d.wheelchairAccessible === undefined ? null : d.wheelchairAccessible,
     d.company === undefined ? "Tesco" : d.company,
     d.companySlug === undefined ? "tesco" : d.companySlug,
@@ -1230,6 +1233,21 @@ describe("GET /api/2/foodbank/<slug>/ -- school, mobile, in-store only, notes an
     });
     it("is null for both when company is blank", async () => {
       expect(await onlyDp({ company: " ", companySlug: "" })).toMatchObject({ company: null, company_slug: null });
+    });
+  });
+
+  // wfbn/foodbank/donationpoint.njk: `{% if donationpoint.url %}`, the
+  // point's own website link.
+  describe("url", () => {
+    it("is the stored website, as stored, with no ref parameter", async () => {
+      const url = "https://www.asda.com/store/workington?utm_source=gmb";
+      expect((await onlyDp({ url })).url).toBe(url);
+    });
+    it("is null when the column is NULL", async () => {
+      expect((await onlyDp({ url: null })).url).toBeNull();
+    });
+    it("is null, not an empty string, when the column is blank", async () => {
+      expect((await onlyDp({ url: "" })).url).toBeNull();
     });
   });
 
