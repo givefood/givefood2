@@ -779,7 +779,7 @@ export const API2_OPENAPI = {
           postcode: str("Postcode."),
           lat_lng: ref("LatLng"),
           phone: nullable("string", "Phone number."),
-          url: { type: ["string", "null"], format: "uri", description: "Website of the donation point." },
+          url: { type: ["string", "null"], format: "uri", description: "The donation point's own website, or null when it has none." },
           opening_hours: nullable("string", "Opening hours, one day per line."),
           wheelchair_accessible: nullable("boolean", "Whether the donation point is wheelchair accessible, or null if unknown."),
           in_store_only: {
@@ -916,15 +916,20 @@ export const API2_OPENAPI = {
           email: str("Email address: the location's own, or else its food bank's. Only present when `type` is `location`.", {
             format: "email",
           }),
+          url: {
+            type: ["string", "null"],
+            format: "uri",
+            description: "The donation point's own website, or null when it has none. Always null for a location.",
+          },
           urls: obj(
             {
               html: url("Give Food page for the donation point or location."),
-              homepage: url("Website of the donation point. Only present for a donation point that has one."),
+              homepage: url("Website of the donation point, the same as `url`. Only present for a donation point that has one."),
             },
             ["html"],
           ),
         },
-        ["id", "type", "slug", "name", "company", "company_slug", "lat_lng", "distance_m", "distance_mi", "address", "postcode", "politics", "needs", "foodbank", "phone", "urls"],
+        ["id", "type", "slug", "name", "company", "company_slug", "lat_lng", "distance_m", "distance_mi", "address", "postcode", "politics", "needs", "foodbank", "phone", "url", "urls"],
         { description: "A place found by /donationpoints/search/." },
       ),
 

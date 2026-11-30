@@ -264,7 +264,11 @@ api2FoodbanksApp.get("/foodbank/:slug/", async (c) => {
       postcode: donationPoint.postcode,
       lat_lng: donationPoint.lat_lng,
       phone: donationPoint.phone_number,
-      url: donationPoint.url,
+      // The donation point's own website, as stored (no ref parameter, like
+      // the food bank's `urls.homepage`), or null. `||` because the website's
+      // `{% if donationpoint.url %}` treats an empty string as no website;
+      // production holds none today. /donationpoints/search/ uses the same.
+      url: donationPoint.url || null,
       opening_hours: donationPoint.opening_hours,
       // Tri-state: true/false/null. Never coalesce.
       wheelchair_accessible: donationPoint.wheelchair_accessible,

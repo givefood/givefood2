@@ -528,6 +528,62 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/search/ company field
 });
 
 // ===========================================================================
+// GET /api/2/donationpoints/search/ -- url, the place's own website
+// ===========================================================================
+describe("api2 donationpoints -- GET /api/2/donationpoints/search/ url", () => {
+  it("gives donation points their website as stored, and null when they have none or are a location", async () => {
+    db.exec(`
+      INSERT INTO foodbankchange (id, need_id, foodbank_id, change_text, input_method, published, created, modified)
+        VALUES (700, '00000000000000000000000000000700', 1, 'Pasta', 'manual', 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000'),
+               (701, '00000000000000000000000000000701', 2, 'Rice',  'manual', 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
+      UPDATE foodbank SET latest_need_id = 700 WHERE id = 1;
+      UPDATE foodbank SET latest_need_id = 701 WHERE id = 2;
+      INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng,
+          latitude, longitude, is_closed, is_donation_point, parliamentary_constituency_slug, modified, edited)
+        VALUES (40, '${"4".repeat(32)}', 1, 'Church Hall', 'church-hall', '10 Church Lane', 'SP2 7RB', 'England',
+          '51.025,-1.79', 51.025, -1.79, 0, 1, 'salisbury', '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
+    `);
+    seedDonationPoint({ id: 15, foodbankId: 1, slug: "blank", name: "Blank Website", latitude: 51.02, url: "" });
+
+    const res = await get("/api/2/donationpoints/search/?lat_lng=51.03,-1.79");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Array<Record<string, unknown>>;
+    const bySlug = Object.fromEntries(body.map((r) => [r.slug, r]));
+
+    expect(Object.keys(bySlug).sort()).toEqual(["aldi", "blank", "church-hall", "tesco-extra"]);
+    // As stored: no ref parameter added and the utm_ one not stripped, the
+    // same value as `urls.homepage` (kept as it was).
+    expect(bySlug["tesco-extra"]!.url).toBe("https://tesco.invalid/store/?utm_source=spam");
+    expect(bySlug["tesco-extra"]!.urls).toEqual({
+      html: `${ORIGIN}/needs/at/salisbury/donationpoint/tesco-extra/`,
+      homepage: "https://tesco.invalid/store/?utm_source=spam",
+    });
+    expect(bySlug["aldi"]!.url).toBeNull();
+    expect(bySlug["blank"]!.url).toBeNull();
+    expect(bySlug["church-hall"]!.url).toBeNull();
+    // Every result has the key, right before `urls`.
+    for (const row of body) {
+      const keys = Object.keys(row);
+      expect(keys.slice(-2), String(row.slug)).toEqual(["url", "urls"]);
+    }
+  });
+
+  it("publishes a null url in XML and YAML too", async () => {
+    db.exec(`
+      INSERT INTO foodbankchange (id, need_id, foodbank_id, change_text, input_method, published, created, modified)
+        VALUES (700, '00000000000000000000000000000700', 1, 'Pasta', 'manual', 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000'),
+               (701, '00000000000000000000000000000701', 2, 'Rice',  'manual', 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
+      UPDATE foodbank SET latest_need_id = 700 WHERE id = 1;
+      UPDATE foodbank SET latest_need_id = 701 WHERE id = 2;
+    `);
+    const xml = await (await get("/api/2/donationpoints/search/?lat_lng=51.03,-1.79&format=xml")).text();
+    expect(xml).toContain("<url>https://tesco.invalid/store/?utm_source=spam</url>");
+    const yaml = await (await get("/api/2/donationpoints/search/?lat_lng=51.03,-1.79&format=yaml")).text();
+    expect(yaml).toMatch(/^ {2}url: null$/m);
+  });
+});
+
+// ===========================================================================
 // full_name -- github #96
 // ===========================================================================
 // The parent food bank's display name: `foodbank_full_name` beside the bare
