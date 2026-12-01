@@ -37,7 +37,6 @@ import { wfbnConstituencyGeojson, wfbnFoodbankGeojson, wfbnFoodbankLocationGeojs
 import { wfbnConstituencies, wfbnConstituency, wfbnMpPhotoRedirect } from "./routes/wfbn/constituencies";
 import { wfbnFoodbankUpdates } from "./routes/wfbn/updates";
 import { wfbnFoodbankHit } from "./routes/wfbn/hit";
-import { appView } from "./routes/appView";
 import { wfbnFoodbankDonationpointFavicon, wfbnFoodbankFavicon } from "./routes/wfbn/favicon";
 import { wfbnFoodbankScreenshot } from "./routes/wfbn/screenshot";
 import { wfbnWebpushConfig, wfbnWebpushSubscribe, wfbnWebpushUnsubscribe } from "./routes/wfbn/webpush";
@@ -401,9 +400,6 @@ app.all("/needs/webpush/subscribe/:slug/", wfbnWebpushSubscribe);
 app.all("/needs/webpush/unsubscribe/:slug/", wfbnWebpushUnsubscribe);
 app.post("/needs/mobsub/", wfbnMobsub);
 app.post("/needs/mobsub/delete/", wfbnDeleteMobsub);
-// The apps' screen views, sent on to fivebar (routes/appView.ts). New, not a
-// Django port, and like mobsub never under a language prefix.
-app.post("/app/view/", appView);
 
 // givefood `index` (GET /, i18n-patterned same as wfbn:index above).
 app.get("/", publicIndex);

@@ -1,6 +1,5 @@
 // fivebar server events: counting calls to something with no pages to put
-// the tally.js tag on -- here, the MCP server's tool calls (routes/mcp.ts),
-// and the apps' screen views (routes/appView.ts), each for its own site.
+// the tally.js tag on -- here, the MCP server's tool calls (routes/mcp.ts).
 // https://fiveb.ar/docs/server-events
 //
 // Each call becomes a pageview of its name on the givefood.org.uk dashboard,
@@ -29,20 +28,17 @@ export interface ServerEvent {
   name: string;
   props?: Record<string, string | number>;
   ip?: string;
-  // The caller's id, which fivebar makes the visitor code from in place of the
-  // IP address and user agent. fivebar refuses an event with neither ip nor id.
-  id?: string;
   user_agent?: string;
   client?: string;
   server_timing?: string;
 }
 
-export async function sendServerEvent(token: string, event: ServerEvent, site: string = FIVEBAR_SITE): Promise<void> {
+export async function sendServerEvent(token: string, event: ServerEvent): Promise<void> {
   try {
     const res = await fetch(FIVEBAR_EVENTS_URL, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ ...event, site }),
+      body: JSON.stringify({ ...event, site: FIVEBAR_SITE }),
       signal: AbortSignal.timeout(2000),
     });
     // 202 is the only success. Anything else is logged with fivebar's own

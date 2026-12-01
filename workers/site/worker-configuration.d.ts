@@ -55,6 +55,4 @@ export interface Env {
   // Optional: lib/fivebar.ts sends nothing without it. Not in wrangler.jsonc's
   // secrets.required, so a deploy never fails for want of it.
   FIVEBAR_TOKEN?: string;
-  // Optional too: routes/appView.ts answers but sends nothing without it.
-  FIVEBAR_APPS_TOKEN?: string;
 }
