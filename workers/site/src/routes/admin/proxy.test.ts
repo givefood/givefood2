@@ -1577,13 +1577,14 @@ describe("adminProxy -- rewriting the anchors", () => {
   });
 
   // The proxy origin comes from the request, not from a constant, so the
-  // preview works on a preview deployment and on localhost as well as on
-  // production. A hard-coded www.givefood.org.uk would send an admin working
-  // against a staging Worker to production's proxy, with production's data.
+  // preview works on beta as well as on www. A hard-coded www.givefood.org.uk
+  // would send an admin working on beta to the other host's proxy. (The admin
+  // only answers on the hostnames Access fronts -- lib/adminAuth.ts's
+  // ADMIN_HOSTNAMES -- so beta is the other origin this can be.)
   it("builds the proxy link from the request's own origin", async () => {
     willReply(() => html(`<a href="/x">x</a>`));
     const res = await app.fetch(
-      new Request("https://givefood-beta.example.workers.dev/admin/proxy/?foodbank=salisbury&field=url", {
+      new Request("https://beta.givefood.org.uk/admin/proxy/?foodbank=salisbury&field=url", {
         headers: adminAccessHeaders(),
       }),
       env(),
@@ -1592,7 +1593,7 @@ describe("adminProxy -- rewriting the anchors", () => {
     await res.text();
 
     expect(rewrittenLinks()[0]!.after.href).toBe(
-      `https://givefood-beta.example.workers.dev/admin/proxy/?foodbank=salisbury&field=url&target=${encodeURIComponent("https://salisbury.foodbank.org.uk/x")}`,
+      `https://beta.givefood.org.uk/admin/proxy/?foodbank=salisbury&field=url&target=${encodeURIComponent("https://salisbury.foodbank.org.uk/x")}`,
     );
   });
 

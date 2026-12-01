@@ -193,6 +193,14 @@ export async function verifyAccessJwt(token: string, teamDomain: string, aud: st
   return payload;
 }
 
+// The hostnames the Access application fronts. A request for any other host
+// (the workers.dev address, a preview URL) never passed through Access, so a
+// token on it was put there by whoever sent the request -- and Access's own
+// sign-out and session revocation cannot reach it. Refused outright, even
+// with a correctly signed token, so a leaked token is only ever good where
+// Access can still turn it away.
+export const ADMIN_HOSTNAMES: readonly string[] = ["www.givefood.org.uk", "beta.givefood.org.uk"];
+
 export function isAdminEmail(email: string): boolean {
   return ADMIN_EMAILS.includes(email.trim().toLowerCase());
 }
@@ -216,6 +224,11 @@ export async function getAdminSession(c: Context<AppEnv>): Promise<AdminSessionD
 
   const token = c.req.header(ACCESS_JWT_HEADER);
   if (!token) return null;
+
+  if (!ADMIN_HOSTNAMES.includes(new URL(c.req.url).hostname.toLowerCase())) {
+    console.log("admin: refused an Access token on a hostname Access does not front");
+    return null;
+  }
 
   let claims: AccessJwtClaims | null;
   try {

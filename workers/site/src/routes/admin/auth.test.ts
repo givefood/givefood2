@@ -32,7 +32,21 @@ describe("/auth/ redirects", () => {
   });
 
   it("never redirects off-site", async () => {
-    for (const next of ["https://evil.example/", "//evil.example/", "/\\evil.example/", "javascript:alert(1)"]) {
+    // The tab and newline cases are the ones a prefix check misses: browsers
+    // strip both from a Location before resolving it, so "/\t/evil.example"
+    // lands on //evil.example. A newline would also make Headers.set throw.
+    for (const next of [
+      "https://evil.example/",
+      "//evil.example/",
+      "/\\evil.example/",
+      "javascript:alert(1)",
+      "/\t/evil.example",
+      "/\t\\evil.example",
+      "/\n/evil.example",
+      "/admin//evil.example",
+      "/admin/\t/evil.example",
+      "/elsewhere/",
+    ]) {
       expect((await get(`/auth/?next=${encodeURIComponent(next)}`)).headers.get("Location")).toBe("/admin/");
     }
   });
@@ -45,8 +59,12 @@ describe("/auth/ redirects", () => {
 });
 
 describe("safeNextPath", () => {
-  it("keeps same-origin paths only", () => {
+  it("keeps admin paths only", () => {
     expect(safeNextPath("/admin/x/")).toBe("/admin/x/");
+    expect(safeNextPath("/admin")).toBe("/admin");
+    expect(safeNextPath("/admin/foodbanks/?sort=-edited&page=2")).toBe("/admin/foodbanks/?sort=-edited&page=2");
+    expect(safeNextPath("/needs/")).toBe("/admin/");
+    expect(safeNextPath("/administrator")).toBe("/admin/");
     expect(safeNextPath(undefined)).toBe("/admin/");
     expect(safeNextPath("admin/")).toBe("/admin/");
   });

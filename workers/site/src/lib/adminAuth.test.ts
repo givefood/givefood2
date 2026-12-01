@@ -26,9 +26,9 @@ const execCtx = { waitUntil: () => {}, passThroughOnException: () => {} } as unk
 const app = new Hono<AppEnv>();
 app.get("/admin/x/", async (c) => c.json(await getAdminSession(c)));
 
-async function sessionFor(token: string | null, env: Record<string, unknown> = accessEnv): Promise<unknown> {
+async function sessionFor(token: string | null, env: Record<string, unknown> = accessEnv, origin = "https://www.givefood.org.uk"): Promise<unknown> {
   const headers: Record<string, string> = token === null ? {} : { [ACCESS_JWT_HEADER]: token };
-  const res = await app.fetch(new Request("https://www.givefood.org.uk/admin/x/", { headers }), env as unknown as AppEnv["Bindings"], execCtx);
+  const res = await app.fetch(new Request(`${origin}/admin/x/`, { headers }), env as unknown as AppEnv["Bindings"], execCtx);
   return res.json();
 }
 
@@ -68,6 +68,18 @@ describe("ADMIN_EMAILS", () => {
 describe("getAdminSession", () => {
   it("signs in the admin from the token Access attached", async () => {
     expect(await sessionFor(ADMIN_ACCESS_JWT)).toEqual({ email: "jason@givefood.org.uk", name: "jason@givefood.org.uk", givenName: "Jason", picture: "" });
+  });
+
+  it("accepts the admin's token on the hostnames Access fronts", async () => {
+    expect(await sessionFor(ADMIN_ACCESS_JWT, accessEnv, "https://beta.givefood.org.uk")).toMatchObject({ email: "jason@givefood.org.uk" });
+  });
+
+  it("refuses even a valid admin token on a hostname Access does not front", async () => {
+    // workers.dev and preview URLs: nothing there can revoke a token, so a
+    // leaked one must not work there.
+    for (const origin of ["https://givefood2.example.workers.dev", "https://abc123-givefood2.example.workers.dev", "https://givefood.org.uk", "http://localhost:8787"]) {
+      expect(await sessionFor(ADMIN_ACCESS_JWT, accessEnv, origin)).toBeNull();
+    }
   });
 
   it("refuses a request with no token at all", async () => {

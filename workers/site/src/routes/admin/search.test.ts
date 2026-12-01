@@ -516,7 +516,7 @@ function seedWorld(): void {
 // the navbar box. `async` rather than a bare return because Hono types
 // app.request() as `Response | Promise<Response>`.
 async function get(path = SEARCH_PATH): Promise<Response> {
-  return app.request(path, { headers: adminAccessHeaders() }, env, execCtx);
+  return app.request(`https://www.givefood.org.uk${path}`, { headers: adminAccessHeaders() }, env, execCtx);
 }
 
 function lastRender(): { template: string; context: Record<string, unknown> } {
@@ -634,7 +634,7 @@ describe("the route registration", () => {
   // method to protect, and adding a token to a search box would put the
   // maintainer's query in the browser history and the token with it.
   it("refuses a POST, and runs no query on the way to refusing it", async () => {
-    const res = await app.request(SEARCH_PATH, { method: "POST", body: new URLSearchParams({ q: "salisbury" }), headers: adminAccessHeaders() }, env, execCtx);
+    const res = await app.request(`https://www.givefood.org.uk${SEARCH_PATH}`, { method: "POST", body: new URLSearchParams({ q: "salisbury" }), headers: adminAccessHeaders() }, env, execCtx);
 
     expect(res.status).toBe(404);
     expect(mocks.renderCalls).toEqual([]);
@@ -654,7 +654,7 @@ describe("auth", () => {
   // in production. A handler that ran before the auth check would hand both
   // away to anyone who could spell the URL.
   it("refuses a request with no Access token, and never touches the database", async () => {
-    const res = await app.request(`${SEARCH_PATH}?q=salisbury`, {}, env, execCtx);
+    const res = await app.request(`https://www.givefood.org.uk${SEARCH_PATH}?q=salisbury`, {}, env, execCtx);
 
     expect(res.status).toBe(403);
     expect(res.headers.get("location")).toBeNull();
@@ -674,7 +674,7 @@ describe("auth", () => {
     ["that has expired", () => signAccessJwt({ exp: 946684800 + 60 })],
     ["for an address that is not the admin's", () => signAccessJwt({ email: "someone@givefood.org.uk" })],
   ])("refuses a token %s", async (_label, token) => {
-    const res = await app.request(`${SEARCH_PATH}?q=salisbury`, { headers: { [ACCESS_JWT_HEADER]: await token() } }, env, execCtx);
+    const res = await app.request(`https://www.givefood.org.uk${SEARCH_PATH}?q=salisbury`, { headers: { [ACCESS_JWT_HEADER]: await token() } }, env, execCtx);
 
     expect(res.status).toBe(403);
     // Only the site's 403 page is rendered -- never admin/search.njk.
@@ -1048,7 +1048,7 @@ describe("the response must never be cached", () => {
   // -- the plausible edit, since it is what pageCacheControl.ts:127 legitimately
   // does one mount above. The 200 above stays green through it; only this fails.
   it("marks the auth refusal uncacheable too", async () => {
-    const res = await app.request(`${SEARCH_PATH}?q=salisbury`, {}, env, execCtx);
+    const res = await app.request(`https://www.givefood.org.uk${SEARCH_PATH}?q=salisbury`, {}, env, execCtx);
 
     expect(res.status).toBe(403);
     expect(res.headers.get("cache-control")).toBe("private, no-store, max-age=0, must-revalidate");

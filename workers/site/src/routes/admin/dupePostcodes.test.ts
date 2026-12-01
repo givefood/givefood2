@@ -339,7 +339,7 @@ function seedDuplicatedPostcodes(count: number): void {
 // types app.request() as `Response | Promise<Response>`, which is not
 // assignable to Promise<Response> on its own.
 async function get(path = DUPE_PATH, headers: Record<string, string> = {}): Promise<Response> {
-  return app.request(path, { headers: { ...adminAccessHeaders(), ...headers } }, env, execCtx);
+  return app.request(`https://www.givefood.org.uk${path}`, { headers: { ...adminAccessHeaders(), ...headers } }, env, execCtx);
 }
 
 // The context the handler handed the template -- what the admin's browser is
@@ -443,7 +443,7 @@ describe("the route registration", () => {
   // to a POST is a refusal rather than a write. No CSRF token is involved
   // because there is no accepted mutating method to protect.
   it("refuses a POST, and runs no query on the way to refusing it", async () => {
-    const res = await app.request(DUPE_PATH, { method: "POST", headers: adminAccessHeaders() }, env, execCtx);
+    const res = await app.request(`https://www.givefood.org.uk${DUPE_PATH}`, { method: "POST", headers: adminAccessHeaders() }, env, execCtx);
 
     expect(res.status).toBe(404);
     expect(mocks.renderCalls).toEqual([]);
@@ -463,7 +463,7 @@ describe("auth", () => {
   // reached rarely), so a handler that ran before the auth check would let
   // anyone on the internet spend that scan at will.
   it("refuses a request with no Access token, and never touches the database", async () => {
-    const res = await app.request(DUPE_PATH, {}, env, execCtx);
+    const res = await app.request(`https://www.givefood.org.uk${DUPE_PATH}`, {}, env, execCtx);
 
     expect(res.status).toBe(403);
     expect(res.headers.get("location")).toBeNull();
@@ -481,7 +481,7 @@ describe("auth", () => {
     ["that has expired", () => signAccessJwt({ exp: 946684800 + 60 })],
     ["for an address that is not the admin's", () => signAccessJwt({ email: "someone@givefood.org.uk" })],
   ])("refuses a token %s", async (_label, token) => {
-    const res = await app.request(DUPE_PATH, { headers: { [ACCESS_JWT_HEADER]: await token() } }, env, execCtx);
+    const res = await app.request(`https://www.givefood.org.uk${DUPE_PATH}`, { headers: { [ACCESS_JWT_HEADER]: await token() } }, env, execCtx);
 
     expect(res.status).toBe(403);
     expect(mocks.renderCalls.map((call) => call.template)).toEqual(["403.njk"]);
