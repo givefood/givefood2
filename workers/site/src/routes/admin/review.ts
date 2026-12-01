@@ -155,7 +155,15 @@ async function decide(c: Context<AppEnv>, db: Db, item: ReviewItem, action: Acti
     if (!(await setReviewItemStatus(db, item.id, "accepted", "undone", by))) return { error: "Already undone" };
     // Conditional on the value just read, so an edit landing in between is
     // not overwritten either. old_value is the exact value Accept replaced.
-    if (!(await setFoodbankFieldIfUnchanged(db, foodbank.id, field, current, item.old_value ?? ""))) {
+    let written: boolean;
+    try {
+      written = await setFoodbankFieldIfUnchanged(db, foodbank.id, field, current, item.old_value ?? "");
+    } catch (err) {
+      console.error("review: undoing a change failed", err);
+      await setReviewItemStatus(db, item.id, "undone", "accepted", by);
+      return { error: "The database refused the change, so nothing was saved" };
+    }
+    if (!written) {
       await setReviewItemStatus(db, item.id, "undone", "accepted", by);
       return { error: "The field has been changed again since, so it was left alone" };
     }

@@ -220,6 +220,15 @@ describe("accepting a change", () => {
     expect(foodbank("abingdon").network).toBe("Trussell");
   });
 
+  it("goes back to pending, and says so, when the database refuses the write", async () => {
+    const [id] = await insertReviewItems(session, 1, "b1", [phoneChange]);
+    db.exec("CREATE TRIGGER refuse BEFORE UPDATE ON foodbank BEGIN SELECT RAISE(ABORT, 'refused'); END");
+    const res = await post(`/admin/review/item/${id}/accept/`, { htmx: true });
+    expect(await res.text()).toContain("refused the change");
+    expect(foodbank("abingdon").phone_number).toBe("01234567890");
+    expect(item(id!).status).toBe("pending");
+  });
+
   it("applies once however many times Accept arrives", async () => {
     const [id] = await insertReviewItems(session, 1, "b1", [phoneChange, { kind: "flag", title: "pending" }]);
     await post(`/admin/review/item/${id}/accept/`, { htmx: true });
@@ -367,6 +376,16 @@ describe("undo", () => {
     expect(item(id!)).toMatchObject({ old_value: "01234567890", new_value: "01234000000" });
     await post(`/admin/review/item/${id}/undo/`, { htmx: true });
     expect(foodbank("abingdon").phone_number).toBe("01234567890");
+  });
+
+  it("stays accepted, and says so, when the database refuses the write", async () => {
+    const [id] = await insertReviewItems(session, 1, "b1", [phoneChange]);
+    await post(`/admin/review/item/${id}/accept/`, { htmx: true });
+    db.exec("CREATE TRIGGER refuse BEFORE UPDATE ON foodbank BEGIN SELECT RAISE(ABORT, 'refused'); END");
+    const res = await post(`/admin/review/item/${id}/undo/`, { htmx: true });
+    expect(await res.text()).toContain("refused the change");
+    expect(foodbank("abingdon").phone_number).toBe("01234000000");
+    expect(item(id!).status).toBe("accepted");
   });
 
   it("shows a finished food bank's last batch so the undo button can be reached", async () => {
