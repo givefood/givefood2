@@ -42,6 +42,8 @@
     {% if pending %}
     <form method="post" action="/admin/review/{{ foodbank.slug }}/accept-all/" id="review-accept-all">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {# The ids this page shows: Accept all accepts these and nothing filed since. #}
+      {% for item in items %}{% if item.status == "pending" and item.kind != "flag" %}<input type="hidden" name="item" value="{{ item.id }}">{% endif %}{% endfor %}
       <button type="submit" class="button is-success is-light" hx-post="/admin/review/{{ foodbank.slug }}/accept-all/" hx-include="closest form" hx-swap="none">Accept all changes <kbd>Shift+A</kbd></button>
       <span class="is-size-7 has-text-grey ml-2">Flags stay until you dismiss them.</span>
     </form>
@@ -95,22 +97,37 @@
     var n = Math.min(list.length - 1, Math.max(0, i + delta));
     select(list[n]);
   }
+  // click() first, then disable: a disabled button ignores click(), so the
+  // other order would grey the button out and send nothing. Disabling after
+  // still stops a second keypress before htmx swaps the row.
+  function fire(btn) {
+    if (!btn || btn.disabled) return false;
+    btn.click();
+    btn.disabled = true;
+    return true;
+  }
   function press(attr) {
     var cur = selected(), btn = cur && cur.querySelector("[" + attr + "]");
-    if (btn && !btn.disabled) { lastId = cur.id; btn.disabled = true; btn.click(); }
+    if (btn && !btn.disabled) { lastId = cur.id; fire(btn); }
   }
   document.addEventListener("keydown", function (e) {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     var t = e.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
-    if (e.key === "j") { move(1); e.preventDefault(); }
-    else if (e.key === "k") { move(-1); e.preventDefault(); }
-    else if (e.key === "a") { press("data-review-accept"); e.preventDefault(); }
-    else if (e.key === "r") { press("data-review-reject"); e.preventDefault(); }
-    else if (e.key === "u") { press("data-review-undo"); e.preventDefault(); }
-    else if (e.key === "o") { var s = selected() && selected().querySelector("[data-review-source]"); if (s) window.open(s.href, "_blank", "noopener"); e.preventDefault(); }
-    else if (e.key === "A") { var f = document.querySelector("#review-accept-all button"); if (f && !f.disabled) { f.disabled = true; f.click(); } e.preventDefault(); }
-    else if (e.key === "n" && nextUrl) { window.location.href = nextUrl; e.preventDefault(); }
+    // Lower-cased, with Shift tested on its own: Caps Lock turns a plain "a"
+    // into e.key "A", which must still mean accept this one, not accept all.
+    var key = (e.key || "").toLowerCase();
+    if (e.shiftKey) {
+      if (key === "a") { fire(document.querySelector("#review-accept-all button")); e.preventDefault(); }
+      return;
+    }
+    if (key === "j") { move(1); e.preventDefault(); }
+    else if (key === "k") { move(-1); e.preventDefault(); }
+    else if (key === "a") { press("data-review-accept"); e.preventDefault(); }
+    else if (key === "r") { press("data-review-reject"); e.preventDefault(); }
+    else if (key === "u") { press("data-review-undo"); e.preventDefault(); }
+    else if (key === "o") { var s = selected() && selected().querySelector("[data-review-source]"); if (s) window.open(s.href, "_blank", "noopener"); e.preventDefault(); }
+    else if (key === "n" && nextUrl) { window.location.href = nextUrl; e.preventDefault(); }
   });
   // After a decision swaps an item in, move on to the next pending one.
   document.body.addEventListener("htmx:afterSettle", function () {

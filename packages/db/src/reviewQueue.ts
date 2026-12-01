@@ -130,7 +130,9 @@ export interface ReviewQueueTotals {
 
 export async function getReviewQueueTotals(session: Session): Promise<ReviewQueueTotals> {
   const row = await session
-    .prepare("SELECT COUNT(DISTINCT foodbank_id) AS foodbanks, COUNT(*) AS items FROM review_item WHERE status = 'pending'")
+    .prepare(
+      "SELECT COUNT(DISTINCT r.foodbank_id) AS foodbanks, COUNT(*) AS items FROM review_item r JOIN foodbank f ON f.id = r.foodbank_id WHERE r.status = 'pending'",
+    )
     .first<ReviewQueueTotals>();
   return { foodbanks: row?.foodbanks ?? 0, items: row?.items ?? 0 };
 }
@@ -138,10 +140,46 @@ export async function getReviewQueueTotals(session: Session): Promise<ReviewQueu
 // Moves one item from `from` to `to`, and only from `from`: two tabs pressing
 // Accept on the same item, or an Accept arriving after an Undo, cannot both
 // take effect. Returns whether this call made the change.
-export async function setReviewItemStatus(session: Session, id: number, from: ReviewStatus, to: ReviewStatus, decidedBy: string): Promise<boolean> {
+//
+// `values`, when given, also records the exact values an Accept is about to
+// swap: the stored value it replaces and the cleaned value it writes. Undo
+// restores the first and only while the field still holds the second, so it
+// puts back what the food bank really had, not Claude's spelling of it.
+export async function setReviewItemStatus(
+  session: Session,
+  id: number,
+  from: ReviewStatus,
+  to: ReviewStatus,
+  decidedBy: string,
+  values?: { oldValue: string | null; newValue: string | null },
+): Promise<boolean> {
+  const result = values
+    ? await session
+        .prepare("UPDATE review_item SET status = ?, decided = ?, decided_by = ?, old_value = ?, new_value = ? WHERE id = ? AND status = ?")
+        .bind(to, pyNow(), decidedBy, values.oldValue, values.newValue, id, from)
+        .run()
+    : await session
+        .prepare("UPDATE review_item SET status = ?, decided = ?, decided_by = ? WHERE id = ? AND status = ?")
+        .bind(to, pyNow(), decidedBy, id, from)
+        .run();
+  return (result.meta?.changes ?? 0) > 0;
+}
+
+const FIELD_NAME_RE = /^[a-z_]+$/;
+
+// Sets one food bank field, but only if it still holds exactly `expected`
+// (NULL and empty alike), stamping edited and modified as the edit form does.
+// The comparison is in the UPDATE itself, so an edit that lands between the
+// caller's read and this write is never overwritten: the write simply does
+// not happen, and the caller is told. `field` must come from the caller's own
+// allowlist; the pattern here is only a backstop against interpolating
+// anything else into the SQL.
+export async function setFoodbankFieldIfUnchanged(session: Session, foodbankId: number, field: string, expected: string | null, value: string): Promise<boolean> {
+  if (!FIELD_NAME_RE.test(field)) throw new Error(`refusing to update unexpected column: ${field}`);
+  const now = pyNow();
   const result = await session
-    .prepare("UPDATE review_item SET status = ?, decided = ?, decided_by = ? WHERE id = ? AND status = ?")
-    .bind(to, pyNow(), decidedBy, id, from)
+    .prepare(`UPDATE foodbank SET ${field} = ?, modified = ?, edited = ? WHERE id = ? AND COALESCE(${field}, '') = ?`)
+    .bind(value, now, now, foodbankId, expected ?? "")
     .run();
   return (result.meta?.changes ?? 0) > 0;
 }

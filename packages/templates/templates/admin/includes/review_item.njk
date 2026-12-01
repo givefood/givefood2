@@ -47,7 +47,7 @@
         <th class="has-text-grey">New</th>
         <td><ins><strong>{% if item.new_value %}{% if item.is_url %}<a href="{{ item.new_value }}" target="_blank" rel="noopener">{{ item.new_value }}</a>{% else %}{{ item.new_value }}{% endif %}{% else %}<em class="has-text-grey">empty</em>{% endif %}</strong></ins></td>
       </tr>
-      {% if item.status == "pending" and item.current_value != item.old_value and (item.current_value or item.old_value) %}
+      {% if item.status == "pending" and item.changed_since %}
       <tr>
         <th class="has-text-warning-dark">Now</th>
         <td>{{ item.current_value or "empty" }} <span class="has-text-grey">(changed since Claude looked)</span></td>

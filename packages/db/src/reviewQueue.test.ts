@@ -9,8 +9,10 @@ import {
   getReviewQueue,
   getReviewQueueTotals,
   insertReviewItems,
+  setFoodbankFieldIfUnchanged,
   setReviewItemStatus,
 } from "./reviewQueue";
+import { deleteFoodbankCascade } from "./foodbankAdmin";
 import type { Session } from "./types";
 
 // The review queue's storage, against the real migrated schema: the CHECK
@@ -118,5 +120,40 @@ describe("setReviewItemStatus", () => {
   it("is refused by the database for an unknown status", async () => {
     const [id] = await insertReviewItems(session, 1, "b1", [change]);
     await expect(setReviewItemStatus(session, id!, "pending", "approved" as never, "x")).rejects.toThrow();
+  });
+});
+
+describe("setFoodbankFieldIfUnchanged", () => {
+  const phone = () => (db.prepare("SELECT phone_number, edited FROM foodbank WHERE id = 1").get() as { phone_number: string | null; edited: string });
+
+  it("writes and stamps edited when the field still holds the expected value", async () => {
+    db.prepare("UPDATE foodbank SET phone_number = '01234567890' WHERE id = 1").run();
+    expect(await setFoodbankFieldIfUnchanged(session, 1, "phone_number", "01234567890", "01234000000")).toBe(true);
+    expect(phone().phone_number).toBe("01234000000");
+    expect(phone().edited).not.toBe("2020-01-01 00:00:00.000000");
+  });
+
+  it("writes nothing when someone saved the field in between", async () => {
+    db.prepare("UPDATE foodbank SET phone_number = '07000000000' WHERE id = 1").run();
+    expect(await setFoodbankFieldIfUnchanged(session, 1, "phone_number", "01234567890", "01234000000")).toBe(false);
+    expect(phone().phone_number).toBe("07000000000");
+  });
+
+  it("treats NULL and empty alike", async () => {
+    db.prepare("UPDATE foodbank SET rss_url = NULL WHERE id = 1").run();
+    expect(await setFoodbankFieldIfUnchanged(session, 1, "rss_url", "", "https://example.org/feed")).toBe(true);
+  });
+
+  it("refuses a column name that could carry SQL", async () => {
+    await expect(setFoodbankFieldIfUnchanged(session, 1, "phone_number = 1; --", "", "x")).rejects.toThrow(/unexpected column/);
+  });
+});
+
+describe("deleting a food bank", () => {
+  it("takes its proposals with it, so a reused id inherits nothing", async () => {
+    await insertReviewItems(session, 1, "b1", [change]);
+    await deleteFoodbankCascade(session, 1);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM review_item").get()).toEqual({ n: 0 });
+    expect(await getReviewQueueTotals(session)).toEqual({ foodbanks: 0, items: 0 });
   });
 });

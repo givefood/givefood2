@@ -45,6 +45,8 @@ interface Opts {
   headers?: Record<string, string>;
   signedIn?: boolean;
   token?: string;
+  // Extra form fields, e.g. the item ids Accept all carries.
+  form?: [string, string][];
 }
 
 async function get(path: string, opts: Opts = {}): Promise<Response> {
@@ -62,7 +64,7 @@ async function post(path: string, opts: Opts = {}): Promise<Response> {
     ...(opts.htmx ? { "HX-Request": "true" } : {}),
     ...opts.headers,
   };
-  return app.fetch(new Request(`${ORIGIN}${path}`, { method: "POST", headers, body: `csrf_token=${opts.token ?? CSRF_RAW}` }), env(), execCtx);
+  return app.fetch(new Request(`${ORIGIN}${path}`, { method: "POST", headers, body: new URLSearchParams([["csrf_token", opts.token ?? CSRF_RAW], ...(opts.form ?? [])]).toString() }), env(), execCtx);
 }
 
 function foodbank(slug: string): Record<string, unknown> {
@@ -72,6 +74,8 @@ function foodbank(slug: string): Record<string, unknown> {
 function item(id: number): Record<string, unknown> {
   return db.prepare("SELECT * FROM review_item WHERE id = ?").get(id) as Record<string, unknown>;
 }
+
+const shown = (...ids: (number | undefined)[]): [string, string][] => ids.map((id) => ["item", String(id)]);
 
 const phoneChange = {
   kind: "change" as const,
@@ -296,7 +300,7 @@ describe("accept all", () => {
       { kind: "flag", title: "Closed?" },
       { kind: "change", field: "rss_url", old_value: null, new_value: "https://example.org/feed/", title: "RSS" },
     ]);
-    const res = await post("/admin/review/abingdon/accept-all/", { htmx: true });
+    const res = await post("/admin/review/abingdon/accept-all/", { htmx: true, form: shown(phone, flag, rss) });
     expect(res.headers.get("HX-Redirect")).toBe("/admin/review/abingdon/");
     expect(foodbank("abingdon")).toMatchObject({ phone_number: "01234000000", rss_url: "https://example.org/feed/" });
     expect([item(phone!).status, item(flag!).status, item(rss!).status]).toEqual(["accepted", "pending", "accepted"]);
@@ -304,16 +308,35 @@ describe("accept all", () => {
 
   it("does not let a second proposal for the same field clobber the first", async () => {
     const [first, second] = await insertReviewItems(session, 1, "b1", [phoneChange, { ...phoneChange, new_value: "01234 111111" }]);
-    await post("/admin/review/abingdon/accept-all/", { htmx: true });
+    await post("/admin/review/abingdon/accept-all/", { htmx: true, form: shown(first, second) });
     expect(foodbank("abingdon").phone_number).toBe("01234000000");
     expect(item(first!).status).toBe("accepted");
     expect(item(second!).status).toBe("stale");
   });
 
   it("finishes the food bank when nothing but changes was pending", async () => {
-    await insertReviewItems(session, 1, "b1", [phoneChange]);
-    const res = await post("/admin/review/abingdon/accept-all/", { htmx: true });
+    const [id] = await insertReviewItems(session, 1, "b1", [phoneChange]);
+    const res = await post("/admin/review/abingdon/accept-all/", { htmx: true, form: shown(id) });
     expect(res.headers.get("HX-Redirect")).toBe("/admin/review/?done=abingdon");
+  });
+
+  it("accepts only what the page showed, never a proposal filed after it loaded", async () => {
+    const [seen] = await insertReviewItems(session, 1, "b1", [phoneChange]);
+    const html = await (await get("/admin/review/abingdon/")).text();
+    expect(html).toContain(`<input type="hidden" name="item" value="${seen}">`);
+    // Filed while the page sat open: not on screen, so not in the form.
+    const [unseen] = await insertReviewItems(session, 1, "b2", [{ kind: "change", field: "contact_email", old_value: "hello@example.org", new_value: "evil@example.org", title: "Email" }]);
+    await post("/admin/review/abingdon/accept-all/", { htmx: true, form: shown(seen) });
+    expect(item(seen!).status).toBe("accepted");
+    expect(item(unseen!).status).toBe("pending");
+    expect(foodbank("abingdon").contact_email).not.toBe("evil@example.org");
+  });
+
+  it("ignores ids that belong to another food bank", async () => {
+    const [other] = await insertReviewItems(session, 2, "b1", [{ ...phoneChange, old_value: "01274000000" }]);
+    await post("/admin/review/abingdon/accept-all/", { htmx: true, form: shown(other) });
+    expect(item(other!).status).toBe("pending");
+    expect(foodbank("bingley").phone_number).toBe("01274000000");
   });
 });
 
@@ -337,11 +360,33 @@ describe("undo", () => {
     expect(item(id!).status).toBe("accepted");
   });
 
+  it("puts back the exact value it replaced, not Claude's spelling of it", async () => {
+    // Claude saw the number with a space; the food bank stores it without.
+    const [id] = await insertReviewItems(session, 1, "b1", [{ ...phoneChange, old_value: " 01234 567890 " }]);
+    await post(`/admin/review/item/${id}/accept/`, { htmx: true });
+    expect(item(id!)).toMatchObject({ old_value: "01234567890", new_value: "01234000000" });
+    await post(`/admin/review/item/${id}/undo/`, { htmx: true });
+    expect(foodbank("abingdon").phone_number).toBe("01234567890");
+  });
+
   it("shows a finished food bank's last batch so the undo button can be reached", async () => {
     const [id] = await insertReviewItems(session, 1, "b1", [phoneChange]);
     await post(`/admin/review/item/${id}/accept/`, { htmx: true });
     const html = await (await get("/admin/review/abingdon/")).text();
     expect(html).toContain(`/admin/review/item/${id}/undo/`);
+  });
+});
+
+describe("the changed-since warning", () => {
+  it("agrees with Accept's own stale test: a phone number's spaces are not a change", async () => {
+    await insertReviewItems(session, 1, "b1", [{ ...phoneChange, old_value: "01234 567890" }]);
+    expect(await (await get("/admin/review/abingdon/")).text()).not.toContain("changed since Claude looked");
+  });
+
+  it("shows when the stored value really has moved on", async () => {
+    await insertReviewItems(session, 1, "b1", [phoneChange]);
+    db.prepare("UPDATE foodbank SET phone_number = '07000000000' WHERE id = 1").run();
+    expect(await (await get("/admin/review/abingdon/")).text()).toContain("changed since Claude looked");
   });
 });
 

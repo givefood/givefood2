@@ -8,8 +8,8 @@ import {
   getReviewQueue,
   getReviewQueueTotals,
   setReviewItemStatus,
+  setFoodbankFieldIfUnchanged,
   touchFoodbank,
-  updateFoodbankFields,
   type ReviewItem,
 } from "@givefood/db";
 import { render } from "@givefood/templates";
@@ -63,17 +63,22 @@ interface ItemView extends ReviewItem {
   label: string;
   is_url: boolean;
   current_value: string | null;
+  // The server's own stale test, so the page's "changed since Claude looked"
+  // warning agrees with what Accept will do.
+  changed_since: boolean;
   message?: string | null;
 }
 
 function itemView(item: ReviewItem, foodbank: Record<string, unknown>, message: string | null = null): ItemView {
   const field = item.field ?? "";
   const reviewable = isReviewableField(field);
+  const current = item.kind === "change" && reviewable ? ((foodbank[field] as string | null) ?? null) : null;
   return {
     ...item,
     label: reviewable ? FIELD_LABELS[field] : field,
     is_url: URL_FIELDS.has(field) || /^https?:\/\//.test(item.new_value ?? ""),
-    current_value: item.kind === "change" && reviewable ? ((foodbank[field] as string | null) ?? null) : null,
+    current_value: current,
+    changed_since: item.kind === "change" && reviewable && !sameFieldValue(field, current, item.old_value),
     message,
   };
 }
@@ -148,7 +153,12 @@ async function decide(c: Context<AppEnv>, db: Db, item: ReviewItem, action: Acti
     const current = (foodbank as unknown as Record<string, string | null>)[field] ?? null;
     if (!sameFieldValue(field, current, item.new_value)) return { error: "The field has been changed again since, so it was left alone" };
     if (!(await setReviewItemStatus(db, item.id, "accepted", "undone", by))) return { error: "Already undone" };
-    await updateFoodbankFields(db, foodbank.id, { [field]: item.old_value ?? "" }, true);
+    // Conditional on the value just read, so an edit landing in between is
+    // not overwritten either. old_value is the exact value Accept replaced.
+    if (!(await setFoodbankFieldIfUnchanged(db, foodbank.id, field, current, item.old_value ?? ""))) {
+      await setReviewItemStatus(db, item.id, "undone", "accepted", by);
+      return { error: "The field has been changed again since, so it was left alone" };
+    }
     purge(c, foodbank.slug, foodbank.parliamentary_constituency_slug ?? null);
     return { status: "undone" };
   }
@@ -172,14 +182,21 @@ async function decide(c: Context<AppEnv>, db: Db, item: ReviewItem, action: Acti
   if (!cleaned.ok) return { error: cleaned.error };
   if (field === "contact_email" && !cleaned.value) return { error: "A food bank must have a contact email" };
 
-  if (!(await setReviewItemStatus(db, item.id, "pending", "accepted", by))) return { error: "Already decided" };
+  // The claim records exactly what is being swapped, for Undo.
+  if (!(await setReviewItemStatus(db, item.id, "pending", "accepted", by, { oldValue: current, newValue: cleaned.value }))) return { error: "Already decided" };
   if (!sameFieldValue(field, current, cleaned.value)) {
+    let written: boolean;
     try {
-      await updateFoodbankFields(db, foodbank.id, { [field]: cleaned.value }, true);
+      written = await setFoodbankFieldIfUnchanged(db, foodbank.id, field, current, cleaned.value);
     } catch (err) {
       console.error("review: applying a change failed", err);
       await setReviewItemStatus(db, item.id, "accepted", "pending", by);
       return { error: "The database refused the change, so nothing was saved" };
+    }
+    if (!written) {
+      // Someone saved this field between the read above and the write.
+      await setReviewItemStatus(db, item.id, "accepted", "stale", by);
+      return { status: "stale", message: "Not applied: the food bank's value changed while this was being accepted." };
     }
     purge(c, foodbank.slug, foodbank.parliamentary_constituency_slug ?? null);
   }
@@ -237,15 +254,22 @@ export async function adminReviewItemAction(c: Context<AppEnv>): Promise<Respons
 }
 
 // POST /admin/review/<slug>/accept-all/ -- every pending change and "nothing
-// to change" for this food bank. Flags are left for an explicit Dismiss: they
+// to change" for this food bank that the page showed. Flags are left for an explicit Dismiss: they
 // are the items that need a person to go and look.
 export async function adminReviewAcceptAll(c: Context<AppEnv>): Promise<Response> {
-  if (!(await checkCsrf(c))) return c.text("Forbidden", 403);
+  const body = await c.req.parseBody({ all: true });
+  const csrfToken = typeof body.csrf_token === "string" ? body.csrf_token : undefined;
+  if (!(await verifyCsrf(c, c.env.CSRF_SECRET, csrfToken))) return c.text("Forbidden", 403);
   const db = dbSession(c);
   let foodbank = await getFoodbankBySlug(db, c.req.param("slug")!);
   if (!foodbank) return c.notFound();
 
-  const items = (await getReviewItemsForFoodbank(db, foodbank.id)).filter((i) => i.status === "pending" && i.kind !== "flag");
+  // ONLY THE ITEMS THE PAGE SHOWED. The form carries the id of every pending
+  // item it rendered; anything filed since the page loaded is left pending
+  // for the maintainer to see, never accepted unseen.
+  const rawIds = body.item;
+  const shown = new Set((Array.isArray(rawIds) ? rawIds : rawIds === undefined ? [] : [rawIds]).map((v) => Number(v)).filter((n) => Number.isInteger(n)));
+  const items = (await getReviewItemsForFoodbank(db, foodbank.id)).filter((i) => i.status === "pending" && i.kind !== "flag" && shown.has(i.id));
   for (const item of items) {
     await decide(c, db, item, "accept", foodbank);
     // Re-read between items: two proposals for the same field must each see
