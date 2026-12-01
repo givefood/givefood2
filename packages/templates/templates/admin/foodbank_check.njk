@@ -257,7 +257,7 @@
           {# check.html:309 -- pop the real page out of the iframe. #}
           <a href="{{ page.url }}" target="_blank" rel="noopener" class="newwindow is-pulled-right"><img src="/static/img/newwindow.svg" alt="New window"></a>
           {% if page.found %}
-            <iframe class="preview-frame" src="/admin/proxy/?foodbank={{ foodbank.slug }}&amp;field={{ page.proxyField }}" style="width:100%;height:800px;border:none;" loading="lazy"></iframe>
+            <iframe class="preview-frame" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" src="/admin/proxy/?foodbank={{ foodbank.slug }}&amp;field={{ page.proxyField }}" style="width:100%;height:800px;border:none;" loading="lazy"></iframe>
           {% else %}
             <p>Could not fetch {{ page.url }}</p>
           {% endif %}

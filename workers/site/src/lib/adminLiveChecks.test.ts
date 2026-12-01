@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { charityRegister, checkUrl, decodeEntities, fetchPage, fsaEstablishment, placeDetails, postmarkBounces, readHtml, usableUrl } from "./adminLiveChecks";
+import { charityRegister, checkUrl, decodeBody, decodeEntities, fetchPage, fsaEstablishment, limiter, placeDetails, postmarkBounces, readHtml, usableUrl } from "./adminLiveChecks";
 
 // The admin MCP's live lookups. Each is tested against the shape the real
 // service answers with (checked by hand against the live API in December
@@ -79,22 +79,46 @@ describe("readHtml", () => {
 });
 
 describe("checkUrl", () => {
-  it("reports the status and where a redirect ended up", async () => {
-    stubFetch(() => redirected("", "https://new.example.org/", { status: 200 }));
-    expect(await checkUrl("http://old.example.org/")).toEqual({
-      url: "http://old.example.org/",
+  const hop = (status: number, location: string) => new Response(null, { status, headers: { Location: location } });
+
+  it("follows redirects by hand and keeps every hop", async () => {
+    stubFetch((url) => (url === "http://old.example.org/contact" ? hop(301, "https://new.example.org/contact") : new Response("ok")));
+    expect(await checkUrl("http://old.example.org/contact")).toEqual({
+      url: "http://old.example.org/contact",
       status: 200,
-      final_url: "https://new.example.org/",
+      final_url: "https://new.example.org/contact",
       redirected: true,
+      permanent: true,
+      chain: [{ status: 301, location: "https://new.example.org/contact" }],
+      note: "Moves to another host (new.example.org).",
       error: null,
     });
-    expect(calls[0]!.init?.redirect).toBe("follow");
+    expect(calls.every((c) => c.init?.redirect === "manual")).toBe(true);
     expect((calls[0]!.init?.headers as Record<string, string>)["User-Agent"]).toContain("GiveFoodBot");
+  });
+
+  it("calls a chain with any temporary hop not permanent", async () => {
+    stubFetch((url) => (url.endsWith("/a") ? hop(301, "/b") : url.endsWith("/b") ? hop(302, "/c") : new Response("ok")));
+    expect(await checkUrl("https://example.org/a")).toMatchObject({ final_url: "https://example.org/c", permanent: false, chain: [{ status: 301 }, { status: 302 }] });
+  });
+
+  it("warns when a deleted page bounces to the home page", async () => {
+    stubFetch((url) => (url.endsWith("/contact-us/") ? hop(301, "/") : new Response("home")));
+    const check = await checkUrl("https://example.org/contact-us/");
+    expect(check).toMatchObject({ status: 200, final_url: "https://example.org/", permanent: true });
+    expect(check.note).toMatch(/home page/);
+  });
+
+  it("stops at a redirect loop, and at a redirect to something that isn't a web address", async () => {
+    stubFetch((url) => hop(302, url.endsWith("/x") ? "/y" : "/x"));
+    expect((await checkUrl("https://example.org/x")).error).toMatch(/more than 10 redirects/);
+    stubFetch(() => hop(302, "javascript:alert(1)"));
+    expect((await checkUrl("https://example.org/")).error).toMatch(/not a web address/);
   });
 
   it("reports a 404 as a status, not an error", async () => {
     stubFetch(() => new Response("gone", { status: 404 }));
-    expect(await checkUrl("https://example.org/old")).toMatchObject({ status: 404, error: null, redirected: false });
+    expect(await checkUrl("https://example.org/old")).toMatchObject({ status: 404, error: null, redirected: false, permanent: null });
   });
 
   it("turns a network failure into an error result", async () => {
@@ -108,6 +132,78 @@ describe("checkUrl", () => {
     stubFetch(() => new Response(""));
     expect(await checkUrl("file:///etc/passwd")).toMatchObject({ error: "not an http(s) address" });
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("readHtml on awkward pages", () => {
+  it("keeps mailto: and tel: links past the cap on other links", async () => {
+    const nav = Array.from({ length: 200 }, (_, i) => `<a href="/p${i}">Page ${i}</a>`).join("");
+    const read = readHtml(`<body>${nav}<footer><a href="mailto:info@fb.example">Email us</a><a href="tel:01234567890">Call</a></footer></body>`, "https://fb.example/");
+    expect(read.links.filter((l) => !/^(mailto|tel):/.test(l.href))).toHaveLength(150);
+    expect(read.links.map((l) => l.href)).toEqual(expect.arrayContaining(["mailto:info@fb.example", "tel:01234567890"]));
+  });
+
+  it("stays fast on a page full of unclosed tags and comments", () => {
+    // Each of these took seconds with lazy regexes scanning to the end of the
+    // page once per opening tag; at 2 MB that is a Worker killed for CPU.
+    const pages = [
+      '<a href="x">'.repeat(60_000),
+      "<a ".repeat(100_000),
+      "<!--".repeat(100_000),
+      "<script>".repeat(50_000),
+      "<".repeat(500_000),
+      "<title>".repeat(50_000),
+      "<body>".repeat(50_000),
+    ];
+    for (const html of pages) {
+      const started = performance.now();
+      readHtml(html, "https://fb.example/");
+      expect(performance.now() - started).toBeLessThan(1000);
+    }
+  });
+
+  it("drops everything after an unclosed comment or script, and keeps what came before", () => {
+    expect(readHtml("<body><p>Open Tuesdays</p><!-- never closed <p>hidden</p>", "https://fb.example/").text).toBe("Open Tuesdays");
+    expect(readHtml("<body><p>Open Tuesdays</p><script>var x = '<p>hidden</p>'", "https://fb.example/").text).toBe("Open Tuesdays");
+  });
+});
+
+describe("decodeBody", () => {
+  const latin1 = new Uint8Array([0x3c, 0x70, 0x3e, 0xa3, 0x35, 0x20, 0xe9]); // "<p>£5 é" in ISO-8859-1
+
+  it("uses the charset the server declares", () => {
+    expect(decodeBody(latin1, "text/html; charset=ISO-8859-1")).toBe("<p>£5 é");
+  });
+
+  it("falls back to a <meta charset> near the top, then to UTF-8", () => {
+    const withMeta = new Uint8Array([...new TextEncoder().encode('<meta charset="windows-1252">'), 0x92]);
+    expect(decodeBody(withMeta, "text/html")).toBe('<meta charset="windows-1252">’');
+    expect(decodeBody(new TextEncoder().encode("£5"), "text/html")).toBe("£5");
+  });
+
+  it("falls back to UTF-8 for a charset it doesn't know", () => {
+    expect(decodeBody(new TextEncoder().encode("ok"), "text/html; charset=x-made-up")).toBe("ok");
+  });
+});
+
+describe("limiter", () => {
+  it("runs at most n at once, and all of them in the end", async () => {
+    const run = limiter(2);
+    let active = 0;
+    let peak = 0;
+    const results = await Promise.all(
+      [1, 2, 3, 4, 5].map((n) =>
+        run(async () => {
+          active++;
+          peak = Math.max(peak, active);
+          await new Promise((r) => setTimeout(r, 5));
+          active--;
+          return n;
+        }),
+      ),
+    );
+    expect(results).toEqual([1, 2, 3, 4, 5]);
+    expect(peak).toBe(2);
   });
 });
 

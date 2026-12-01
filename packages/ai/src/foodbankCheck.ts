@@ -395,7 +395,17 @@ function normaliseForCompare(field: string, value: string): string {
 // Throws on failure rather than recording it. The caller decides what a
 // failure looks like: the check page renders the message in a notification
 // and keeps the rest of the page usable.
-export async function runFoodbankCheck(session: Session, foodbankSlug: string, geminiApiKey: string): Promise<FoodbankCheckResult> {
+// `persist: false` is the admin MCP's (workers/site routes/admin/mcp.ts): the
+// same fetches and extraction, but no crawlitem rows and no network_id
+// backfill, because nothing Claude starts may write to a food bank. A
+// network id it finds is still in the result (donationPointFinder
+// .savedNetworkId) for Claude to file as a proposal.
+export async function runFoodbankCheck(
+  session: Session,
+  foodbankSlug: string,
+  geminiApiKey: string,
+  options: { persist?: boolean } = {},
+): Promise<FoodbankCheckResult> {
   const foodbank = await getFoodbankBySlug(session, foodbankSlug);
   if (!foodbank) throw new Error(`no such foodbank: ${foodbankSlug}`);
 
@@ -494,7 +504,7 @@ export async function runFoodbankCheck(session: Session, foodbankSlug: string, g
       session.prepare("UPDATE foodbank SET network_id = ? WHERE id = ? AND (network_id IS NULL OR network_id = '')").bind(savedNetworkId.id, foodbank.id),
     );
   }
-  if (writes.length > 0) await session.batch(writes);
+  if (writes.length > 0 && options.persist !== false) await session.batch(writes);
 
   // Promise.all preserves input order, so both of these stay in
   // candidatePages order -- which is the order the prompt lists the pages in

@@ -14,6 +14,26 @@
 
 import type { JsonObject } from "./mcp";
 
+// At most `n` of the calls given to it run at once; the rest wait their turn.
+// check_live sends twenty-odd requests for one food bank, often to one host,
+// and a Worker only holds six connections open waiting for headers. Each
+// lookup creates its own timeout when it starts, so waiting here does not eat
+// into it.
+export function limiter(n: number): <T>(fn: () => Promise<T>) => Promise<T> {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  return async <T>(fn: () => Promise<T>): Promise<T> => {
+    if (active >= n) await new Promise<void>((resolve) => waiting.push(resolve));
+    active++;
+    try {
+      return await fn();
+    } finally {
+      active--;
+      waiting.shift()?.();
+    }
+  };
+}
+
 export const BOT_USER_AGENT = "Mozilla/5.0 (compatible; GiveFoodBot/1.0; +https://www.givefood.org.uk/bot/)";
 
 const PAGE_HEADERS: Record<string, string> = {
@@ -54,29 +74,81 @@ export interface UrlCheck extends JsonObject {
   status: number | null;
   final_url: string | null;
   redirected: boolean;
+  // Whether every redirect on the way was permanent (301/308). Null with no
+  // redirect. A 302/307 is a site saying "for now", which is no evidence of a
+  // new address.
+  permanent: boolean | null;
+  chain: { status: number; location: string }[];
+  note: string | null;
   error: string | null;
 }
 
-// Whether an address still answers, and where it ends up. GET rather than
-// HEAD: plenty of small sites (and Facebook) answer HEAD differently from a
-// browser's GET. The body is not read.
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+const MAX_HOPS = 10;
+
+// Whether an address still answers, and every redirect on the way there,
+// followed by hand so each hop's status is kept: a permanent move is evidence
+// of a new address, a temporary one or a bounce to the home page is not. GET
+// rather than HEAD: plenty of small sites (and Facebook) answer HEAD
+// differently from a browser's GET. No body is read.
 export async function checkUrl(raw: string): Promise<UrlCheck> {
   const url = usableUrl(raw);
-  if (!url) return { url: raw, status: null, final_url: null, redirected: false, error: "not an http(s) address" };
+  const blank = { status: null, final_url: null, redirected: false, permanent: null, chain: [], note: null };
+  if (!url) return { url: raw, ...blank, error: "not an http(s) address" };
+  const chain: { status: number; location: string }[] = [];
+  let current = url;
   try {
-    const res = await fetch(url.toString(), { headers: PAGE_HEADERS, redirect: "follow", signal: AbortSignal.timeout(TIMEOUT_MS) });
-    await res.body?.cancel();
-    const finalUrl = res.url || url.toString();
-    return { url: url.toString(), status: res.status, final_url: finalUrl, redirected: res.redirected || finalUrl !== url.toString(), error: null };
+    for (let hop = 0; ; hop++) {
+      const res = await fetch(current.toString(), { headers: PAGE_HEADERS, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
+      await res.body?.cancel();
+      const location = res.headers.get("Location");
+      if (!REDIRECTS.has(res.status) || !location) {
+        const redirected = chain.length > 0;
+        return {
+          url: url.toString(),
+          status: res.status,
+          final_url: current.toString(),
+          redirected,
+          permanent: redirected ? chain.every((h) => h.status === 301 || h.status === 308) : null,
+          chain,
+          note: redirectNote(url, current, redirected),
+          error: null,
+        };
+      }
+      let next: URL | null;
+      try {
+        next = usableUrl(new URL(location, current).toString());
+      } catch {
+        next = null;
+      }
+      chain.push({ status: res.status, location: next?.toString() ?? location });
+      if (!next) return { url: url.toString(), ...blank, chain, redirected: true, error: `redirects to something that is not a web address: ${location.slice(0, 200)}` };
+      if (hop + 1 >= MAX_HOPS) return { url: url.toString(), ...blank, chain, redirected: true, error: `more than ${MAX_HOPS} redirects` };
+      current = next;
+    }
   } catch (err) {
-    return { url: url.toString(), status: null, final_url: null, redirected: false, error: errorText(err) };
+    return { url: url.toString(), ...blank, chain, redirected: chain.length > 0, error: errorText(err) };
   }
+}
+
+// A deleted page that a CMS bounces to the home page looks like a working
+// link. Say so, so the redirect is not taken for a new address.
+function redirectNote(from: URL, to: URL, redirected: boolean): string | null {
+  if (!redirected) return null;
+  if ((to.pathname === "/" || to.pathname === "") && from.pathname !== "/" && from.pathname !== "") {
+    return "Redirects to the site's home page, which is often what a site does with a page it has deleted. Not evidence of a new address.";
+  }
+  if (/(login|signin|sign-in|consent|cookie|captcha|challenge)/i.test(to.pathname + to.search)) {
+    return "Ends on what looks like a login, consent or bot-check page, not the content.";
+  }
+  if (to.hostname !== from.hostname) return `Moves to another host (${to.hostname}).`;
+  return null;
 }
 
 // Body, capped. Counted in bytes as it arrives so a huge response is never
 // buffered whole.
-async function readCapped(res: Response, cap: number): Promise<{ text: string; truncated: boolean }> {
-  if (!res.body) return { text: "", truncated: false };
+async function readCapped(res: Response, cap: number): Promise<{ bytes: Uint8Array; truncated: boolean }> {
+  if (!res.body) return { bytes: new Uint8Array(0), truncated: false };
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -94,13 +166,29 @@ async function readCapped(res: Response, cap: number): Promise<{ text: string; t
     chunks.push(value);
     size += value.byteLength;
   }
-  const body = new Uint8Array(size);
+  const bytes = new Uint8Array(size);
   let at = 0;
   for (const chunk of chunks) {
-    body.set(chunk, at);
+    bytes.set(chunk, at);
     at += chunk.byteLength;
   }
-  return { text: new TextDecoder().decode(body), truncated };
+  return { bytes, truncated };
+}
+
+// Small charity sites still serve ISO-8859-1 and Windows-1252. Decoding those
+// as UTF-8 turns every £, ’ and é into U+FFFD, and then the evidence Claude
+// quotes no longer matches the page. The declared charset wins, then a
+// <meta charset> near the top, then UTF-8.
+export function decodeBody(bytes: Uint8Array, contentType: string | null): string {
+  const declared = /charset\s*=\s*"?([\w.:-]+)/i.exec(contentType ?? "")?.[1];
+  const head = declared ? null : new TextDecoder("latin1").decode(bytes.subarray(0, 4096));
+  const sniffed = head ? /<meta[^>]{0,200}?charset\s*=\s*["']?([\w.:-]+)/i.exec(head)?.[1] : undefined;
+  const label = declared ?? sniffed ?? "utf-8";
+  try {
+    return new TextDecoder(label).decode(bytes);
+  } catch {
+    return new TextDecoder().decode(bytes);
+  }
 }
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", pound: "£", ndash: "–", mdash: "—", rsquo: "’", lsquo: "‘", hellip: "…" };
@@ -126,22 +214,75 @@ export interface PageRead {
   links: PageLink[];
 }
 
-// Text and links out of HTML, for a model to read. Deliberately a few regular
-// expressions rather than a parser: the reader is Claude, which copes with a
-// stray fragment, and the same code runs in the Worker and in node's tests.
-// mailto: and tel: links are kept, because they are often the only place a
+// HTML is cut to this many characters before it is read. Past it is page
+// furniture; the text Claude gets back is capped far lower anyway.
+export const MAX_HTML_CHARS = 1_000_000;
+
+const DROPPED_ELEMENTS = /^<(script|style|svg|noscript|iframe|canvas|template)\b/;
+
+// Comments and non-content elements out, in one forward pass. Every search
+// starts where the last one ended, so an unclosed comment or <script> costs
+// one scan to the end of the page (and drops the rest), never one per
+// opening tag.
+function dropNonContent(html: string): string {
+  const lower = html.toLowerCase();
+  const kept: string[] = [];
+  let keepFrom = 0;
+  let i = 0;
+  for (;;) {
+    const lt = lower.indexOf("<", i);
+    if (lt === -1) break;
+    let end = -1;
+    if (lower.startsWith("<!--", lt)) {
+      const close = lower.indexOf("-->", lt + 4);
+      end = close === -1 ? html.length : close + 3;
+    } else {
+      const element = DROPPED_ELEMENTS.exec(lower.slice(lt, lt + 12))?.[1];
+      if (element) {
+        const close = lower.indexOf(`</${element}`, lt + 1);
+        const gt = close === -1 ? -1 : lower.indexOf(">", close);
+        end = gt === -1 ? html.length : gt + 1;
+      }
+    }
+    if (end === -1) {
+      i = lt + 1;
+      continue;
+    }
+    kept.push(html.slice(keepFrom, lt), " ");
+    keepFrom = i = end;
+    if (end >= html.length) break;
+  }
+  kept.push(html.slice(keepFrom));
+  return kept.join("");
+}
+
+const HREF_RE = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
+
+// Text and links out of HTML, for a model to read. Hand-rolled rather than a
+// parser, so the same code runs in the Worker and in node's tests, and
+// written so its cost is linear in the page: every pattern is bounded and
+// every search moves forward, because a broken or hostile page must come back
+// as an answer, not as a Worker killed for CPU. mailto: and tel: links are
+// always kept, outside the cap, because they are often the only place a
 // contact page states its address and number exactly.
-export function readHtml(html: string, baseUrl: string, maxLinks = 150): PageRead {
-  const title = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html)?.[1];
-  const cleaned = html
-    .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(script|style|svg|noscript|iframe|canvas|template)\b[\s\S]*?<\/\1\s*>/gi, " ");
+export function readHtml(rawHtml: string, baseUrl: string, maxLinks = 150): PageRead {
+  const html = rawHtml.length > MAX_HTML_CHARS ? rawHtml.slice(0, MAX_HTML_CHARS) : rawHtml;
+  const title = /<title\b[^<>]{0,200}>([^<]{0,500})/i.exec(html)?.[1];
+  const cleaned = dropNonContent(html);
+  const lower = cleaned.toLowerCase();
 
   const links: PageLink[] = [];
   const seen = new Set<string>();
-  for (const match of cleaned.matchAll(/<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a\s*>/gi)) {
-    if (links.length >= maxLinks) break;
-    const rawHref = decodeEntities((match[1] ?? match[2] ?? match[3] ?? "").trim());
+  let others = 0;
+  let contacts = 0;
+  for (let pos = lower.indexOf("<a", 0); pos !== -1; pos = lower.indexOf("<a", pos + 2)) {
+    if (!/[\s>]/.test(lower.charAt(pos + 2))) continue;
+    const gtRel = cleaned.slice(pos, pos + 2000).indexOf(">");
+    if (gtRel === -1) continue;
+    const gt = pos + gtRel;
+    const hrefMatch = HREF_RE.exec(cleaned.slice(pos, gt));
+    if (!hrefMatch) continue;
+    const rawHref = decodeEntities((hrefMatch[1] ?? hrefMatch[2] ?? hrefMatch[3] ?? "").trim());
     if (!rawHref || rawHref.startsWith("#") || /^javascript:/i.test(rawHref)) continue;
     let href: string;
     try {
@@ -150,18 +291,25 @@ export function readHtml(html: string, baseUrl: string, maxLinks = 150): PageRea
       continue;
     }
     if (seen.has(href)) continue;
+    const isContact = /^(mailto|tel):/i.test(href);
+    if (isContact ? contacts >= 50 : others >= maxLinks) continue;
     seen.add(href);
-    const text = decodeEntities((match[4] ?? "").replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 120);
+    if (isContact) contacts++;
+    else others++;
+    const closeRel = lower.slice(gt + 1, gt + 1 + 4000).indexOf("</a");
+    const inner = closeRel === -1 ? "" : cleaned.slice(gt + 1, gt + 1 + closeRel);
+    const text = decodeEntities(inner.replace(/<[^<>]{0,2000}>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 120);
     links.push({ text, href });
   }
 
-  const body = /<body\b[^>]*>([\s\S]*)<\/body\s*>/i.exec(cleaned)?.[1] ?? cleaned;
+  const bodyOpen = lower.indexOf("<body");
+  const bodyStart = bodyOpen === -1 ? 0 : cleaned.indexOf(">", bodyOpen) + 1 || 0;
+  const bodyClose = lower.lastIndexOf("</body");
+  const body = cleaned.slice(bodyStart, bodyClose > bodyStart ? bodyClose : cleaned.length);
   const text = decodeEntities(
-    body
-      .replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/tr|\/section|\/article|\/header|\/footer)\b[^>]*>/gi, "\n")
-      .replace(/<[^>]*>/g, " "),
+    body.replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/tr|\/section|\/article|\/header|\/footer)\b[^<>]{0,500}>/gi, "\n").replace(/<[^<>]{0,2000}>/g, " "),
   )
-    .replace(/[ \t\f\v ]+/g, " ")
+    .replace(/[ \t\f\v\u00a0]+/g, " ")
     .replace(/ *\n[ \n]*/g, "\n")
     .trim();
   return { title: title ? decodeEntities(title).replace(/\s+/g, " ").trim() : null, text, links };
@@ -201,7 +349,8 @@ export async function fetchPage(raw: string, maxChars = 20_000): Promise<Fetched
   }
   let body: { text: string; truncated: boolean };
   try {
-    body = await readCapped(res, MAX_PAGE_BYTES);
+    const read = await readCapped(res, MAX_PAGE_BYTES);
+    body = { text: decodeBody(read.bytes, contentType), truncated: read.truncated };
   } catch (err) {
     return { ...base, title: null, text: "", text_truncated: false, links: [], error: errorText(err) };
   }

@@ -63,6 +63,10 @@ export interface ServerDef<Ctx> {
   // other website can make the browser send one either; and marks discovery
   // results private to the caller.
   private?: { notAllowedText: string };
+  // The largest request body accepted, MAX_BODY_BYTES unless set. The admin
+  // server's propose_changes carries quoted evidence for up to 20 items, which
+  // a public search call never needs.
+  maxBodyBytes?: number;
 }
 
 // A failure the caller can fix -- an unknown postcode, an ambiguous name, an
@@ -207,7 +211,7 @@ export async function handleMcp<Ctx>(
 // counted in bytes, because a chunked request has no Content-Length to
 // refuse up front, and req.text() would buffer all of it -- however large --
 // before anything could be checked.
-async function readCapped(req: Request): Promise<string | null> {
+async function readCapped(req: Request, cap: number): Promise<string | null> {
   if (!req.body) return "";
   const reader = req.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -216,7 +220,7 @@ async function readCapped(req: Request): Promise<string | null> {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > MAX_BODY_BYTES) {
+    if (size > cap) {
       await reader.cancel();
       return null;
     }
@@ -241,12 +245,13 @@ async function dispatch<Ctx>(req: Request, server: ServerDef<Ctx>, ctx: () => Ct
     });
   }
 
+  const maxBody = server.maxBodyBytes ?? MAX_BODY_BYTES;
   const declaredLength = Number(req.headers.get("Content-Length") ?? "0");
-  if (declaredLength > MAX_BODY_BYTES) return rpcError(null, -32600, "Request too large", 413);
+  if (declaredLength > maxBody) return rpcError(null, -32600, "Request too large", 413);
   if (!(req.headers.get("Content-Type") ?? "").toLowerCase().startsWith("application/json")) {
     return rpcError(null, -32700, "Content-Type must be application/json", 415);
   }
-  const text = await readCapped(req);
+  const text = await readCapped(req, maxBody);
   if (text === null) return rpcError(null, -32600, "Request too large", 413);
 
   let message: unknown;

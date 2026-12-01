@@ -107,7 +107,7 @@ export async function adminProxy(c: Context<AppEnv>): Promise<Response> {
     return c.text(`${targetUrl} could not be reached. You should check the URL`, 502);
   }
   if (res.status !== 200) return c.text(previewFailureMessage(targetUrl, res.status), 502);
-  if (!(res.headers.get("Content-Type") ?? "").includes("html")) return res; // e.g. a PDF shopping list -- nothing to rewrite
+  if (!(res.headers.get("Content-Type") ?? "").includes("html")) return sandboxed(res); // e.g. a PDF shopping list -- nothing to rewrite
 
   const proxyOrigin = new URL(c.req.url).origin;
   const rewriter = new HTMLRewriter().on("a[href]", {
@@ -133,5 +133,21 @@ export async function adminProxy(c: Context<AppEnv>): Promise<Response> {
       }
     },
   });
-  return rewriter.transform(res);
+  return sandboxed(rewriter.transform(res));
+}
+
+// THE PREVIEW IS SOMEONE ELSE'S PAGE SERVED FROM THE ADMIN'S OWN ORIGIN, so
+// without this any script on a food bank's site -- its own, an ad tag, or a
+// compromised plugin -- would run as www.givefood.org.uk inside the admin:
+// able to read admin pages and their CSRF tokens, post to admin forms, and
+// call /admin/mcp with a same-origin Origin. A CSP sandbox without
+// allow-same-origin gives the document an opaque origin instead, so it can
+// still run its scripts and lay itself out, but it is no longer the admin to
+// anything it talks to. Links that open a new tab still work.
+export const PROXY_SANDBOX = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox";
+
+function sandboxed(res: Response): Response {
+  const out = new Response(res.body, res);
+  out.headers.set("Content-Security-Policy", PROXY_SANDBOX);
+  return out;
 }
