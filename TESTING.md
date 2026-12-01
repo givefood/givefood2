@@ -45,8 +45,7 @@ route returns the right HTML, that a query returns the right rows, or that a
 cron does what it says.** The suite tests the pieces those things are built
 from.
 
-Specific pure-ish modules still excluded, and why: `lib/adminAuth.ts` (OAuth
-flow), `lib/session.ts`, `lib/email.ts`, `lib/geocode.ts`, `lib/turnstile.ts`
+Specific pure-ish modules still excluded, and why: `lib/session.ts`, `lib/email.ts`, `lib/geocode.ts`, `lib/turnstile.ts`
 (thin fetch wrappers), `middleware/slugRedirect.ts` (D1 lookup),
 `needcheck/scrape.ts` and `needcheck/openrouter.ts` (Browser Rendering and
 LLM calls).

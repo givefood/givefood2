@@ -1,45 +1,36 @@
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import type { AppEnv } from "../types";
 import { getAdminSession } from "../lib/adminAuth";
+import { render403 } from "../render403";
 
-// givefood/middleware.py's LoginRequiredAccess, WP 6.1/6.2. Applied to
-// every /admin/* route except the /auth/* ones themselves (auth.ts) --
-// same shape as Django's `login_apps = ["gfadmin"]` check, just expressed
-// as a Hono sub-app middleware instead of a global app-name check.
+// The gate on every /admin/* route. Cloudflare Access does the sign-in in
+// front of this Worker (lib/adminAuth.ts says how and why); this checks the
+// token Access attached and refuses anything else.
 //
-// On success, the resolved session is set on the context (`adminUser`) so
-// every downstream handler can read it without a second KV lookup.
+// A REFUSAL IS A 403, NOT A REDIRECT. There is no sign-in page in this Worker
+// to send anyone to any more: on the hostnames Access covers, an anonymous
+// visitor never reaches here, because Access shows them its own login first.
+// So a request that arrives without a valid token is one that bypassed Access
+// (workers.dev, a preview URL, a hostname missing from the application) or
+// was signed in as someone not on ADMIN_EMAILS, and there is nothing useful to
+// redirect it to.
+//
+// On success the session is set on the context (`adminUser`) so every
+// downstream handler can read it without verifying the token again.
 export const requireAdminAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
   const session = await getAdminSession(c);
-  if (!session) {
-    // Django stashes `next_url` in the Django session before redirecting;
-    // there's no session yet at this point here, so it travels as a query
-    // param instead, into the signed __Host-oauth cookie the sign-in step
-    // sets up (see lib/adminAuth.ts's startGoogleOAuth). Named nextPath,
-    // not `next`, so it can't be confused with (or accidentally shadow)
-    // this middleware's own `next` continuation below.
-    //
-    // Path AND query, matching what middleware.py actually stores:
-    // request.get_full_path(), which appends "?" + the raw QUERY_STRING when
-    // there is one. Nineteen admin routes read query params -- ?page=, ?sort=,
-    // ?q=, and the prefilled /admin/need/new/?foodbank=<slug> -- and capturing
-    // the path alone bounced the admin back to a defaulted version of the page
-    // they asked for.
-    //
-    // `c.req.path` and NOT `new URL(c.req.url).pathname`: Hono decodeURI()s the
-    // path once it contains a "%", so c.req.path is the decoded form, which is
-    // what every existing pinned case expects (caff%C3%A8 arrives at /auth/ as
-    // caffè). `.search` is the opposite -- URL leaves the query percent-encoded
-    // exactly as it arrived -- and that is right too, because Django's
-    // iri_to_uri(QUERY_STRING) likewise passes an already-escaped query through
-    // untouched. encodeURIComponent then escapes those "%"s a second time, so
-    // the single decode at /auth/ hands back the original query byte for byte.
-    // Parity stops at the path, then: get_full_path() re-escapes it and this
-    // does not. That predates this line and is deliberately kept -- see the
-    // "still decodes the path" test for what Django gives for the same URL.
-    const nextPath = encodeURIComponent(c.req.path + new URL(c.req.url).search);
-    return c.redirect(`/auth/?next=${nextPath}`, 302);
-  }
+  if (!session) return refuseAdmin(c);
   c.set("adminUser", session);
   await next();
 };
+
+// The site's own 403 page where it can render, and a bare 403 where it
+// cannot (a test app or an early error with no locale on the context): a
+// refusal must never become a 500 that a retry might get past.
+export async function refuseAdmin(c: Context<AppEnv>): Promise<Response> {
+  try {
+    return c.html(await render403(c), 403);
+  } catch {
+    return c.text("Forbidden", 403);
+  }
+}

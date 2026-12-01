@@ -16,7 +16,6 @@ export interface Env {
   IMAGES: ImagesBinding;
   // Browser Rendering -- routes/wfbn/screenshot.ts.
   BROWSER: Fetcher;
-  SESSIONS: KVNamespace;
   DATA: KVNamespace;
   HITS: AnalyticsEngineDataset;
   PURGE_Q: Queue<unknown>;
@@ -29,7 +28,9 @@ export interface Env {
   CHARITY_NI_Q: Queue<unknown>;
 
   SITE_DOMAIN: string;
-  GOOGLE_OAUTH_CLIENT_ID: string;
+  // The admin's Cloudflare Access application -- lib/adminAuth.ts.
+  ACCESS_TEAM_DOMAIN: string;
+  ACCESS_AUD: string;
   TURNSTILE_SITEKEY: string;
   CF_ACCOUNT_ID: string;
 
@@ -37,8 +38,6 @@ export interface Env {
   CF_VERSION_METADATA: { id: string; tag: string; timestamp: string };
 
   GEMINI_API_KEY: string;
-  GOOGLE_OAUTH_CLIENT_SECRET: string;
-  SESSION_HMAC_KEY: string;
   SUBSCRIBER_SALT: string;
   TURNSTILE_SECRET: string;
   POSTMARK_TOKEN: string;

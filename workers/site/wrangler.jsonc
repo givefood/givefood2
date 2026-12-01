@@ -144,7 +144,6 @@
   ],
 
   "kv_namespaces": [
-    { "binding": "SESSIONS", "id": "578ca791bd1d4cba8b5935f9e5f70438" },
     { "binding": "DATA",     "id": "c7dbe1c5cbe542efb91364675e081944" }
   ],
 
@@ -197,7 +196,15 @@
 
   "vars": {
     "SITE_DOMAIN": "https://www.givefood.org.uk",
-    "GOOGLE_OAUTH_CLIENT_ID": "927281004707-tboi1tsphl4bgtqn72e76rmc7r2q22tk.apps.googleusercontent.com",
+    // The admin's Cloudflare Access application (lib/adminAuth.ts). Neither
+    // is secret: the team domain is public, and the AUD tag only names which
+    // application a token must have been issued for. Both are checked on
+    // every admin request, and an empty value refuses every admin request,
+    // so a deploy without them locks the admin rather than opening it. From
+    // Zero Trust -> Settings -> Team name, and the application's Overview ->
+    // Application Audience (AUD) Tag.
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": "",
     "TURNSTILE_SITEKEY": "0x4AAAAAAABxtIRWlPcEGwhj",
     // /admin/jobs/'s queue-depth panel (lib/queueBacklog.ts). A plain var,
     // not a secret -- it is an account identifier, it is already in plain
@@ -251,16 +258,10 @@
     // main until reverted. `wrangler deploy --dry-run` does NOT perform
     // this check, so it looks safe locally when it isn't. Move a name
     // into "required" only in the same change that actually sets it.
-    // GOOGLE_OAUTH_CLIENT_SECRET, SESSION_HMAC_KEY: lib/adminAuth.ts (WP
-    // 6.1/6.2) -- the admin's Authorization Code + PKCE sign-in. Django's
-    // own GSI-button flow never needed a client secret at all (client-side
-    // ID token, no server-to-server exchange -- confirmed absent anywhere
-    // in gfauth/, verified by grep), so this is genuinely new, not carried
-    // over. GOOGLE_OAUTH_CLIENT_SECRET is real Google Cloud Console data
-    // for the existing OAuth client (927281004707-...apps.googleusercontent
-    // .com); SESSION_HMAC_KEY is self-generated (any random 32+ byte
-    // value, this Worker invents it, no external source). Both set
-    // 2026-09-02, confirmed via `wrangler secret list`.
+    // GOOGLE_OAUTH_CLIENT_SECRET and SESSION_HMAC_KEY were the admin's old
+    // Google sign-in and session signing (WP 6.1/6.2). The admin is behind
+    // Cloudflare Access now, so neither is read; they can be deleted with
+    // `wrangler secret delete` once the Access change is live.
     //
     // MAPIT_KEY: routes/admin/foodbankLocationArea.ts's "New Location
     // Area" form (mapit.mysociety.org's area/geometry + area.geojson
@@ -310,8 +311,6 @@
       "CSRF_SECRET",
       "WHATSAPP_WEBHOOKVERIFYTOKEN",
       "WHATSAPP_APP_SECRET",
-      "GOOGLE_OAUTH_CLIENT_SECRET",
-      "SESSION_HMAC_KEY",
       "MAPIT_KEY",
       "GMAP_PLACES_KEY",
       "GMAP_STATIC_KEY",

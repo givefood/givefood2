@@ -155,27 +155,24 @@ describe("noStore", () => {
     expect(res.headers.get("Expires")).toBeNull();
   });
 
-  it("stamps the real requireAdminAuth 302, which is the response an anonymous visitor gets", async () => {
+  it("stamps the real requireAdminAuth 403, which is the response a request without Access's token gets", async () => {
     // The case the module comment calls out by name -- and the one that
-    // matters most, because the signed-out redirect is the response an
-    // anonymous request to /admin/ actually produces, so it is the response
-    // most likely to be cached. A cached 302 to /auth/ would then be served to
-    // a signed-IN admin, locking them out of their own dashboard.
+    // matters most, because the refusal is the response a request that went
+    // round Cloudflare Access actually produces, so it is the response most
+    // likely to be cached. A cached refusal would then be served to the
+    // signed-in admin, locking them out of their own dashboard.
     //
-    // Uses the real requireAdminAuth rather than a stand-in redirect:
-    // getAdminSession() short-circuits to null before touching KV when there
-    // is no __Host-gfsession cookie, so this exercises the genuine article
-    // with no bindings.
+    // Uses the real requireAdminAuth rather than a stand-in: getAdminSession()
+    // returns null before any verification when there is no Access header and
+    // no Access settings, so this exercises the genuine article with no
+    // bindings.
     //
-    // And wired the way index.ts:603 actually wires it, which a flat app does
-    // not reproduce: requireAdminAuth is mounted INSIDE adminApp
-    // (routes/admin/index.ts:85, `adminApp.use("*", requireAdminAuth)`), the
+    // And wired the way index.ts actually wires it, which a flat app does not
+    // reproduce: requireAdminAuth is mounted INSIDE adminApp
+    // (routes/admin/index.ts, `adminApp.use("*", requireAdminAuth)`), the
     // sub-app is grafted on with `app.route("/admin", adminApp)`, and noStore
     // sits on the PARENT above it. So the response being stamped is one
-    // produced by a different Hono instance's middleware chain, and the
-    // redirect target has to survive the sub-app's path rebasing -- assert the
-    // full /admin/... path, because a Location of "/auth/?next=%2Ffoodbank..."
-    // would send the admin to the wrong page after sign-in.
+    // produced by a different Hono instance's middleware chain.
     const adminApp = new Hono<AppEnv>();
     adminApp.use("*", requireAdminAuth);
     adminApp.get("/foodbank/sid-valley/", (c) => c.html("<p>secret</p>"));
@@ -187,8 +184,8 @@ describe("noStore", () => {
 
     const res = await app.request("https://www.givefood.org.uk/admin/foodbank/sid-valley/", {}, env);
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Ffoodbank%2Fsid-valley%2F");
+    expect(res.status).toBe(403);
+    expect(await res.text()).not.toContain("secret");
     expect(res.headers.get("Cache-Control")).toBe(NO_STORE);
     expect(res.headers.get("CDN-Cache-Control")).toBe("no-store");
     expect(res.headers.get("Vary")).toBe("Cookie");
