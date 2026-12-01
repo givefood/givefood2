@@ -1,0 +1,63 @@
+{# One review queue item (routes/admin/review.ts). Rendered inside the page and
+   on its own as the htmx response to Accept / Reject / Undo, which swaps the
+   whole <article> -- so everything that changes with a decision lives in here. #}
+<article class="box review-item review-{{ item.kind }} review-status-{{ item.status }}{% if item.status == "pending" %} is-pending{% endif %}" id="review-item-{{ item.id }}" data-review-item tabindex="-1">
+  <div class="columns is-mobile is-vcentered mb-0">
+    <div class="column">
+      {% if item.kind == "change" %}
+        <p class="has-text-weight-semibold">{{ item.label }}</p>
+      {% elif item.kind == "flag" %}
+        <p class="has-text-weight-semibold"><span class="mdi mdi-flag-outline"></span> {{ item.title }}</p>
+      {% else %}
+        <p class="has-text-weight-semibold"><span class="mdi mdi-check-circle-outline"></span> {{ item.title }}</p>
+      {% endif %}
+    </div>
+    <div class="column is-narrow">
+      {% if item.status == "pending" %}
+        <form method="post" action="/admin/review/item/{{ item.id }}/{% if item.kind == "flag" %}reject{% else %}accept{% endif %}/" style="display:inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          {% if item.kind != "flag" %}
+            <button type="submit" class="button is-small is-success" data-review-accept hx-post="/admin/review/item/{{ item.id }}/accept/" hx-include="closest form" hx-target="#review-item-{{ item.id }}" hx-swap="outerHTML" title="Accept (a)">{% if item.kind == "none" %}Confirm{% else %}Accept{% endif %} <kbd>a</kbd></button>
+          {% endif %}
+          {% if item.kind != "none" %}
+            <button type="submit" formaction="/admin/review/item/{{ item.id }}/reject/" class="button is-small is-danger is-light" data-review-reject hx-post="/admin/review/item/{{ item.id }}/reject/" hx-include="closest form" hx-target="#review-item-{{ item.id }}" hx-swap="outerHTML" title="{% if item.kind == "flag" %}Dismiss{% else %}Reject{% endif %} (r)">{% if item.kind == "flag" %}Dismiss{% else %}Reject{% endif %} <kbd>r</kbd></button>
+          {% endif %}
+        </form>
+      {% else %}
+        <span class="tag {% if item.status == "accepted" %}is-success{% elif item.status == "stale" %}is-warning{% else %}is-light{% endif %}">{{ item.status | capitalize }}</span>
+        {% if item.status == "accepted" and item.kind == "change" %}
+          <form method="post" action="/admin/review/item/{{ item.id }}/undo/" style="display:inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" class="button is-small is-white" data-review-undo hx-post="/admin/review/item/{{ item.id }}/undo/" hx-include="closest form" hx-target="#review-item-{{ item.id }}" hx-swap="outerHTML" title="Undo (u)">Undo <kbd>u</kbd></button>
+          </form>
+        {% endif %}
+      {% endif %}
+    </div>
+  </div>
+
+  {% if item.message %}<p class="notification is-warning is-light py-2 px-3 mb-2">{{ item.message }}</p>{% endif %}
+
+  {% if item.kind == "change" %}
+    <table class="table is-narrow is-fullwidth mb-2">
+      <tr>
+        <th class="has-text-grey" style="width:5em">Was</th>
+        <td><del>{% if item.old_value %}{% if item.is_url %}<a href="{{ item.old_value }}" target="_blank" rel="noopener">{{ item.old_value }}</a>{% else %}{{ item.old_value }}{% endif %}{% else %}<em class="has-text-grey">empty</em>{% endif %}</del></td>
+      </tr>
+      <tr>
+        <th class="has-text-grey">New</th>
+        <td><ins><strong>{% if item.new_value %}{% if item.is_url %}<a href="{{ item.new_value }}" target="_blank" rel="noopener">{{ item.new_value }}</a>{% else %}{{ item.new_value }}{% endif %}{% else %}<em class="has-text-grey">empty</em>{% endif %}</strong></ins></td>
+      </tr>
+      {% if item.status == "pending" and item.current_value != item.old_value and (item.current_value or item.old_value) %}
+      <tr>
+        <th class="has-text-warning-dark">Now</th>
+        <td>{{ item.current_value or "empty" }} <span class="has-text-grey">(changed since Claude looked)</span></td>
+      </tr>
+      {% endif %}
+    </table>
+  {% endif %}
+
+  {% if item.detail %}<p class="mb-2">{{ item.detail }}</p>{% endif %}
+  {% if item.evidence %}<blockquote class="review-evidence">{{ item.evidence }}</blockquote>{% endif %}
+  {% if item.source_url %}<p class="is-size-7 mt-1"><a href="{{ item.source_url }}" target="_blank" rel="noopener" data-review-source>{{ item.source_url }}</a></p>{% endif %}
+  {% if item.kind == "flag" and foodbank %}<p class="is-size-7 mt-1"><a href="/admin/foodbank/{{ foodbank.slug }}/edit/" target="_blank" rel="noopener">Open the edit form</a> · <a href="/admin/foodbank/{{ foodbank.slug }}/" target="_blank" rel="noopener">Food bank admin</a></p>{% endif %}
+</article>

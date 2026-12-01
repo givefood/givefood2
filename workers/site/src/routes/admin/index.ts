@@ -28,6 +28,7 @@ import { adminCrawlSetsList, adminCrawlSetDetail } from "./crawlSets";
 import { adminJobsList } from "./jobs";
 import { adminFoodbankCheck, adminJobStatus } from "./foodbankCheck";
 import { adminFoodbankUseAiDetail } from "./useAi";
+import { adminReviewAcceptAll, adminReviewFoodbank, adminReviewItemAction, adminReviewQueue } from "./review";
 import { adminQueryConsole } from "./query";
 import { adminFoodbankForceCheck, adminFoodbankForceArticleCrawl, adminFoodbankForceCharityCrawl } from "./foodbankForceCrawl";
 import { adminOrderDetail } from "./order";
@@ -150,6 +151,14 @@ adminApp.post("/foodbank/:slug/edit/:form/", adminFoodbankPartialEdit);
 // and the template's Re-run control is a link.
 adminApp.get("/foodbank/:slug/check/", adminFoodbankCheck);
 adminApp.post("/foodbank/:slug/use-ai/:field/", adminFoodbankUseAiDetail);
+
+// The review queue for Claude's batch food bank checks (routes/admin/review.ts).
+// /review/item/... is registered before /review/:slug/ so "item" is never read
+// as a slug.
+adminApp.get("/review/", adminReviewQueue);
+adminApp.post("/review/item/:id/:action/", adminReviewItemAction);
+adminApp.get("/review/:slug/", adminReviewFoodbank);
+adminApp.post("/review/:slug/accept-all/", adminReviewAcceptAll);
 
 adminApp.get("/foodbank/:slug/location/new/", adminFoodbankLocationForm);
 adminApp.post("/foodbank/:slug/location/new/", adminFoodbankLocationForm);

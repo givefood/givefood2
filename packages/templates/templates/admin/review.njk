@@ -1,0 +1,128 @@
+{% extends "admin/page.njk" %}
+
+{% block title %}Review{% if foodbank %} {{ foodbank.name }}{% endif %}{% endblock %}
+
+{% block head %}
+<style>
+  .review-item { outline: none; margin-bottom: 1rem !important; }
+  .review-item.is-selected { box-shadow: 0 0 0 3px #485fc7; }
+  .review-item:not(.is-pending) { opacity: .65; }
+  .review-evidence { border-left: 3px solid #dbdbdb; padding: .25rem .75rem; color: #4a4a4a; white-space: pre-line; font-size: .9rem; }
+  .review-item kbd { font-size: .7rem; opacity: .7; margin-left: .25rem; }
+  .review-keys kbd { font-size: .75rem; }
+</style>
+{% endblock %}
+
+{% block body %}
+{% if done_slug %}
+  <p class="notification is-success is-light py-2 px-3">Finished <a href="/admin/review/{{ done_slug }}/">{{ done_slug }}</a>. Open it again to undo anything.</p>
+{% endif %}
+
+{% if not foodbank %}
+  <h2>Review</h2>
+  <p>Nothing waiting. Ask Claude to check the next batch of food banks, and its proposals will appear here.</p>
+{% else %}
+<div class="columns">
+  <div class="column is-8">
+    <h2 class="mb-1">{{ foodbank.name }}</h2>
+    <p class="mb-3 is-size-7">
+      {% if position %}{{ position }} of {{ totals.foodbanks }} food banks waiting · {% endif %}{{ pending }} to decide here ·
+      <a href="/admin/foodbank/{{ foodbank.slug }}/" target="_blank" rel="noopener">admin</a> ·
+      <a href="/needs/at/{{ foodbank.slug }}/" target="_blank" rel="noopener">public page</a> ·
+      <a href="{{ foodbank.url }}" target="_blank" rel="noopener">website</a>
+      {% if next_slug %} · <a href="/admin/review/{{ next_slug }}/">skip to next</a>{% endif %}
+    </p>
+
+    <div id="review-items">
+      {% for item in items %}
+        {% include "admin/includes/review_item.njk" %}
+      {% endfor %}
+    </div>
+
+    {% if pending %}
+    <form method="post" action="/admin/review/{{ foodbank.slug }}/accept-all/" id="review-accept-all">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <button type="submit" class="button is-success is-light" hx-post="/admin/review/{{ foodbank.slug }}/accept-all/" hx-include="closest form" hx-swap="none">Accept all changes <kbd>Shift+A</kbd></button>
+      <span class="is-size-7 has-text-grey ml-2">Flags stay until you dismiss them.</span>
+    </form>
+    {% elif next_slug %}
+      <a class="button is-link is-light" href="/admin/review/{{ next_slug }}/">Next food bank <kbd>n</kbd></a>
+    {% endif %}
+  </div>
+
+  <div class="column">
+    <div class="box review-keys is-size-7">
+      <p class="has-text-weight-semibold mb-1">Keys</p>
+      <p><kbd>j</kbd> / <kbd>k</kbd> next / previous item</p>
+      <p><kbd>a</kbd> accept · <kbd>r</kbd> reject or dismiss · <kbd>u</kbd> undo</p>
+      <p><kbd>o</kbd> open the source · <kbd>Shift+A</kbd> accept all changes</p>
+      <p><kbd>n</kbd> next food bank</p>
+    </div>
+    <dl class="is-size-7">
+      <dt class="has-text-grey">Phone</dt><dd>{{ foodbank.phone_number or "-" }}</dd>
+      <dt class="has-text-grey">Email</dt><dd>{{ foodbank.contact_email or "-" }}</dd>
+      <dt class="has-text-grey">Address</dt><dd style="white-space:pre-line">{{ foodbank.address }}
+{{ foodbank.postcode }}</dd>
+      <dt class="has-text-grey">Charity</dt><dd>{{ foodbank.charity_number or "-" }}</dd>
+      <dt class="has-text-grey">Network</dt><dd>{{ foodbank.network or "-" }}</dd>
+      <dt class="has-text-grey">Last edited</dt><dd>{{ foodbank.edited or "never" }}</dd>
+    </dl>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block script %}
+{% if foodbank %}
+<script>
+(function () {
+  var nextUrl = {{ next_url_json | safe }};
+  var lastId = null;
+  function items() { return Array.prototype.slice.call(document.querySelectorAll("[data-review-item]")); }
+  function selected() { return document.querySelector("[data-review-item].is-selected"); }
+  function select(el) {
+    items().forEach(function (i) { i.classList.remove("is-selected"); });
+    if (el) { el.classList.add("is-selected"); el.focus({ preventScroll: true }); el.scrollIntoView({ block: "nearest" }); }
+  }
+  function firstPending(after) {
+    var list = items(), start = after ? list.indexOf(after) + 1 : 0;
+    for (var i = start; i < list.length; i++) if (list[i].classList.contains("is-pending")) return list[i];
+    for (var j = 0; j < start && j < list.length; j++) if (list[j].classList.contains("is-pending")) return list[j];
+    return null;
+  }
+  function move(delta) {
+    var list = items(), cur = selected(), i = cur ? list.indexOf(cur) : -1;
+    var n = Math.min(list.length - 1, Math.max(0, i + delta));
+    select(list[n]);
+  }
+  function press(attr) {
+    var cur = selected(), btn = cur && cur.querySelector("[" + attr + "]");
+    if (btn && !btn.disabled) { lastId = cur.id; btn.disabled = true; btn.click(); }
+  }
+  document.addEventListener("keydown", function (e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    var t = e.target;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+    if (e.key === "j") { move(1); e.preventDefault(); }
+    else if (e.key === "k") { move(-1); e.preventDefault(); }
+    else if (e.key === "a") { press("data-review-accept"); e.preventDefault(); }
+    else if (e.key === "r") { press("data-review-reject"); e.preventDefault(); }
+    else if (e.key === "u") { press("data-review-undo"); e.preventDefault(); }
+    else if (e.key === "o") { var s = selected() && selected().querySelector("[data-review-source]"); if (s) window.open(s.href, "_blank", "noopener"); e.preventDefault(); }
+    else if (e.key === "A") { var f = document.querySelector("#review-accept-all button"); if (f && !f.disabled) { f.disabled = true; f.click(); } e.preventDefault(); }
+    else if (e.key === "n" && nextUrl) { window.location.href = nextUrl; e.preventDefault(); }
+  });
+  // After a decision swaps an item in, move on to the next pending one.
+  document.body.addEventListener("htmx:afterSettle", function () {
+    var el = lastId && document.getElementById(lastId);
+    if (el) select(firstPending(el) || el);
+  });
+  document.body.addEventListener("click", function (e) {
+    var item = e.target && e.target.closest ? e.target.closest("[data-review-item]") : null;
+    if (item) { lastId = item.id; if (!e.target.closest("a, button")) select(item); }
+  });
+  select(firstPending(null) || items()[0]);
+})();
+</script>
+{% endif %}
+{% endblock %}
