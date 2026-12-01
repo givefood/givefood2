@@ -300,6 +300,12 @@
     // every deploy, per the note above. Make it in fivebar under Settings ->
     // API tokens, for givefood.org.uk only, "Send events" ticked and "Read
     // stats" unticked, then `wrangler secret put FIVEBAR_TOKEN`.
+    //
+    // FIVEBAR_APPS_TOKEN: routes/appView.ts, the iPhone and Android apps'
+    // screen views. Optional and NOT listed, for the same reason. A token for
+    // ios.givefood.org.uk and android.givefood.org.uk only, "Send events"
+    // ticked and "Read stats" unticked, then
+    // `wrangler secret put FIVEBAR_APPS_TOKEN`.
     "required": [
       "GEMINI_API_KEY",
       "GMAP_GEOCODE_KEY",
