@@ -25,7 +25,7 @@ function gatedApp(handler = vi.fn((c) => c.json({ user: c.get("adminUser") ?? nu
 }
 
 async function get(app: Hono<AppEnv>, headers: Record<string, string> = {}, env: Record<string, unknown> = accessEnv): Promise<Response> {
-  return app.fetch(new Request(`https://www.givefood.org.uk${GATED_PATH}`, { headers }), env as AppEnv["Bindings"], execCtx);
+  return app.fetch(new Request(`https://www.givefood.org.uk${GATED_PATH}`, { headers }), env as unknown as AppEnv["Bindings"], execCtx);
 }
 
 describe("requireAdminAuth", () => {

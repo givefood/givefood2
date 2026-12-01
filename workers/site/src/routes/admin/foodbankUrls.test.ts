@@ -6,6 +6,7 @@ import { adminFoodbankUrlsEdit } from "./foodbankUrls";
 import { requireAdminAuth } from "../../middleware/adminAuth";
 import { hmacSha256Hex } from "../../lib/hmac";
 import type { AppEnv } from "../../types";
+import { ACCESS_JWT_HEADER, ADMIN_ACCESS_JWT, accessEnv, signAccessJwt } from "../../lib/adminAccess.testkit";
 
 // routes/admin/foodbankUrls.ts -- the 5th Foodbank form, the one WP 6.5 kept
 // out of the 4 collapsed partials (routes/admin/foodbank.ts) because Django's
@@ -378,7 +379,11 @@ interface RequestOptions {
   cookie?: string | null;
   origin?: string | null;
   secFetchSite?: string | null;
+  // false routes the request through the real requireAdminAuth instead of
+  // handing it the admin user directly; accessToken is then the
+  // Cf-Access-Jwt-Assertion header it carries, if any.
   authenticated?: boolean;
+  accessToken?: string;
 }
 
 async function request(method: "GET" | "POST", opts: RequestOptions = {}): Promise<{ res: Response; html: string }> {
@@ -388,6 +393,7 @@ async function request(method: "GET" | "POST", opts: RequestOptions = {}): Promi
   if (opts.origin !== null) headers.Origin = opts.origin ?? ORIGIN;
   if (opts.secFetchSite !== null) headers["Sec-Fetch-Site"] = opts.secFetchSite ?? "same-origin";
   if (method === "POST") headers["Content-Type"] = "application/x-www-form-urlencoded";
+  if (opts.accessToken !== undefined) headers[ACCESS_JWT_HEADER] = opts.accessToken;
 
   const res = await app.fetch(
     new Request(`${ORIGIN}${opts.path ?? PATH}`, {
@@ -446,6 +452,7 @@ beforeEach(() => {
     PURGE_Q: { send: purgeSend },
     GMAP_STATIC_KEY: "",
     GMAP_GEOCODE_KEY: "",
+    ...accessEnv,
   } as unknown as AppEnv["Bindings"];
 
   app = new Hono<AppEnv>();
@@ -455,12 +462,12 @@ beforeEach(() => {
   });
   // The real gate, mounted where routes/admin/index.ts:85 mounts it
   // (`adminApp.use("*", requireAdminAuth)`). Signed-in requests are given the
-  // session the middleware would have resolved from KV; the auth test below
-  // routes through requireAdminAuth itself instead, which is the only way to
-  // prove an anonymous POST never reaches the handler.
+  // user the middleware would have resolved from the admin's Access token; the
+  // auth tests below route through requireAdminAuth itself instead, which is
+  // the only way to prove an anonymous POST never reaches the handler.
   app.use("*", async (c, next) => {
     if ((c.env as unknown as { __authenticated: boolean }).__authenticated) {
-      c.set("adminUser", { email: "someone@givefood.org.uk", name: "Some One", givenName: "Some", picture: "" });
+      c.set("adminUser", { email: "jason@givefood.org.uk", name: "jason@givefood.org.uk", givenName: "Jason", picture: "" });
       return next();
     }
     return requireAdminAuth(c, next);
@@ -1086,27 +1093,53 @@ describe("CSRF", () => {
 describe("auth", () => {
   // routes/admin/index.ts:85 gates every /admin/* route with requireAdminAuth,
   // and this handler is registered under it (index.ts:142-143). The middleware
-  // is the real one here: with no __Host session cookie, getAdminSession
-  // returns null before it ever reaches KV, so the anonymous request is
-  // redirected and the handler is never entered.
-  it("redirects an anonymous POST to sign-in and writes nothing", async () => {
+  // is the real one here: without a valid Cloudflare Access token for the
+  // admin in Cf-Access-Jwt-Assertion, getAdminSession returns null, the
+  // request is refused with a 403 (never a redirect) and the handler is never
+  // entered.
+  it("refuses an anonymous POST with a 403 and writes nothing", async () => {
     const before = row();
 
     const { res } = await post({ ...TYPED }, { authenticated: false });
 
-    expect(res.status).toBe(302);
-    // Django stashed next_url in the session; the port carries it as a query
-    // param instead (middleware/adminAuth.ts:21-22).
-    expect(res.headers.get("location")).toBe("/auth/?next=%2Fadmin%2Ffoodbank%2Fsalisbury%2Fedit%2Furls%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("location")).toBeNull();
     expect(row()).toEqual(before);
     expect(purgeSend).not.toHaveBeenCalled();
   });
 
-  it("redirects an anonymous GET rather than rendering the form", async () => {
+  it("refuses a POST carrying a valid Access token for an address that is not the admin's, and writes nothing", async () => {
+    const before = row();
+
+    const { res } = await post({ ...TYPED }, { authenticated: false, accessToken: await signAccessJwt({ email: "someone@givefood.org.uk" }) });
+
+    expect(res.status).toBe(403);
+    expect(row()).toEqual(before);
+    expect(purgeSend).not.toHaveBeenCalled();
+  });
+
+  it("refuses a POST carrying an expired admin Access token, and writes nothing", async () => {
+    const before = row();
+
+    const { res } = await post({ ...TYPED }, { authenticated: false, accessToken: await signAccessJwt({ exp: Math.floor(Date.now() / 1000) - 3600 }) });
+
+    expect(res.status).toBe(403);
+    expect(row()).toEqual(before);
+    expect(purgeSend).not.toHaveBeenCalled();
+  });
+
+  it("refuses an anonymous GET rather than rendering the form", async () => {
     const { res, html } = await request("GET", { authenticated: false });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toContain("/auth/?next=");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("location")).toBeNull();
     expect(html).not.toContain('id="id_url"');
+  });
+
+  it("renders the form through the real gate for the admin's Access token", async () => {
+    const { res, html } = await request("GET", { authenticated: false, accessToken: ADMIN_ACCESS_JWT });
+
+    expect(res.status).toBe(200);
+    expect(html).toContain('id="id_url"');
   });
 });

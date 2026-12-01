@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { AppEnv } from "../../types";
 import { adminApp } from "./index";
 import { adminCrawlSetDetail } from "./crawlSets";
+import { TEST_ADMIN_EMAIL, accessEnv, adminAccessHeaders } from "../../lib/adminAccess.testkit";
 
 // gfadmin/views.py:3228-3280 crawl_sets() / crawl_set() -- the two pages behind
 // the admin navbar's "Crawls" item, and the only place an admin can see whether
@@ -27,9 +28,10 @@ import { adminCrawlSetDetail } from "./crawlSets";
 // mounts it, so these tests go through the real route registrations (including
 // the `:id{[0-9]+}` constraint that is the detail page's actual id validation --
 // see the "1e3" test below for what the handler's own guard does and does not
-// catch) and through the real requireAdminAuth middleware. Only the three
-// bindings are faked: D1 is node:sqlite behind the D1 Sessions surface,
-// SESSIONS is a Map, and nothing else is touched -- these pages send no mail,
+// catch) and through the real requireAdminAuth middleware, which verifies a
+// real signed Cloudflare Access token (lib/adminAccess.testkit.ts). Only D1 is
+// faked, as node:sqlite behind the D1 Sessions surface, and nothing else is
+// touched -- these pages send no mail,
 // enqueue nothing and call no external API, so there is nothing else to mock.
 // packages/db/src/crawlSets.test.ts already proves the SQL selects the right
 // rows; this file proves the HANDLER asks for the right rows and that every
@@ -137,36 +139,21 @@ function d1Session(db: DatabaseSync, log: string[]): D1DatabaseSession {
 }
 
 const ORIGIN = "https://www.givefood.org.uk";
-const SESSION_ID = "test-session-id";
-const ADMIN_EMAIL = "someone@givefood.org.uk";
+const ADMIN_EMAIL = TEST_ADMIN_EMAIL;
 
 const execCtx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnException: () => {} } as unknown as ExecutionContext;
 
 let db: DatabaseSync;
-let sessionStore: Map<string, string>;
 
 beforeEach(() => {
   db = new DatabaseSync(":memory:");
   db.exec(SCHEMA);
-  // The shape lib/adminAuth.ts's getAdminSession reads back out of KV.
-  // expiresAt a full TTL ahead so the sliding-refresh branch (past the halfway
-  // point) does not fire and put() noise into these tests.
-  sessionStore = new Map([
-    [
-      `admin-session:${SESSION_ID}`,
-      JSON.stringify({ email: ADMIN_EMAIL, name: "Some One", givenName: "Some", picture: "", expiresAt: Date.now() + 12 * 60 * 60 * 1000 }),
-    ],
-  ]);
 });
 
 function buildEnv(log: string[]): AppEnv["Bindings"] {
   return {
     DB: { withSession: () => d1Session(db, log) },
-    SESSIONS: {
-      get: async (key: string) => sessionStore.get(key) ?? null,
-      put: async (key: string, value: string) => void sessionStore.set(key, value),
-      delete: async (key: string) => void sessionStore.delete(key),
-    },
+    ...accessEnv,
     CSRF_SECRET: "test-csrf-secret-not-a-real-one",
     GMAP_STATIC_KEY: "",
     GMAP_GEOCODE_KEY: "",
@@ -201,7 +188,7 @@ function buildApp(): Hono<AppEnv> {
 async function get(path: string, opts: { signedIn?: boolean } = {}): Promise<Fetched> {
   const sql: string[] = [];
   const headers: Record<string, string> = {};
-  if (opts.signedIn !== false) headers.Cookie = `__Host-gfsession=${SESSION_ID}`;
+  if (opts.signedIn !== false) Object.assign(headers, adminAccessHeaders());
   const res = await buildApp().fetch(new Request(`${ORIGIN}${path}`, { headers }), buildEnv(sql), execCtx);
   // Read the body once, here: several assertions want it and a Response body
   // can only be consumed once.
@@ -216,7 +203,7 @@ async function get(path: string, opts: { signedIn?: boolean } = {}): Promise<Fet
 async function post(path: string, opts: { signedIn?: boolean } = {}): Promise<Fetched> {
   const sql: string[] = [];
   const headers: Record<string, string> = { "Content-Type": "application/x-www-form-urlencoded" };
-  if (opts.signedIn !== false) headers.Cookie = `__Host-gfsession=${SESSION_ID}`;
+  if (opts.signedIn !== false) Object.assign(headers, adminAccessHeaders());
   const res = await buildApp().fetch(new Request(`${ORIGIN}${path}`, { method: "POST", headers, body: "type=need" }), buildEnv(sql), execCtx);
   const html = res.status === 302 ? "" : await res.text();
   return { res, html, sql };
@@ -231,7 +218,7 @@ async function probeDetail(rawId: string): Promise<Fetched> {
   const app = new Hono<AppEnv>();
   app.use("*", async (c, next) => {
     c.set("requestStartTime", performance.now());
-    c.set("adminUser", { email: ADMIN_EMAIL, name: "Some One", givenName: "Some", picture: "" });
+    c.set("adminUser", { email: ADMIN_EMAIL, name: ADMIN_EMAIL, givenName: "Jason", picture: "" });
     await next();
   });
   app.get("/probe/:id/", adminCrawlSetDetail);
@@ -379,30 +366,31 @@ describe("adminCrawlSetsList -- GET /admin/crawl-sets/", () => {
   // requireAdminAuth (middleware/adminAuth.ts, Django's LoginRequiredAccess)
   // is registered on adminApp with `use("*")`, so it must run before this
   // handler for every path under /admin/. Asserted through the SQL LOG as well
-  // as the status: a redirect that still ran the queries would be a page's
-  // worth of data fetched for a signed-out caller, and the redirect alone
+  // as the status: a refusal that still ran the queries would be a page's
+  // worth of data fetched for a signed-out caller, and the status alone
   // cannot tell the two apart.
-  it("redirects a signed-out caller to sign-in without running a single query", async () => {
+  it("refuses a signed-out caller with a 403 without running a single query", async () => {
     seedCrawlSet({ id: 10, crawl_type: "need", start: "2026-09-05 15:00:00.000000" });
 
-    const { res, sql } = await get("/admin/crawl-sets/", { signedIn: false });
+    const { res, html, sql } = await get("/admin/crawl-sets/", { signedIn: false });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fcrawl-sets%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
+    expect(html).not.toContain("<h2>Crawl Sets</h2>");
     expect(sql).toEqual([]);
   });
 
   // The gate is BEFORE the filter validation, not after. Getting this backwards
-  // would turn the 403 into an oracle -- a signed-out caller could distinguish
-  // "this admin URL exists and rejected my filter" from "sign in first" -- and
-  // it is the kind of ordering that only ever gets checked once.
-  it("redirects a signed-out caller even when the filter is the invalid one", async () => {
-    const { res, sql } = await get("/admin/crawl-sets/?type=bogus", { signedIn: false });
+  // would turn the filter's 403 into an oracle -- a signed-out caller could
+  // distinguish "this admin URL exists and rejected my filter" from the gate's
+  // refusal -- and it is the kind of ordering that only ever gets checked once.
+  // Both are 403s now, so the body is what tells them apart.
+  it("refuses a signed-out caller at the gate even when the filter is the invalid one", async () => {
+    const { res, html, sql } = await get("/admin/crawl-sets/?type=bogus", { signedIn: false });
 
-    expect(res.status).toBe(302);
-    // Query included: requireAdminAuth captures c.req.path + the query string,
-    // matching what Django's middleware.py stored (request.get_full_path()).
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fcrawl-sets%2F%3Ftype%3Dbogus");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
+    expect(html).not.toContain("Invalid crawl type filter");
     expect(sql).toEqual([]);
   });
 
@@ -477,7 +465,7 @@ describe("adminCrawlSetsList -- GET /admin/crawl-sets/", () => {
   // the two tables print it next to the icon -- so if `| safe` ever migrated
   // from the icon to the whole cell, a row written by a future producer (or by
   // the /admin/query/ console) would become script in the admin's own browser,
-  // where the session cookie is. Nunjucks autoescapes by default; this pins
+  // signed in to Access. Nunjucks autoescapes by default; this pins
   // that nothing here opts out.
   it("escapes the crawl type itself, however it was written", async () => {
     seedCrawlSet({ id: 10, crawl_type: "<img src=x onerror=alert(1)>", start: "2026-09-05 15:00:00.000000" });
@@ -990,13 +978,14 @@ describe("adminCrawlSetsList -- GET /admin/crawl-sets/", () => {
 });
 
 describe("adminCrawlSetDetail -- GET /admin/crawl-set/<id>/", () => {
-  it("redirects a signed-out caller to sign-in without running a single query", async () => {
+  it("refuses a signed-out caller with a 403 without running a single query", async () => {
     seedCrawlSet({ id: 10, crawl_type: "need", start: "2026-09-05 15:00:00.000000" });
 
-    const { res, sql } = await get("/admin/crawl-set/10/", { signedIn: false });
+    const { res, html, sql } = await get("/admin/crawl-set/10/", { signedIn: false });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fcrawl-set%2F10%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
+    expect(html).not.toContain("<h2>Crawl Set</h2>");
     expect(sql).toEqual([]);
   });
 

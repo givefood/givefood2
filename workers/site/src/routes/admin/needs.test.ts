@@ -5,6 +5,7 @@ import { AGGREGATE_TAG, foodbankTag } from "@givefood/urls";
 import type { AppEnv } from "../../types";
 import { hmacSha256Hex } from "../../lib/hmac";
 import { requireAdminAuth } from "../../middleware/adminAuth";
+import { ACCESS_JWT_HEADER, accessEnv, adminAccessHeaders, signAccessJwt } from "../../lib/adminAccess.testkit";
 
 // The need-review queue is where the maintainer spends his day: every need
 // the crawlers find arrives here and is published, rejected or deleted from
@@ -304,7 +305,8 @@ interface SeedNeed {
 const ORIGIN = "https://www.givefood.org.uk";
 const CSRF_SECRET = "test-csrf-secret-not-a-real-one";
 const CSRF_RAW = "b".repeat(64);
-const ADMIN_USER = { email: "someone@givefood.org.uk", name: "Some One", givenName: "Some", picture: "" };
+// What getAdminSession puts on the context for the admin's Access token.
+const ADMIN_USER = { email: "jason@givefood.org.uk", name: "jason@givefood.org.uk", givenName: "Jason", picture: "" };
 
 const execCtx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnException: () => {} } as unknown as ExecutionContext;
 
@@ -489,6 +491,7 @@ beforeEach(() => {
     ARTICLES_Q: { send: articlesSend },
     GMAP_STATIC_KEY: "",
     GMAP_GEOCODE_KEY: "",
+    ...accessEnv,
   } as unknown as AppEnv["Bindings"];
 
   app = buildApp();
@@ -534,6 +537,7 @@ interface PostOptions {
   cookie?: string | null; // the __Host-csrf cookie value; null omits it
   origin?: string | null;
   app?: Hono<AppEnv>;
+  headers?: Record<string, string>; // extra request headers, e.g. the Access token
 }
 
 async function post(path: string, fields: Record<string, string> | URLSearchParams, options: PostOptions = {}): Promise<Response> {
@@ -542,7 +546,7 @@ async function post(path: string, fields: Record<string, string> | URLSearchPara
   const token = options.token === undefined ? CSRF_RAW : options.token;
   if (token !== null) body.set("csrf_token", token);
 
-  const headers: Record<string, string> = { "Content-Type": "application/x-www-form-urlencoded" };
+  const headers: Record<string, string> = { "Content-Type": "application/x-www-form-urlencoded", ...options.headers };
   const cookie = options.cookie === undefined ? `${CSRF_RAW}.${signature}` : options.cookie;
   if (cookie !== null) headers.Cookie = `__Host-csrf=${cookie}`;
   const origin = options.origin === undefined ? ORIGIN : options.origin;
@@ -559,8 +563,8 @@ async function post(path: string, fields: Record<string, string> | URLSearchPara
 // when every matched handler does), so returning it straight out of a
 // `Promise<Response>` function is a type error. `tsc` catches that; vitest
 // transpiles without typechecking and would not.
-async function get(path: string, options: { app?: Hono<AppEnv> } = {}): Promise<Response> {
-  return (options.app ?? app).fetch(new Request(`${ORIGIN}${path}`), env, execCtx);
+async function get(path: string, options: { app?: Hono<AppEnv>; headers?: Record<string, string> } = {}): Promise<Response> {
+  return (options.app ?? app).fetch(new Request(`${ORIGIN}${path}`, { headers: options.headers }), env, execCtx);
 }
 
 // =============================================================================
@@ -986,17 +990,37 @@ describe("CSRF", () => {
 describe("auth", () => {
   // requireAdminAuth is mounted once for the whole sub-app
   // (routes/admin/index.ts:85), so none of these handlers checks for itself.
-  // Mounted here for real: getAdminSession returns null on a request with no
-  // session cookie without ever touching KV, so the redirect is the genuine
-  // one Django's LoginRequiredAccess produces.
-  it("redirects an unauthenticated GET to sign-in instead of rendering", async () => {
+  // Mounted here for real, verifying a real Cloudflare Access token (signed
+  // by the testkit's key) through the shipped getAdminSession. A refusal is a
+  // 403, never a redirect, and the handler never runs.
+  const adminTemplates = () => mocks.render.mock.calls.map(([template]) => template).filter((template) => template !== "403.njk");
+
+  it("lets the admin's Access token through to the handler", async () => {
+    const guarded = buildApp({ auth: true });
+
+    const res = await get(`/admin/need/${REVIEW}/`, { app: guarded, headers: adminAccessHeaders() });
+
+    expect(res.status).toBe(200);
+    expect(adminTemplates()).toHaveLength(1);
+  });
+
+  it("refuses an unauthenticated GET with a 403 instead of rendering", async () => {
     const guarded = buildApp({ auth: true });
 
     const res = await get(`/admin/need/${REVIEW}/`, { app: guarded });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe(`/auth/?next=${encodeURIComponent(`/admin/need/${REVIEW}/`)}`);
-    expect(mocks.render).not.toHaveBeenCalled();
+    expect(res.status).toBe(403);
+    expect(res.headers.get("location")).toBeNull();
+    expect(adminTemplates()).toEqual([]);
+  });
+
+  it("refuses a GET carrying a valid Access token for an address that is not the admin's", async () => {
+    const guarded = buildApp({ auth: true });
+
+    const res = await get(`/admin/need/${REVIEW}/`, { app: guarded, headers: { [ACCESS_JWT_HEADER]: await signAccessJwt({ email: "someone@givefood.org.uk" }) } });
+
+    expect(res.status).toBe(403);
+    expect(adminTemplates()).toEqual([]);
   });
 
   it.each(MUTATING_ROUTES)("stops an unauthenticated %s before it reaches the handler", async (_name, path, fields) => {
@@ -1005,10 +1029,22 @@ describe("auth", () => {
 
     const res = await post(path, fields, { app: guarded });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe(`/auth/?next=${encodeURIComponent(path)}`);
+    expect(res.status).toBe(403);
+    expect(res.headers.get("location")).toBeNull();
     // The row is the assertion. A valid CSRF pair travelled with this
     // request, so nothing but the auth gate stood between it and the delete.
+    expect(needIdsInTable()).toEqual(before);
+    expect(jobsSendBatch).not.toHaveBeenCalled();
+  });
+
+  it.each(MUTATING_ROUTES)("stops %s carrying an expired admin Access token before it reaches the handler", async (_name, path, fields) => {
+    const guarded = buildApp({ auth: true });
+    const before = needIdsInTable();
+    const expired = await signAccessJwt({ exp: Math.floor(Date.now() / 1000) - 3600 });
+
+    const res = await post(path, fields, { app: guarded, headers: { [ACCESS_JWT_HEADER]: expired } });
+
+    expect(res.status).toBe(403);
     expect(needIdsInTable()).toEqual(before);
     expect(jobsSendBatch).not.toHaveBeenCalled();
   });

@@ -6,6 +6,7 @@ import { adminApp } from "./index";
 import { requireAdminAuth } from "../../middleware/adminAuth";
 import { hmacSha256Hex } from "../../lib/hmac";
 import type { AppEnv } from "../../types";
+import { ACCESS_JWT_HEADER, ADMIN_ACCESS_JWT, accessEnv, signAccessJwt, strangerKeyPair } from "../../lib/adminAccess.testkit";
 
 // gfadmin/views.py:3399-3417 article_toggle_featured, as ported. One button,
 // one column, and three ways for it to be quietly wrong:
@@ -36,10 +37,11 @@ import type { AppEnv } from "../../types";
 // routes/admin/index.ts:83-85,275 mounts it -- inside `adminApp`, behind the
 // genuine requireAdminAuth, grafted onto a parent with `app.route("/admin",
 // ...)` -- because the auth gate, the path rebasing and the `:id` param are
-// all things a hand-built Context would paper over. The only stubs are the
-// two bindings that would otherwise leave the machine: `SESSIONS` (a KV
-// namespace, faked as a Map) and `DB` (a real in-memory SQLite behind D1's
-// async statement surface). verifyCsrf, toggleArticleFeatured and the SQL
+// all things a hand-built Context would paper over. The only stub is the
+// binding that would otherwise leave the machine: `DB` (a real in-memory
+// SQLite behind D1's async statement surface). Signed-in requests carry a
+// Cloudflare Access token signed by the testkit's key, which the real
+// lib/adminAuth.ts verifies. verifyCsrf, toggleArticleFeatured and the SQL
 // underneath them are the shipped implementations.
 
 // 0003_homepage_data.sql:47-53, less `foodbank_name` (dropped by
@@ -83,14 +85,10 @@ function d1Session(db: DatabaseSync): D1DatabaseSession {
 const ORIGIN = "https://www.givefood.org.uk";
 const CSRF_SECRET = "test-csrf-secret-not-a-real-one";
 const CSRF_RAW = "b".repeat(64);
-const SESSION_ID = "test-session-id";
 
 const execCtx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnException: () => {} } as unknown as ExecutionContext;
 
 let db: DatabaseSync;
-// Keyed exactly as lib/adminAuth.ts:250 sessionKvKey() spells it. A test that
-// invented its own key would "prove" the auth gate rejects everything.
-let sessions: Map<string, string>;
 
 function seedArticle(id: number, featured: number, title = `Article ${id}`): void {
   db.prepare("INSERT INTO foodbankarticle (id, foodbank_id, published_date, title, url, featured) VALUES (?, ?, ?, ?, ?, ?)").run(
@@ -119,14 +117,6 @@ function allFeatured(): number[] {
 beforeEach(() => {
   db = new DatabaseSync(":memory:");
   db.exec(SCHEMA);
-  sessions = new Map([
-    [
-      `admin-session:${SESSION_ID}`,
-      // expiresAt a full TTL ahead means getAdminSession()'s sliding-window
-      // refresh does not fire, so no test here depends on the KV stub's put().
-      JSON.stringify({ email: "someone@givefood.org.uk", name: "Some One", givenName: "Some", picture: "", expiresAt: Date.now() + 12 * 60 * 60 * 1000 }),
-    ],
-  ]);
 });
 
 interface RequestOptions {
@@ -137,8 +127,8 @@ interface RequestOptions {
   csrfCookieRaw?: string | null;
   /** Overrides the cookie's signature, to forge one that will not verify. */
   csrfCookieSignature?: string;
-  /** `null` omits `__Host-gfsession`, i.e. an anonymous visitor. */
-  sessionId?: string | null;
+  /** The Cf-Access-Jwt-Assertion header. Defaults to the admin's token; `null` omits it, i.e. an anonymous visitor. */
+  accessJwt?: string | null;
   origin?: string | null;
   secFetchSite?: string | null;
   /** `true` sends the `HX-Request: true` htmx sends; a string sends that value. */
@@ -207,7 +197,7 @@ async function send(path: string, options: RequestOptions = {}): Promise<Respons
     csrfField = CSRF_RAW,
     csrfCookieRaw = CSRF_RAW,
     csrfCookieSignature,
-    sessionId = SESSION_ID,
+    accessJwt = ADMIN_ACCESS_JWT,
     origin = ORIGIN,
     secFetchSite = "same-origin",
     hx = false,
@@ -217,7 +207,6 @@ async function send(path: string, options: RequestOptions = {}): Promise<Respons
   } = options;
 
   const cookies: string[] = [];
-  if (sessionId !== null) cookies.push(`__Host-gfsession=${sessionId}`);
   if (csrfCookieRaw !== null) {
     const signature = csrfCookieSignature ?? (await hmacSha256Hex(CSRF_SECRET, csrfCookieRaw));
     cookies.push(`__Host-csrf=${csrfCookieRaw}.${signature}`);
@@ -228,6 +217,7 @@ async function send(path: string, options: RequestOptions = {}): Promise<Respons
   // parser cannot split.
   const headers: Record<string, string> = csrfAsFile ? {} : { "Content-Type": "application/x-www-form-urlencoded" };
   if (cookies.length) headers.Cookie = cookies.join("; ");
+  if (accessJwt !== null) headers[ACCESS_JWT_HEADER] = accessJwt;
   if (origin !== null) headers.Origin = origin;
   if (secFetchSite !== null) headers["Sec-Fetch-Site"] = secFetchSite;
   if (hx) headers["HX-Request"] = typeof hx === "string" ? hx : "true";
@@ -241,10 +231,7 @@ async function send(path: string, options: RequestOptions = {}): Promise<Respons
 
   const env = {
     DB: { withSession: () => d1Session(db) },
-    SESSIONS: {
-      get: async (key: string) => sessions.get(key) ?? null,
-      put: async (key: string, value: string) => void sessions.set(key, value),
-    },
+    ...accessEnv,
     CSRF_SECRET: secret ?? undefined,
   } as unknown as AppEnv["Bindings"];
 
@@ -653,26 +640,28 @@ describe("adminArticleToggleFeatured -- the gate in front of it", () => {
   // routes/admin/index.ts:85 mounts it. The CSRF token here is perfectly
   // valid, so the only thing that can stop the write is the auth gate -- which
   // makes this a test of the gate rather than of the token.
-  it("never reaches the handler without a session", async () => {
+  it("never reaches the handler without an Access token", async () => {
     seedArticle(1, 0);
-    const res = await send(TOGGLE_1, { hx: true, sessionId: null });
+    const res = await send(TOGGLE_1, { hx: true, accessJwt: null });
 
-    expect(res.status).toBe(302);
-    // The full /admin/... path has to survive the sub-app's rebasing, or the
-    // admin is sent to the wrong page after signing in.
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Farticle%2F1%2Ftoggle-featured%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(featuredOf(1)).toBe(0);
   });
 
-  // A cookie is not a session. An expired or revoked session id is absent from
-  // KV, and getAdminSession returns null for it -- same outcome as no cookie,
-  // asserted separately because "we found a cookie" is exactly the shortcut a
-  // future refactor might take.
-  it("never reaches the handler for a session id KV does not know", async () => {
+  // A header is not a sign-in. A forged, expired or someone-else's token is
+  // refused by getAdminSession just like no token at all -- asserted
+  // separately because "we found a header" is exactly the shortcut a future
+  // refactor might take.
+  it.each([
+    ["signed by a key Access never published", () => signAccessJwt({}, { privateKey: strangerKeyPair.privateKey })],
+    ["that has expired", () => signAccessJwt({ exp: 946684800 + 60 })],
+    ["for an address that is not the admin's", () => signAccessJwt({ email: "someone@givefood.org.uk" })],
+  ])("never reaches the handler for a token %s", async (_label, token) => {
     seedArticle(1, 0);
-    const res = await send(TOGGLE_1, { hx: true, sessionId: "not-a-real-session" });
+    const res = await send(TOGGLE_1, { hx: true, accessJwt: await token() });
 
-    expect(res.status).toBe(302);
+    expect(res.status).toBe(403);
     expect(featuredOf(1)).toBe(0);
   });
 
@@ -754,14 +743,14 @@ describe("adminArticleToggleFeatured -- the production route registration", () =
 
   // The real `use("*", requireAdminAuth)`, not a re-declared one. The CSRF
   // token here is entirely valid, so the gate is the only thing that can stop
-  // the write -- and the row is read back because a 302 that had already run
+  // the write -- and the row is read back because a 403 that had already run
   // the UPDATE is exactly the failure this is here to catch.
   it("puts the real admin gate in front of it", async () => {
     seedArticle(1, 0);
-    const res = await send(TOGGLE_1, { hx: true, sessionId: null, router: "real" });
+    const res = await send(TOGGLE_1, { hx: true, accessJwt: null, router: "real" });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Farticle%2F1%2Ftoggle-featured%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(featuredOf(1)).toBe(0);
   });
 

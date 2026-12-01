@@ -4,6 +4,7 @@ import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminApp } from "./index";
 import type { AppEnv } from "../../types";
+import { ACCESS_JWT_HEADER, ADMIN_ACCESS_JWT, accessEnv, adminAccessHeaders, signAccessJwt, strangerKeyPair } from "../../lib/adminAccess.testkit";
 
 // routes/admin/proxy.ts -- the preview iframe four admin templates embed
 // (need_new.njk:120, generic_form.njk:67, foodbank_form.njk:62,
@@ -37,20 +38,21 @@ import type { AppEnv } from "../../types";
 //
 // MOCKED, and only this:
 //   * `fetch` -- the one thing that leaves the machine.
-//   * the SESSIONS KV the auth gate reads.
 //   * `HTMLRewriter`, because it is a workerd primitive and this suite runs in
 //     plain node (vitest.config.mts). See the stand-in's own comment below for
 //     exactly what it does and does not prove.
 // The router, requireAdminAuth, getFoodbankBySlug, dbSession and the handler
 // are all the shipped implementations, and D1 is a REAL in-memory SQLite
 // behind a real binding -- the field URL genuinely comes back out of a SELECT.
+// Signed-in requests carry a real RS256 Cloudflare Access token from
+// lib/adminAccess.testkit.ts, verified by the production code path (the
+// testkit primes the certs cache, so verification never calls fetch).
 
 // ---------------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------------
 
 const ORIGIN = "https://www.givefood.org.uk";
-const SESSION_ID = "test-admin-session-id";
 
 // migrations/0001_core.sql:10-46, reduced to what this handler's path touches:
 // the slug it looks up by, the five proxyable columns, three real columns that
@@ -201,17 +203,6 @@ function d1Session(db: DatabaseSync): D1DatabaseSession {
   } as unknown as D1DatabaseSession;
 }
 
-/** The one KV namespace the auth gate reads. */
-function fakeKv() {
-  const store = new Map<string, string>();
-  return {
-    store,
-    get: vi.fn(async (key: string): Promise<string | null> => store.get(key) ?? null),
-    put: vi.fn(async (key: string, value: string): Promise<void> => void store.set(key, value)),
-    delete: vi.fn(async (key: string): Promise<void> => void store.delete(key)),
-  };
-}
-
 // ---------------------------------------------------------------------------
 // The HTMLRewriter stand-in
 // ---------------------------------------------------------------------------
@@ -346,14 +337,13 @@ app.onError((err, c) => c.text(`five hundred: ${(err as Error).message}`, 500));
 const execCtx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnException: () => {} } as unknown as ExecutionContext;
 
 let db: DatabaseSync;
-let sessions: ReturnType<typeof fakeKv>;
 let withSession: ReturnType<typeof vi.fn>;
 let fetchMock: ReturnType<typeof vi.fn>;
 let upstreamCalls: { url: string; init: RequestInit | undefined }[];
 let replies: (() => Response)[];
 
 function env(): AppEnv["Bindings"] {
-  return { DB: { withSession }, SESSIONS: sessions } as unknown as AppEnv["Bindings"];
+  return { DB: { withSession }, ...accessEnv } as unknown as AppEnv["Bindings"];
 }
 
 function insertFoodbank(row: FoodbankFixture): void {
@@ -387,21 +377,6 @@ beforeEach(() => {
   insertFoodbank(EDGE);
   withSession = vi.fn(() => d1Session(db));
 
-  sessions = fakeKv();
-  // A live admin session exactly as lib/adminAuth.ts createSession() writes
-  // one. expiresAt a full TTL out so getAdminSession's sliding refresh does not
-  // fire and add an incidental SESSIONS.put to every request.
-  sessions.store.set(
-    `admin-session:${SESSION_ID}`,
-    JSON.stringify({
-      email: "someone@givefood.org.uk",
-      name: "Some One",
-      givenName: "Some",
-      picture: "",
-      expiresAt: Date.now() + 12 * 60 * 60 * 1000,
-    }),
-  );
-
   upstreamCalls = [];
   // Default: any outbound call is a test bug. Tests that expect one queue a
   // modelled reply, so an unplanned second request -- a retry that should not
@@ -427,10 +402,27 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Signed in, unless `cookie` says otherwise. */
-async function get(path: string, options: { cookie?: string } = {}): Promise<Response> {
-  const cookie = options.cookie ?? `__Host-gfsession=${SESSION_ID}`;
-  return app.fetch(new Request(`${ORIGIN}${path}`, { method: "GET", headers: { Cookie: cookie } }), env(), execCtx);
+/**
+ * Signed in as the admin, unless `accessToken` says otherwise: null sends no
+ * Access header at all, a string sends that token instead.
+ */
+async function get(path: string, options: { accessToken?: string | null } = {}): Promise<Response> {
+  const token = options.accessToken === undefined ? ADMIN_ACCESS_JWT : options.accessToken;
+  const headers: Record<string, string> = token === null ? {} : { [ACCESS_JWT_HEADER]: token };
+  return app.fetch(new Request(`${ORIGIN}${path}`, { method: "GET", headers }), env(), execCtx);
+}
+
+/**
+ * Let the real event loop run until the handler has made its first upstream
+ * call. The auth gate verifies the Access token with crypto.subtle, which
+ * settles on a real macrotask rather than a microtask, so a test that fakes
+ * setTimeout and advances the clock straight after starting a request would
+ * jump the clock before the handler had reached its backoff timer at all.
+ * setImmediate is deliberately not among the faked timers.
+ */
+async function untilFirstUpstreamCall(): Promise<void> {
+  for (let i = 0; i < 1000 && upstreamCalls.length === 0; i++) await new Promise((resolve) => setImmediate(resolve));
+  expect(upstreamCalls.length).toBeGreaterThan(0);
 }
 
 /** The single URL the handler asked for. Fails loudly on 0 or 2. */
@@ -465,56 +457,68 @@ describe("adminProxy -- reaching the handler", () => {
   // most of Django's bug back with a smaller allowlist. Django's own proxy has
   // exactly that shape and only its login middleware stands in front of it.
   it("never reaches the network without a session", async () => {
-    const res = await get("/admin/proxy/?foodbank=salisbury&field=url", { cookie: "" });
+    const res = await get("/admin/proxy/?foodbank=salisbury&field=url", { accessToken: null });
 
-    expect(res.status).toBe(302);
-    // The query rides along in `next`: requireAdminAuth captures c.req.path
-    // plus the query string, matching Django's request.get_full_path().
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fproxy%2F%3Ffoodbank%3Dsalisbury%26field%3Durl");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(withSession).not.toHaveBeenCalled();
   });
 
-  // A cookie is not a session. Sign-out and expiry both work by dropping the
-  // KV entry (lib/adminAuth.ts revokeAdminSession), leaving the browser holding
-  // a cookie that still looks valid -- and a stale admin tab whose iframe is
-  // still reloading is exactly how a revoked session would keep making
-  // outbound requests from the Worker's IP.
-  it("never reaches the network for a session cookie KV no longer knows", async () => {
-    sessions.store.clear();
-    const res = await get("/admin/proxy/?foodbank=salisbury&field=url");
+  // A token is not a session unless it verifies, is live, and names the
+  // admin. A stale admin tab whose iframe is still reloading on an expired
+  // token, or someone else signed in to Access, must not keep making outbound
+  // requests from the Worker's IP.
+  it.each([
+    ["an expired admin token", () => signAccessJwt({ exp: 946684801 })],
+    ["a valid token for another address", () => signAccessJwt({ email: "someone@givefood.org.uk" })],
+    ["an admin token signed with a key Access never published", () => signAccessJwt({}, { privateKey: strangerKeyPair.privateKey })],
+  ])("never reaches the network for %s", async (_label, mint) => {
+    const res = await get("/admin/proxy/?foodbank=salisbury&field=url", { accessToken: await mint() });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fproxy%2F%3Ffoodbank%3Dsalisbury%26field%3Durl");
+    expect(res.status).toBe(403);
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(withSession).not.toHaveBeenCalled();
+  });
+
+  // The pre-Access session cookie is just a cookie now.
+  it("never reaches the network for the old sign-in's session cookie", async () => {
+    const res = await app.fetch(
+      new Request(`${ORIGIN}/admin/proxy/?foodbank=salisbury&field=url`, { headers: { Cookie: "__Host-gfsession=test-admin-session-id" } }),
+      env(),
+      execCtx,
+    );
+
+    expect(res.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(withSession).not.toHaveBeenCalled();
   });
 
   // The gate runs before any validation, so a signed-out caller cannot use the
   // 400-vs-404 difference to enumerate which food bank slugs exist.
   it("tells a signed-out request nothing the caller did not already supply", async () => {
-    // The 302 echoes the blocked URL back in `next` -- requireAdminAuth
-    // captures path AND query, as Django's request.get_full_path() did -- so
-    // the Location necessarily varies with the querystring. What must NOT vary
-    // is anything derived from the DATABASE: a real slug and an invented one
-    // both come back as the same status with the caller's own query reflected
-    // and nothing added, so there is still no enumeration oracle here.
-    const cases: [path: string, location: string][] = [
-      ["/admin/proxy/?foodbank=salisbury&field=url", "/auth/?next=%2Fadmin%2Fproxy%2F%3Ffoodbank%3Dsalisbury%26field%3Durl"],
-      ["/admin/proxy/?foodbank=does-not-exist&field=url", "/auth/?next=%2Fadmin%2Fproxy%2F%3Ffoodbank%3Ddoes-not-exist%26field%3Durl"],
-      ["/admin/proxy/?foodbank=salisbury&field=rss_url", "/auth/?next=%2Fadmin%2Fproxy%2F%3Ffoodbank%3Dsalisbury%26field%3Drss_url"],
-      ["/admin/proxy/", "/auth/?next=%2Fadmin%2Fproxy%2F"],
+    // The refusal is a 403 with no Location. What must NOT vary is anything
+    // derived from the DATABASE: a real slug and an invented one both come
+    // back as the same status and the same body, so there is no enumeration
+    // oracle here.
+    const paths = [
+      "/admin/proxy/?foodbank=salisbury&field=url",
+      "/admin/proxy/?foodbank=does-not-exist&field=url",
+      "/admin/proxy/?foodbank=salisbury&field=rss_url",
+      "/admin/proxy/",
     ];
-    for (const [path, location] of cases) {
-      const res = await get(path, { cookie: "" });
-      expect(res.status).toBe(302);
-      expect(res.headers.get("Location")).toBe(location);
-      expect(await res.text()).toBe("");
+    const bodies: string[] = [];
+    for (const path of paths) {
+      const res = await get(path, { accessToken: null });
+      expect(res.status).toBe(403);
+      expect(res.headers.get("Location")).toBeNull();
+      bodies.push(await res.text());
     }
+    expect(new Set(bodies).size).toBe(1);
+    expect(bodies[0]).not.toContain("salisbury");
     expect(fetchMock).not.toHaveBeenCalled();
-    // The half that carries the claim now that the Location legitimately
-    // varies: no database session was ever opened, so there is nothing for a
-    // real slug and an invented one to differ BY. Without this the test would
-    // only be checking that the gate echoes its input.
+    // The half that carries the claim: no database session was ever opened,
+    // so there is nothing for a real slug and an invented one to differ BY.
     expect(withSession).not.toHaveBeenCalled();
   });
 
@@ -527,7 +531,7 @@ describe("adminProxy -- reaching the handler", () => {
     const res = await app.fetch(
       new Request(`${ORIGIN}/admin/proxy/?foodbank=salisbury&field=url`, {
         method: "POST",
-        headers: { Cookie: `__Host-gfsession=${SESSION_ID}`, "Content-Type": "application/x-www-form-urlencoded" },
+        headers: { ...adminAccessHeaders(), "Content-Type": "application/x-www-form-urlencoded" },
         body: "foodbank=salisbury&field=url",
       }),
       env(),
@@ -1015,7 +1019,7 @@ describe("adminProxy -- the outbound request", () => {
 
   // No cookies, no Authorization, no forwarded client headers -- the outbound
   // request carries only what PREVIEW_HEADERS names. Pinned because the
-  // admin's own session cookie is on this request and forwarding request
+  // admin's own Access token is on this request and forwarding request
   // headers wholesale is a plausible "make bot protection happier" change.
   it("forwards nothing from the admin's own request", async () => {
     willReply(() => html("<p>ok</p>"));
@@ -1023,7 +1027,7 @@ describe("adminProxy -- the outbound request", () => {
 
     const headers = upstreamCalls[0]!.init?.headers as Record<string, string>;
     expect(Object.keys(headers).sort()).toEqual(["Accept", "Accept-Language", "User-Agent"]);
-    expect(JSON.stringify(headers)).not.toContain(SESSION_ID);
+    expect(JSON.stringify(headers)).not.toContain(ADMIN_ACCESS_JWT);
   });
 
   // Two options go out and no others. `redirect` in particular is left unset,
@@ -1057,6 +1061,7 @@ describe("adminProxy -- retrying the two statuses that mean 'bot filter'", () =>
     vi.useFakeTimers({ toFake: ["setTimeout"] });
     try {
       const pending = get(path);
+      await untilFirstUpstreamCall();
       await vi.advanceTimersByTimeAsync(750);
       return await pending;
     } finally {
@@ -1097,6 +1102,7 @@ describe("adminProxy -- retrying the two statuses that mean 'bot filter'", () =>
       willReply(() => new Response("blocked", { status: 403 }));
       willReply(() => html("<p>ok</p>"));
       const pending = get("/admin/proxy/?foodbank=salisbury&field=url");
+      await untilFirstUpstreamCall();
 
       // 749ms in: the 403 has come back and the retry has NOT gone out.
       await vi.advanceTimersByTimeAsync(749);
@@ -1198,6 +1204,7 @@ describe("adminProxy -- reporting a failure", () => {
     willReply(() => new Response("blocked", { status: 403 }));
     willReply(() => new Response("blocked", { status: 403 }));
     const pending = get("/admin/proxy/?foodbank=salisbury&field=url");
+    await untilFirstUpstreamCall();
     await vi.advanceTimersByTimeAsync(750);
     const res = await pending;
     vi.useRealTimers();
@@ -1226,6 +1233,7 @@ describe("adminProxy -- reporting a failure", () => {
     willReply(() => new Response("Too Many Requests", { status: 429 }));
     willReply(() => new Response("Too Many Requests", { status: 429 }));
     const pending = get("/admin/proxy/?foodbank=salisbury&field=url");
+    await untilFirstUpstreamCall();
     await vi.advanceTimersByTimeAsync(750);
     const res = await pending;
     vi.useRealTimers();
@@ -1576,7 +1584,7 @@ describe("adminProxy -- rewriting the anchors", () => {
     willReply(() => html(`<a href="/x">x</a>`));
     const res = await app.fetch(
       new Request("https://givefood-beta.example.workers.dev/admin/proxy/?foodbank=salisbury&field=url", {
-        headers: { Cookie: `__Host-gfsession=${SESSION_ID}` },
+        headers: adminAccessHeaders(),
       }),
       env(),
       execCtx,

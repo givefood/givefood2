@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppEnv } from "../../types";
 import { adminApp } from "./index";
+import { ACCESS_JWT_HEADER, ADMIN_ACCESS_JWT, TEST_ADMIN_EMAIL, accessEnv, signAccessJwt } from "../../lib/adminAccess.testkit";
 
 // /admin/jobs/ -- "all the jobs that are running", the one page in the port
 // with NO Django ancestor (jobs.ts:16-29 explains why: gfadmin read
@@ -45,7 +46,8 @@ import { adminApp } from "./index";
 // crawlSets.test.ts: `adminApp` is mounted at /admin exactly as
 // workers/site/src/index.ts mounts it, so requests go through the real route
 // registration and the real requireAdminAuth. D1 is node:sqlite behind the
-// Sessions surface, SESSIONS is a Map, and the ONLY thing mocked is global
+// Sessions surface, the admin is signed in with a real Cloudflare Access token
+// (lib/adminAccess.testkit.ts), and the ONLY thing mocked is global
 // fetch -- the one thing that leaves the machine (api.cloudflare.com). The
 // real getQueueBacklog runs against it, because its null-vs-zero contract is
 // half of what this page's stats mean.
@@ -85,7 +87,9 @@ import { adminApp } from "./index";
 // FIVE SURVIVORS WERE FOUND AND ARE NOW CLOSED, each named on the test that
 // kills it: `c.html` -> `c.text`; the Done and Remaining cell guards widened
 // from `!= null` to truthiness; the DLQ red widened to every busy queue; and
-// getAdminSession accepting a cookie with no KV session behind it. Four of
+// getAdminSession accepting a cookie with no KV session behind it (that
+// gate has since moved to Cloudflare Access; its successor test turns away a
+// valid token for another address). Four of
 // the five are ZERO-VERSUS-NULL or ALARM-VERSUS-NOISE bugs -- the same two
 // families this file's own preamble calls the page's most load-bearing
 // contract, which the tiles were tested for and the table cells were not.
@@ -163,8 +167,7 @@ function d1Session(db: DatabaseSync, log: string[]): D1DatabaseSession {
 }
 
 const ORIGIN = "https://www.givefood.org.uk";
-const SESSION_ID = "test-session-id";
-const ADMIN_EMAIL = "someone@givefood.org.uk";
+const ADMIN_EMAIL = TEST_ADMIN_EMAIL;
 const ACCOUNT = "acct-1";
 const KEY = "cf-token";
 const QUEUES_URL = `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/queues`;
@@ -184,7 +187,6 @@ const SINCE = "2026-09-05 12:00:00.000000";
 const execCtx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnException: () => {} } as unknown as ExecutionContext;
 
 let db: DatabaseSync;
-let sessionStore: Map<string, string>;
 /** Every URL global fetch was called with, in order. Empty means the page made no outbound call. */
 let outbound: string[];
 
@@ -248,15 +250,6 @@ beforeEach(() => {
   outbound = [];
   db = new DatabaseSync(":memory:");
   db.exec(SCHEMA);
-  // The shape lib/adminAuth.ts's getAdminSession reads back out of KV.
-  // expiresAt a full TTL ahead so the sliding-refresh branch (past the
-  // halfway point) does not fire and put() noise into these tests.
-  sessionStore = new Map([
-    [
-      `admin-session:${SESSION_ID}`,
-      JSON.stringify({ email: ADMIN_EMAIL, name: "Some One", givenName: "Some", picture: "", expiresAt: Date.now() + 12 * 60 * 60 * 1000 }),
-    ],
-  ]);
   stubHealthyQueues();
 });
 
@@ -269,11 +262,7 @@ afterEach(() => {
 function buildEnv(log: string[], creds: boolean): AppEnv["Bindings"] {
   return {
     DB: { withSession: () => d1Session(db, log) },
-    SESSIONS: {
-      get: async (key: string) => sessionStore.get(key) ?? null,
-      put: async (key: string, value: string) => void sessionStore.set(key, value),
-      delete: async (key: string) => void sessionStore.delete(key),
-    },
+    ...accessEnv,
     CSRF_SECRET: "test-csrf-secret-not-a-real-one",
     GMAP_STATIC_KEY: "",
     GMAP_GEOCODE_KEY: "",
@@ -308,14 +297,14 @@ function buildApp(): Hono<AppEnv> {
   return app;
 }
 
-async function request(path: string, opts: { signedIn?: boolean; creds?: boolean; method?: string; sessionId?: string } = {}): Promise<Fetched> {
+async function request(path: string, opts: { signedIn?: boolean; creds?: boolean; method?: string; token?: string } = {}): Promise<Fetched> {
   const sql: string[] = [];
   const headers: Record<string, string> = {};
-  // `sessionId` is how the REVOKED-session case is reached: a cookie that is
-  // present and well-formed but names a KV key that is no longer there.
-  // `signedIn: false` only exercises the no-cookie branch, which is a
-  // different early return inside getAdminSession.
-  if (opts.signedIn !== false) headers.Cookie = `__Host-gfsession=${opts.sessionId ?? SESSION_ID}`;
+  // `token` is how the WRONG-IDENTITY case is reached: an Access token that
+  // is present and validly signed but is not the admin's. `signedIn: false`
+  // only exercises the no-header branch, which is a different early return
+  // inside getAdminSession.
+  if (opts.signedIn !== false) headers[ACCESS_JWT_HEADER] = opts.token ?? ADMIN_ACCESS_JWT;
   const res = await buildApp().fetch(
     new Request(`${ORIGIN}${path}`, { headers, method: opts.method ?? "GET" }),
     buildEnv(sql, opts.creds !== false),
@@ -323,12 +312,12 @@ async function request(path: string, opts: { signedIn?: boolean; creds?: boolean
   );
   // Read the body once, here: several assertions want it and a Response body
   // can only be consumed once.
-  const html = res.status === 302 ? "" : await res.text();
+  const html = await res.text();
   return { res, html, sql };
 }
 
 /** GET /admin/jobs/ as a signed-in admin, unless told otherwise. */
-function getJobs(opts: { signedIn?: boolean; creds?: boolean; sessionId?: string } = {}): Promise<Fetched> {
+function getJobs(opts: { signedIn?: boolean; creds?: boolean; token?: string } = {}): Promise<Fetched> {
   return request("/admin/jobs/", opts);
 }
 
@@ -469,13 +458,13 @@ describe("auth and method", () => {
   // reaching the handler would not merely leak the page, it would let an
   // unauthenticated caller drive traffic against api.cloudflare.com with our
   // credentials.
-  it("redirects a signed-out caller to sign-in without querying D1 or calling Cloudflare", async () => {
+  it("refuses a signed-out caller with a 403 without querying D1 or calling Cloudflare", async () => {
     seedCrawlSet({ id: 1, crawl_type: "need", start: "2026-09-06 11:58:30.000000" });
 
     const { res, sql } = await getJobs({ signedIn: false });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fjobs%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(sql).toEqual([]);
     expect(outbound).toEqual([]);
   });
@@ -497,24 +486,33 @@ describe("auth and method", () => {
     expect(snapshot()).toBe(before);
   });
 
-  // THE OTHER HALF OF THE GATE, and the half with a precedent: commit
-  // 1d02cf1 fixed "Sign Out doing nothing" -- the auth gate silently
-  // re-authenticating through Google on every /admin/ visit. Signing out
-  // deletes the KV entry and leaves the cookie in the browser, so a revoked
-  // admin arrives here with a well-formed __Host-gfsession naming a key that
-  // is gone. That is a DIFFERENT early return in getAdminSession from the
-  // no-cookie one above (`!raw` rather than `!sessionId`), and until this
-  // test the suite only ever exercised the no-cookie branch -- so a gate that
-  // accepted any cookie whose id merely parsed would have passed the whole
-  // file. Same proof as above: not the status alone, but that no SQL ran and
-  // that the account-scoped Cloudflare token was not spent on the render.
-  it("turns away a cookie whose session has been revoked, without touching D1 or Cloudflare", async () => {
+  // THE OTHER HALF OF THE GATE. A token that is present, correctly signed
+  // and unexpired, but for someone other than the admin, gets past every
+  // check in getAdminSession except the last one -- the ADMIN_EMAILS match --
+  // and until a test like this the suite only ever exercised the no-header
+  // branch, so a gate that accepted any token whose signature merely
+  // verified would have passed the whole file. An expired admin token is the
+  // same shape of refusal through a different check. Same proof as above:
+  // not the status alone, but that no SQL ran and that the account-scoped
+  // Cloudflare token was not spent on the render.
+  it("turns away a valid Access token for another address, without touching D1 or Cloudflare", async () => {
     seedCrawlSet({ id: 1, crawl_type: "need", start: "2026-09-06 11:58:30.000000" });
 
-    const { res, sql } = await getJobs({ sessionId: "signed-out-an-hour-ago" });
+    const { res, sql } = await getJobs({ token: await signAccessJwt({ email: "someone@givefood.org.uk" }) });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fjobs%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
+    expect(sql).toEqual([]);
+    expect(outbound).toEqual([]);
+  });
+
+  it("turns away the admin's own token once it has expired, without touching D1 or Cloudflare", async () => {
+    seedCrawlSet({ id: 1, crawl_type: "need", start: "2026-09-06 11:58:30.000000" });
+
+    const { res, sql } = await getJobs({ token: await signAccessJwt({ exp: Math.floor(NOW / 1000) - 3600 }) });
+
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(sql).toEqual([]);
     expect(outbound).toEqual([]);
   });
@@ -808,7 +806,7 @@ describe("the Running Now table", () => {
   // is not. crawl_type is stored TEXT that no constraint validates and that
   // /admin/query/ can write, so if `| safe` ever migrated from the icon to the
   // whole cell, a row would become script in the admin's own browser, where
-  // the session cookie is.
+  // the Cloudflare Access session is.
   it("escapes the crawl type itself, however it was written", async () => {
     seedCrawlSet({ id: 1, crawl_type: "<img src=x onerror=alert(1)>", start: "2026-09-06 11:00:00.000000" });
 
@@ -1101,7 +1099,7 @@ describe("the Admin Jobs table", () => {
   // route enqueued the job, and `target` is a food bank slug today but is
   // documented as "whatever `kind` needs" (0013_admin_jobs.sql). Nunjucks
   // autoescapes by default; this pins that nothing on this row opts out, in
-  // the admin's own browser where the session cookie is.
+  // the admin's own browser where the Cloudflare Access session is.
   it("escapes the free-text columns", async () => {
     seedAdminJob({
       id: "job-1",

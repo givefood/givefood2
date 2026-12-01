@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppEnv } from "../../types";
 import { hmacSha256Hex } from "../../lib/hmac";
+import { accessEnv, adminAccessHeaders, signAccessJwt, ACCESS_JWT_HEADER } from "../../lib/adminAccess.testkit";
 import { requireAdminAuth } from "../../middleware/adminAuth";
 import { serverTiming } from "../../middleware/serverTiming";
 
@@ -359,7 +360,6 @@ function d1Session(db: DatabaseSync) {
 const ORIGIN = "https://www.givefood.org.uk";
 const CSRF_SECRET = "test-csrf-secret-not-a-real-one";
 const CSRF_RAW = "c".repeat(64);
-const SESSION_ID = "test-session-id";
 
 const SALISBURY = 1;
 const AMESBURY = 2; // the decoy: one row in every child table, none of which may appear
@@ -573,6 +573,13 @@ function lastRender(): { template: string; context: Record<string, unknown> } {
   return { template: call[0], context: call[1] };
 }
 
+/** Every admin template rendered so far. A refusal may render the site's own
+ *  403 page through the same stubbed render, so "the handler never ran" is
+ *  "no admin/ template was rendered", not "render was never called". */
+function adminTemplatesRendered(): string[] {
+  return mocks.render.mock.calls.map(([template]) => template).filter((t) => t.startsWith("admin/"));
+}
+
 function renderContext<T = Record<string, unknown>>(key: string): T {
   return lastRender().context[key] as T;
 }
@@ -589,22 +596,26 @@ async function csrfCookie(raw: string = CSRF_RAW): Promise<string> {
 }
 
 interface RequestOptions {
-  cookies?: string[]; // replaces the default session + csrf pair entirely
+  cookies?: string[]; // replaces the default csrf cookie entirely
+  signedIn?: boolean; // false sends no Cloudflare Access token
+  accessJwt?: string; // send this Access token instead of the admin's
   headers?: Record<string, string>;
   form?: Record<string, string>;
   method?: "GET" | "POST";
 }
 
-// One helper for all three routes. The default cookie jar carries a valid
-// admin session AND a valid CSRF cookie, so a test that wants to prove a
+// One helper for all three routes. The default request carries a valid
+// admin Access token AND a valid CSRF cookie, so a test that wants to prove a
 // refusal has to take one away explicitly -- the opposite arrangement (opt in
 // to auth) makes it far too easy to write a passing test against a handler
 // that is not actually reachable.
 async function request(path: string, opts: RequestOptions = {}): Promise<Response> {
   const method = opts.method ?? (opts.form ? "POST" : "GET");
-  const cookies = opts.cookies ?? [`__Host-gfsession=${SESSION_ID}`, await csrfCookie()];
+  const cookies = opts.cookies ?? [await csrfCookie()];
+  const access = opts.accessJwt !== undefined ? { [ACCESS_JWT_HEADER]: opts.accessJwt } : opts.signedIn === false ? {} : adminAccessHeaders();
   const headers: Record<string, string> = {
-    Cookie: cookies.join("; "),
+    ...(cookies.length ? { Cookie: cookies.join("; ") } : {}),
+    ...access,
     Origin: ORIGIN,
     "Sec-Fetch-Site": "same-origin",
     ...opts.headers,
@@ -642,30 +653,13 @@ beforeEach(() => {
   });
   seedFoodbank(AMESBURY, "Amesbury", "amesbury");
 
-  // A real admin session in a Map-backed KV, so requireAdminAuth's own
-  // getAdminSession lookup succeeds for the reason it does in production
-  // rather than because the middleware was replaced. expiresAt is a full TTL
-  // away, which keeps getAdminSession off its sliding-refresh write path.
-  const sessions = new Map([
-    [
-      `admin-session:${SESSION_ID}`,
-      JSON.stringify({
-        email: "someone@givefood.org.uk",
-        name: "Some One",
-        givenName: "Some",
-        picture: "",
-        expiresAt: Date.now() + 12 * 60 * 60 * 1000,
-      }),
-    ],
-  ]);
-
+  // A real Cloudflare Access token (lib/adminAccess.testkit.ts), so
+  // requireAdminAuth's own getAdminSession verification succeeds for the
+  // reason it does in production rather than because the middleware was
+  // replaced.
   env = {
     DB: { withSession: () => d1Session(db) },
-    SESSIONS: {
-      get: async (key: string) => sessions.get(key) ?? null,
-      put: async (key: string, value: string) => void sessions.set(key, value),
-      delete: async (key: string) => void sessions.delete(key),
-    },
+    ...accessEnv,
     CSRF_SECRET,
     GMAP_STATIC_KEY: "static-key",
     GMAP_GEOCODE_KEY: "geocode-key",
@@ -762,11 +756,20 @@ describe("adminFoodbankDetail", () => {
   // reaches this handler, which is a claim about routes/admin/index.ts:85's
   // wiring.
   it("never reaches the handler without an admin session", async () => {
-    const res = await request("/admin/foodbank/salisbury/", { cookies: [await csrfCookie()] });
+    const res = await request("/admin/foodbank/salisbury/", { signedIn: false });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("/auth/?next=%2Fadmin%2Ffoodbank%2Fsalisbury%2F");
-    expect(mocks.render).not.toHaveBeenCalled();
+    expect(res.status).toBe(403);
+    expect(adminTemplatesRendered()).toEqual([]);
+    expect(writes).toEqual([]);
+  });
+
+  // Signed in to Access as someone who is not the admin is still refused.
+  it("never reaches the handler with an Access token for another email", async () => {
+    const res = await request("/admin/foodbank/salisbury/", { accessJwt: await signAccessJwt({ email: "someone@givefood.org.uk" }) });
+
+    expect(res.status).toBe(403);
+    expect(adminTemplatesRendered()).toEqual([]);
+    expect(writes).toEqual([]);
   });
 });
 
@@ -1169,11 +1172,11 @@ describe("adminFoodbankTab -- the dispatch", () => {
   });
 
   it("never reaches the handler without an admin session", async () => {
-    const res = await request("/admin/foodbank/salisbury/tab/needsorders/", { cookies: [await csrfCookie()] });
+    const res = await request("/admin/foodbank/salisbury/tab/needsorders/", { signedIn: false });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("/auth/?next=%2Fadmin%2Ffoodbank%2Fsalisbury%2Ftab%2Fneedsorders%2F");
-    expect(mocks.render).not.toHaveBeenCalled();
+    expect(res.status).toBe(403);
+    expect(adminTemplatesRendered()).toEqual([]);
+    expect(writes).toEqual([]);
   });
 
   // Six fragments, all reached by GET, none of which may write. Asserted for
@@ -1456,7 +1459,7 @@ describe("adminFoodbankTab -- donationpoints", () => {
     const forgedRaw = "f".repeat(64);
 
     const res = await request("/admin/foodbank/salisbury/tab/donationpoints/", {
-      cookies: [`__Host-gfsession=${SESSION_ID}`, `__Host-csrf=${forgedRaw}.deadbeef`],
+      cookies: [`__Host-csrf=${forgedRaw}.deadbeef`],
     });
 
     expect(res.status).toBe(200);
@@ -1929,7 +1932,7 @@ describe("adminFoodbankTouch -- the CSRF gate", () => {
   it("hands the page's own Touch form a token the Touch route then accepts", async () => {
     freezeClock();
 
-    const page = await request("/admin/foodbank/salisbury/", { cookies: [`__Host-gfsession=${SESSION_ID}`] });
+    const page = await request("/admin/foodbank/salisbury/", { cookies: [] });
     const token = lastRender().context.csrf_token as string;
     const cookie = /__Host-csrf=[^;]+/.exec(page.headers.get("set-cookie") ?? "")?.[0];
     expect(token).toMatch(/^[0-9a-f]{64}$/);
@@ -1937,7 +1940,7 @@ describe("adminFoodbankTouch -- the CSRF gate", () => {
     expect(writes).toEqual([]); // rendering the form still wrote nothing
 
     const res = await request("/admin/foodbank/salisbury/touch/", {
-      cookies: [`__Host-gfsession=${SESSION_ID}`, cookie!],
+      cookies: [cookie!],
       form: { csrf_token: token },
     });
 
@@ -1967,7 +1970,7 @@ describe("adminFoodbankTouch -- the CSRF gate", () => {
 
     await expectRefused(
       await request("/admin/foodbank/salisbury/touch/", {
-        cookies: [`__Host-gfsession=${SESSION_ID}`, forged],
+        cookies: [forged],
         form: { csrf_token: "e".repeat(64) },
       }),
       before,
@@ -2002,12 +2005,28 @@ describe("adminFoodbankTouch -- the CSRF gate", () => {
     const before = storedFoodbank();
 
     const res = await request("/admin/foodbank/salisbury/touch/", {
-      cookies: [await csrfCookie()],
+      signedIn: false,
       form: { csrf_token: CSRF_RAW },
     });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("/auth/?next=%2Fadmin%2Ffoodbank%2Fsalisbury%2Ftouch%2F");
+    expect(res.status).toBe(403);
+    expect(writes).toEqual([]);
+    expect(storedFoodbank()).toEqual(before);
+  });
+
+  it.each([
+    ["an Access token for another email", { email: "someone@givefood.org.uk" }],
+    ["an expired Access token", { exp: 946688400 }],
+  ])("never reaches the handler with %s, and writes nothing", async (_label, claims) => {
+    freezeClock();
+    const before = storedFoodbank();
+
+    const res = await request("/admin/foodbank/salisbury/touch/", {
+      accessJwt: await signAccessJwt(claims),
+      form: { csrf_token: CSRF_RAW },
+    });
+
+    expect(res.status).toBe(403);
     expect(writes).toEqual([]);
     expect(storedFoodbank()).toEqual(before);
   });

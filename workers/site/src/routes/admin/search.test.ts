@@ -5,6 +5,7 @@ import { ADMIN_SEARCH_MIN_QUERY_LENGTH, type AdminSearchResults } from "@givefoo
 import { serverTiming } from "../../middleware/serverTiming";
 import { noStore } from "../../middleware/noStore";
 import type { AppEnv } from "../../types";
+import { ACCESS_JWT_HEADER, accessEnv, adminAccessHeaders, signAccessJwt, strangerKeyPair } from "../../lib/adminAccess.testkit";
 
 // /admin/search/ -- gfadmin/views.py:111-231 search_results(), registered
 // gfadmin/urls/core.py:15. The navbar search box on every admin page
@@ -42,7 +43,7 @@ import type { AppEnv } from "../../types";
 //
 // REAL EVERYTHING except the template compiler: real SQLite (node:sqlite,
 // seeded from the migration DDL), the real searchAdmin, the real dbSession,
-// the real requireAdminAuth over a real KV-shaped store, the real
+// the real requireAdminAuth verifying a real RS256 Access token, the real
 // issueCsrfToken, the real adminPageContext, and the REAL adminApp router
 // from ./index -- so the path, the method and the auth gate under test are
 // the shipped ones, not an ad-hoc route this file invented. Only
@@ -321,29 +322,15 @@ function d1Session(db: DatabaseSync) {
   };
 }
 
-// KV, in memory. Not a mock of logic: getAdminSession's contract is "the
-// session id in the __Host-gfsession cookie names a JSON blob in SESSIONS",
-// and this is that store, so lib/adminAuth.ts's cookie parsing, key naming,
-// JSON handling and expiry maths all run for real.
-function kvStore(entries: Record<string, string> = {}) {
-  const store = new Map<string, string>(Object.entries(entries));
-  return {
-    get: async (key: string) => store.get(key) ?? null,
-    put: async (key: string, value: string) => void store.set(key, value),
-    delete: async (key: string) => void store.delete(key),
-  };
-}
-
-// lib/adminAuth.ts:61,250 -- the cookie name and the KV key prefix, spelled
-// out here so a change to either fails this file rather than silently
-// un-authenticating the admin.
-const SESSION_COOKIE = "__Host-gfsession";
-const SESSION_ID = "test-session-id";
+// The signed-in admin as lib/adminAuth.ts derives it from a verified
+// Cloudflare Access token (Cf-Access-Jwt-Assertion, signed by the testkit's
+// key, so the signature, issuer, audience and allowlist checks all run for
+// real).
 const ADMIN = {
-  email: "me@jasoncartwright.com",
-  name: "Jason Cartwright",
+  email: "jason@givefood.org.uk",
+  name: "jason@givefood.org.uk",
   givenName: "Jason",
-  picture: "https://example.org/avatar.png",
+  picture: "",
 };
 
 const SEARCH_PATH = "/admin/search/";
@@ -529,7 +516,7 @@ function seedWorld(): void {
 // the navbar box. `async` rather than a bare return because Hono types
 // app.request() as `Response | Promise<Response>`.
 async function get(path = SEARCH_PATH): Promise<Response> {
-  return app.request(path, { headers: { Cookie: `${SESSION_COOKIE}=${SESSION_ID}` } }, env, execCtx);
+  return app.request(path, { headers: adminAccessHeaders() }, env, execCtx);
 }
 
 function lastRender(): { template: string; context: Record<string, unknown> } {
@@ -588,9 +575,7 @@ beforeEach(() => {
         return session;
       },
     },
-    SESSIONS: kvStore({
-      [`admin-session:${SESSION_ID}`]: JSON.stringify({ ...ADMIN, expiresAt: Date.now() + 12 * 60 * 60 * 1000 }),
-    }),
+    ...accessEnv,
     CSRF_SECRET: "test-secret",
     GMAP_STATIC_KEY: "static-key",
     GMAP_GEOCODE_KEY: "geocode-key",
@@ -649,7 +634,7 @@ describe("the route registration", () => {
   // method to protect, and adding a token to a search box would put the
   // maintainer's query in the browser history and the token with it.
   it("refuses a POST, and runs no query on the way to refusing it", async () => {
-    const res = await app.request(SEARCH_PATH, { method: "POST", body: new URLSearchParams({ q: "salisbury" }), headers: { Cookie: `${SESSION_COOKIE}=${SESSION_ID}` } }, env, execCtx);
+    const res = await app.request(SEARCH_PATH, { method: "POST", body: new URLSearchParams({ q: "salisbury" }), headers: adminAccessHeaders() }, env, execCtx);
 
     expect(res.status).toBe(404);
     expect(mocks.renderCalls).toEqual([]);
@@ -668,33 +653,34 @@ describe("auth", () => {
   // it costs eight full table scans -- one of them over foodbankchange, 29.4 MB
   // in production. A handler that ran before the auth check would hand both
   // away to anyone who could spell the URL.
-  it("redirects a request with no session cookie, and never touches the database", async () => {
+  it("refuses a request with no Access token, and never touches the database", async () => {
     const res = await app.request(`${SEARCH_PATH}?q=salisbury`, {}, env, execCtx);
 
-    expect(res.status).toBe(302);
-    // The ?q= comes back with it. middleware/adminAuth.ts builds ?next= from
-    // c.req.path PLUS the query string, matching what Django's
-    // LoginRequiredAccess stashed (givefood/middleware.py:65,69 store
-    // request.get_full_path()). It used to capture the path alone, and
-    // /admin/search/ is the route where that cost the most: the query string
-    // IS the page, so a lapsed session returned the maintainer to an empty
-    // search box instead of to their results.
-    expect(res.headers.get("location")).toBe("/auth/?next=%2Fadmin%2Fsearch%2F%3Fq%3Dsalisbury");
-    expect(mocks.renderCalls).toEqual([]);
+    expect(res.status).toBe(403);
+    expect(res.headers.get("location")).toBeNull();
+    // Only the site's 403 page is rendered -- never admin/search.njk.
+    expect(mocks.renderCalls.map((call) => call.template)).toEqual(["403.njk"]);
     expect(statements).toEqual([]);
     expect(sessionModes).toEqual([]);
   });
 
-  // A cookie is not a session. An expired or evicted KV entry, or a forged
-  // value, must fail the same way rather than falling through to a rendered
-  // page -- getAdminSession returns null on a KV miss and the middleware
-  // cannot tell the two cases apart, which is the intended shape.
-  it("redirects a cookie whose session is not in KV", async () => {
-    const res = await app.request(`${SEARCH_PATH}?q=salisbury`, { headers: { Cookie: `${SESSION_COOKIE}=not-a-real-session` } }, env, execCtx);
+  // A header is not a sign-in. A token Access did not sign, an expired one,
+  // or a valid one for someone other than the admin must fail the same way
+  // rather than falling through to a rendered page -- getAdminSession
+  // returns null for all of them and the middleware cannot tell them apart,
+  // which is the intended shape.
+  it.each([
+    ["signed by a key Access never published", () => signAccessJwt({}, { privateKey: strangerKeyPair.privateKey })],
+    ["that has expired", () => signAccessJwt({ exp: 946684800 + 60 })],
+    ["for an address that is not the admin's", () => signAccessJwt({ email: "someone@givefood.org.uk" })],
+  ])("refuses a token %s", async (_label, token) => {
+    const res = await app.request(`${SEARCH_PATH}?q=salisbury`, { headers: { [ACCESS_JWT_HEADER]: await token() } }, env, execCtx);
 
-    expect(res.status).toBe(302);
-    expect(mocks.renderCalls).toEqual([]);
+    expect(res.status).toBe(403);
+    // Only the site's 403 page is rendered -- never admin/search.njk.
+    expect(mocks.renderCalls.map((call) => call.template)).toEqual(["403.njk"]);
     expect(statements).toEqual([]);
+    expect(sessionModes).toEqual([]);
   });
 });
 
@@ -970,7 +956,7 @@ describe("what reaches the template", () => {
   // it admin/page.njk has no signed-in user, no canonical path and no Google
   // keys, and admin.js throws ReferenceError on the first button click
   // (pageContext.ts:30-37 documents that failure). admin_user in particular
-  // travels from the KV session through requireAdminAuth's c.set("adminUser")
+  // travels from the verified Access token through requireAdminAuth's c.set("adminUser")
   // into the render context -- three hops only a real middleware chain
   // exercises.
   it("spreads the shared admin page context in, including the signed-in user", async () => {
@@ -1053,18 +1039,18 @@ describe("the response must never be cached", () => {
     ]);
   });
 
-  // noStore.ts:22-24 is explicit that the header goes on the way OUT, "including
-  // on the 302 that requireAdminAuth itself returns (a cached redirect would be
-  // its own, milder bug)". A cached 302 would send a signed-in maintainer to
-  // the sign-in page from a URL they are entitled to.
+  // noStore.ts:22-24 is explicit that the header goes on the way OUT,
+  // including on the refusal that requireAdminAuth itself returns (now a 403).
+  // A cached refusal would turn a signed-in maintainer away from a URL they
+  // are entitled to.
   //
   // MUTANT KILLED: noStore narrowed with an `if (c.res.status !== 200) return;`
   // -- the plausible edit, since it is what pageCacheControl.ts:127 legitimately
   // does one mount above. The 200 above stays green through it; only this fails.
-  it("marks the auth redirect uncacheable too", async () => {
+  it("marks the auth refusal uncacheable too", async () => {
     const res = await app.request(`${SEARCH_PATH}?q=salisbury`, {}, env, execCtx);
 
-    expect(res.status).toBe(302);
+    expect(res.status).toBe(403);
     expect(res.headers.get("cache-control")).toBe("private, no-store, max-age=0, must-revalidate");
     expect(res.headers.get("cdn-cache-control")).toBe("no-store");
   });

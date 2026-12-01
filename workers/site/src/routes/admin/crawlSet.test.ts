@@ -8,6 +8,7 @@ import { noStore } from "../../middleware/noStore";
 import { tryAppendSlashRedirect } from "../../lib/appendSlash";
 import { adminCrawlSetJson } from "./crawlSet";
 import { adminApp } from "./index";
+import { ACCESS_JWT_HEADER, accessEnv, adminAccessHeaders, signAccessJwt } from "../../lib/adminAccess.testkit";
 
 // gfadmin/views.py:3283-3323 crawl_set_json(), as reached through the URL it is
 // actually registered at -- gfadmin/urls/crawl_sets.py:7's
@@ -39,7 +40,7 @@ import { adminApp } from "./index";
 // the slashed form, and today's `/crawl-set/:id{[0-9]+}/` is not loose enough --
 // so on that reading the hazard would be gone and `c.text` merely tidy. It is
 // not gone: the probe is built as `new Request(slashed, { method: "HEAD" })` and
-// carries no cookie, so requireAdminAuth answers it with a 302, and the probe
+// carries no Access token, so requireAdminAuth answers it with a 403, and the probe
 // treats any status but 404/501 as "the slashed URL resolves". Every slashless
 // URL under /admin/ therefore looks resolvable to it. See the two tests in "a
 // crawl set that does not exist" -- one runs the real handler, one runs the
@@ -48,9 +49,10 @@ import { adminApp } from "./index";
 // NOTHING IS MOCKED. This handler imports getCrawlSetJson and dbSession and
 // nothing else -- no template, no CSRF, no fetch that leaves the machine -- so
 // the real router, the real auth middleware, the real query and a real SQLite
-// database all run. The only stand-ins are the two bindings themselves: D1
-// (node:sqlite behind the slice of the Sessions API packages/db is handed) and
-// the SESSIONS KV the admin session lives in.
+// database all run. The only stand-ins are D1 (node:sqlite behind the slice of
+// the Sessions API packages/db is handed) and the Cloudflare Access token the
+// requests carry, signed by lib/adminAccess.testkit.ts and verified by the real
+// lib/adminAuth.ts.
 //
 // MUTATION-TESTED TWICE. First by mounting deliberately broken copies of the
 // handler on the same routes (buildApp's `handler` option, which the
@@ -191,12 +193,8 @@ function seedCrawlItem(
   );
 }
 
-const SESSION_COOKIE = "__Host-gfsession=poll-session";
-const SESSION_KV_KEY = "admin-session:poll-session";
-
 let db: DatabaseSync;
 let sqlLog: { prepared: string[]; ran: string[] };
-let kv: { get: ReturnType<typeof vi.fn>; put: ReturnType<typeof vi.fn> };
 let env: AppEnv["Bindings"];
 let withSession: ReturnType<typeof vi.fn>;
 
@@ -211,9 +209,9 @@ function makeCtx() {
 // the parent's notFound() wired to the real APPEND_SLASH probe (index.ts:650).
 // All four are load-bearing here and a flat app reproduces none of them:
 // c.notFound() inside a sub-app resolves to the PARENT's handler, the sub-app
-// rebases the path the auth redirect has to echo back, the probe re-enters this
-// same router, and re-entering it runs requireAdminAuth again -- cookieless, as
-// the probe builds its own Request.
+// rebases the path, the probe re-enters this same router, and re-entering it
+// runs requireAdminAuth again -- with no Access token, as the probe builds its
+// own Request.
 //
 // Registration ORDER is part of the fidelity, not decoration: Hono matches in
 // the order routes are declared (the reason index.ts:100 and :179 carry their
@@ -289,7 +287,7 @@ function buildApp(options: { looseJsonRoute?: boolean; handler?: typeof adminCra
     probes,
     fetch: (path: string, init: RequestInit & { signedIn?: boolean } = {}) => {
       const { signedIn = true, ...rest } = init;
-      const headers = signedIn ? { Cookie: SESSION_COOKIE, ...(rest.headers as Record<string, string> | undefined) } : rest.headers;
+      const headers = signedIn ? { ...adminAccessHeaders(), ...(rest.headers as Record<string, string> | undefined) } : rest.headers;
       return app.fetch(new Request(`https://www.givefood.org.uk${path}`, { ...rest, headers }), env, ctx);
     },
   };
@@ -333,25 +331,9 @@ beforeEach(() => {
   const session = d1Session(db, sqlLog);
   withSession = vi.fn(() => session);
 
-  // The real getAdminSession reads `admin-session:<id>` out of KV and slides the
-  // TTL only once the session is past its halfway point (lib/adminAuth.ts:286),
-  // so a session written "now" is read without a write -- see the KV-cost test.
-  kv = {
-    get: vi.fn(async (key: string) =>
-      key === SESSION_KV_KEY
-        ? JSON.stringify({
-            email: "admin@givefood.org.uk",
-            name: "An Admin",
-            givenName: "An",
-            picture: "",
-            expiresAt: Date.now() + 12 * 60 * 60 * 1000,
-          })
-        : null,
-    ),
-    put: vi.fn(async () => {}),
-  };
-
-  env = { DB: { withSession }, SESSIONS: kv } as unknown as AppEnv["Bindings"];
+  // The Access settings the real getAdminSession verifies each request's token
+  // against.
+  env = { ...accessEnv, DB: { withSession } } as unknown as AppEnv["Bindings"];
 });
 
 // The whole payload for crawl set 10, spelled out rather than compared against a
@@ -536,8 +518,8 @@ describe("the id", () => {
   // `is_valid_path("/admin/crawl-set/abc.json/")`, which only runs the URL
   // resolver -- no view, no middleware -- gets no match, and 404s. This port
   // asks the question by re-dispatching a real (and, because the probe builds
-  // its own Request, cookieless) HEAD through the whole app, where
-  // requireAdminAuth answers 302 for anything under /admin/ whether a route
+  // its own Request, tokenless) HEAD through the whole app, where
+  // requireAdminAuth answers 403 for anything under /admin/ whether a route
   // exists there or not. Harmless here -- the slashed URL 404s on arrival, one
   // redirect later -- but it is the same mechanism the missing-crawl-set 301
   // came out of, which is why it is pinned rather than left as trivia.
@@ -652,8 +634,8 @@ describe("a crawl set that does not exist", () => {
   // slashed form; the registered detail route carries `{[0-9]+}` and cannot
   // match "999.json", so on that account the 301 could not happen any more. It
   // still does, for a different reason: tryAppendSlashRedirect probes with
-  // `new Request(slashed, { method: "HEAD" })`, which carries NO COOKIE, so
-  // requireAdminAuth answers the probe with its 302 to /auth/ -- and the probe's
+  // `new Request(slashed, { method: "HEAD" })`, which carries NO ACCESS TOKEN, so
+  // requireAdminAuth answers the probe with its 403 -- and the probe's
   // test is `status !== 404 && status !== 501`. Every slashless URL under
   // /admin/ therefore looks like it "resolves", whether or not any route exists
   // there. So the route constraint is not a second line of defence for this
@@ -704,69 +686,67 @@ describe("a crawl set that does not exist", () => {
 // ---------------------------------------------------------------------------
 
 describe("auth", () => {
-  // givefood/middleware.py's LoginRequiredAccess, as ported in
-  // middleware/adminAuth.ts. The redirect target has to survive the sub-app's
-  // path rebasing -- a Location of "/auth/?next=%2Fcrawl-set%2F10.json" would
-  // send the admin somewhere that does not exist after signing in -- and the
-  // handler must not have run: `prepared` empty is the assertion that the query
-  // never happened, which a status check alone does not make.
-  it("redirects an unauthenticated request to sign-in without touching the database", async () => {
+  // middleware/adminAuth.ts, behind Cloudflare Access. A request with no
+  // Access token is refused with a 403 -- there is no sign-in page in the
+  // Worker to redirect to -- and the handler must not have run: `prepared`
+  // empty is the assertion that the query never happened, which a status check
+  // alone does not make.
+  it("refuses an unauthenticated request with a 403 without touching the database", async () => {
     const h = buildApp();
 
     const res = await h.fetch("/admin/crawl-set/10.json", { signedIn: false });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fcrawl-set%2F10.json");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(withSession).not.toHaveBeenCalled();
     expect(sqlLog.prepared).toEqual([]);
   });
 
-  // A cookie is not a session. The expired/revoked case goes through the whole
-  // of getAdminSession -- cookie parsed, KV read, miss -- and has to land in the
-  // same place as no cookie at all, because that is what an admin who left a
-  // crawl page open overnight actually has.
-  it("refuses a cookie whose session is gone from KV", async () => {
+  // A token is not a session. The expired case goes through the whole of
+  // getAdminSession -- header read, signature verified, exp checked -- and has
+  // to land in the same place as no token at all, because that is what an
+  // admin who left a crawl page open overnight actually has.
+  it("refuses an expired Access token", async () => {
     const h = buildApp();
+    const expired = await signAccessJwt({ exp: Math.floor(Date.now() / 1000) - 60 });
 
-    const res = await h.fetch("/admin/crawl-set/10.json", { headers: { Cookie: "__Host-gfsession=long-expired" } });
+    const res = await h.fetch("/admin/crawl-set/10.json", { signedIn: false, headers: { [ACCESS_JWT_HEADER]: expired } });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fcrawl-set%2F10.json");
-    expect(kv.get).toHaveBeenCalledWith("admin-session:long-expired");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(withSession).not.toHaveBeenCalled();
+    expect(sqlLog.prepared).toEqual([]);
   });
 
-  // KNOWN DIVERGENCE FROM WHAT THE CONSUMER WANTS, pinned because it is Django's
-  // behaviour and therefore deliberate. When the session expires mid-crawl the
-  // poll receives a 302 to an HTML sign-in page, `fetch` follows it, and
-  // `response.json()` throws inside the setInterval callback
-  // (admin/crawl_set.njk:88) -- the table simply stops updating, with the error
-  // only in the console. Django's LoginRequiredAccess did exactly the same to
-  // the original page, so this is parity, not a regression; a 401 with a JSON
-  // body would be the improvement, and changing it here would be a divergence
-  // worth making on purpose rather than by accident.
-  it("hands the poll loop an HTML redirect rather than a JSON error", async () => {
+  // KNOWN DIVERGENCE FROM WHAT THE CONSUMER WANTS, pinned so it changes on
+  // purpose rather than by accident. When the poll arrives without a valid
+  // token it receives a 403 page, not JSON, and `response.json()` throws inside
+  // the setInterval callback (admin/crawl_set.njk:88) -- the table simply stops
+  // updating, with the error only in the console. A 401 with a JSON body would
+  // be the improvement.
+  it("hands the poll loop a non-JSON refusal rather than a JSON error", async () => {
     const h = buildApp();
 
     const res = await h.fetch("/admin/crawl-set/10.json", { signedIn: false });
 
-    expect(res.status).not.toBe(401);
+    expect(res.status).toBe(403);
     expect(res.headers.get("Content-Type")).not.toBe("application/json");
   });
 
   // The cost of the poll, per tick. crawl_set.njk fires this every five seconds
-  // for the whole of a 1,071-food-bank sweep, so one KV read is the budget and a
-  // KV WRITE per tick would be a different order of expense -- lib/adminAuth.ts
-  // slides the session only past its halfway point (SESSION_REFRESH_THRESHOLD_
-  // SECONDS's own comment) and this is where that promise is checked from the
-  // route that leans on it hardest.
-  it("costs one KV read and no KV write while the session is fresh", async () => {
+  // for the whole of a 1,071-food-bank sweep, so the auth check has to be
+  // local work: the token is verified against the certs lib/adminAuth.ts
+  // caches by kid, never by fetching Access's certs endpoint per request.
+  it("verifies each tick's token from cached certs, with no outbound fetch", async () => {
     const h = buildApp();
-
-    await h.fetch("/admin/crawl-set/10.json");
-
-    expect(kv.get).toHaveBeenCalledTimes(1);
-    expect(kv.put).not.toHaveBeenCalled();
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("unexpected outbound fetch"));
+    try {
+      expect((await h.fetch("/admin/crawl-set/10.json")).status).toBe(200);
+      expect((await h.fetch("/admin/crawl-set/10.json")).status).toBe(200);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   // The OTHER half of the per-tick cost, and the one nothing in the response
@@ -998,8 +978,8 @@ describe("the production route registration", () => {
 
     const res = await h.fetch("/admin/crawl-set/10.json", { signedIn: false });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fcrawl-set%2F10.json");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(withSession).not.toHaveBeenCalled();
     expect(sqlLog.prepared).toEqual([]);
   });

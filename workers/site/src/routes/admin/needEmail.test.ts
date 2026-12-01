@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { AppEnv } from "../../types";
 import { adminApp } from "./index";
 import { adminNeedEmail } from "./needEmail";
+import { ACCESS_JWT_HEADER, ADMIN_ACCESS_JWT, accessEnv, signAccessJwt, strangerKeyPair } from "../../lib/adminAccess.testkit";
 
 // gfadmin/views.py:2023-2038 need_email -- GET /admin/need/<id>/email/, the
 // two links admin/need.njk:147-148 puts under "Notification Preview".
@@ -23,9 +24,10 @@ import { adminNeedEmail } from "./needEmail";
 // REAL ROUTER, REAL AUTH, REAL TEMPLATES, REAL SQLITE. The app under test is
 // `adminApp` itself mounted at /admin, exactly as workers/site/src/index.ts:637
 // mounts it, so these tests go through the real route registration (GET only --
-// see the method tests) and the real requireAdminAuth. Only two bindings are
-// faked: D1 is node:sqlite behind the D1 Sessions surface, and SESSIONS is a
-// Map. Nothing else is touched, because this page sends no mail, enqueues
+// see the method tests) and the real requireAdminAuth, which verifies a real
+// RS256 Cloudflare Access token (lib/adminAccess.testkit.ts). Only one binding
+// is faked: D1 is node:sqlite behind the D1 Sessions surface. Nothing else is
+// touched, because this page sends no mail, enqueues
 // nothing and calls no external API -- so nothing here is mocked that could
 // hide a divergence between the preview and the send.
 //
@@ -142,8 +144,6 @@ function d1Session(db: DatabaseSync, log: string[]): D1DatabaseSession {
 }
 
 const ORIGIN = "https://www.givefood.org.uk";
-const SESSION_ID = "test-session-id";
-const ADMIN_EMAIL = "someone@givefood.org.uk";
 
 // Ids deliberately not in insertion, name or slug order, so a query that
 // returned "the first row" could not accidentally look right.
@@ -172,30 +172,16 @@ const CREATED = "2026-09-05 19:28:08.853000";
 const execCtx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnException: () => {} } as unknown as ExecutionContext;
 
 let db: DatabaseSync;
-let sessionStore: Map<string, string>;
 
 beforeEach(() => {
   db = new DatabaseSync(":memory:");
   db.exec(SCHEMA);
-  // The shape lib/adminAuth.ts's getAdminSession reads back out of KV.
-  // expiresAt a full TTL ahead so the sliding-refresh branch does not fire and
-  // put() noise into these tests.
-  sessionStore = new Map([
-    [
-      `admin-session:${SESSION_ID}`,
-      JSON.stringify({ email: ADMIN_EMAIL, name: "Some One", givenName: "Some", picture: "", expiresAt: Date.now() + 12 * 60 * 60 * 1000 }),
-    ],
-  ]);
 });
 
 function buildEnv(log: string[]): AppEnv["Bindings"] {
   return {
+    ...accessEnv,
     DB: { withSession: () => d1Session(db, log) },
-    SESSIONS: {
-      get: async (key: string) => sessionStore.get(key) ?? null,
-      put: async (key: string, value: string) => void sessionStore.set(key, value),
-      delete: async (key: string) => void sessionStore.delete(key),
-    },
     CSRF_SECRET: "test-csrf-secret-not-a-real-one",
     GMAP_STATIC_KEY: "",
     GMAP_GEOCODE_KEY: "",
@@ -225,10 +211,13 @@ interface Fetched {
   sql: string[];
 }
 
-async function request(path: string, opts: { signedIn?: boolean; method?: string } = {}): Promise<Fetched> {
+// Signed in as the admin by default (the Access token Cloudflare Access
+// attaches); `signedIn: false` sends no token, and `access` sends a given one.
+async function request(path: string, opts: { signedIn?: boolean; access?: string; method?: string } = {}): Promise<Fetched> {
   const sql: string[] = [];
   const headers: Record<string, string> = {};
-  if (opts.signedIn !== false) headers.Cookie = `__Host-gfsession=${SESSION_ID}`;
+  if (opts.access !== undefined) headers[ACCESS_JWT_HEADER] = opts.access;
+  else if (opts.signedIn !== false) headers[ACCESS_JWT_HEADER] = ADMIN_ACCESS_JWT;
   const res = await buildApp().fetch(new Request(`${ORIGIN}${path}`, { headers, method: opts.method ?? "GET" }), buildEnv(sql), execCtx);
   // Read the body once, here: several assertions want it and a Response body
   // can only be consumed once.
@@ -330,44 +319,45 @@ describe("the sign-in gate", () => {
   // registered on adminApp with use("*"), so it must run before this handler
   // for every path under /admin/. Asserted through the SQL log as well as the
   // status, because the body of this particular page is the whole of a
-  // subscriber email: a redirect that still ran the queries would have built
-  // one for a signed-out caller, and the 302 alone cannot tell that apart.
-  it("redirects a signed-out caller to sign-in without running a single query", async () => {
-    const { res, sql } = await request(previewUrl(), { signedIn: false });
+  // subscriber email: a refusal that still ran the queries would have built
+  // one for a signed-out caller, and the 403 alone cannot tell that apart.
+  it("refuses a caller with no Access token without running a single query", async () => {
+    const { res, body, sql } = await request(previewUrl(), { signedIn: false });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fneed%2F0b9ab6b8c9f24bd6a5b7d0c1e2f34567%2Femail%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
+    expect(body).not.toContain("Salisbury");
     expect(sql).toEqual([]);
   });
 
   // The gate is before the lookup, not after it, so a signed-out caller cannot
   // use the 404 as an oracle for which need ids exist. Cheap to get backwards
   // and only ever checked once.
-  it("redirects a signed-out caller for an unknown need too, rather than 404ing", async () => {
+  it("refuses a signed-out caller for an unknown need too, rather than 404ing", async () => {
     const { res, sql } = await request(previewUrl("11111111111111111111111111111111"), { signedIn: false });
 
-    expect(res.status).toBe(302);
+    expect(res.status).toBe(403);
     expect(sql).toEqual([]);
   });
 
-  // THE OTHER WAY TO BE SIGNED OUT, and the one that actually happens. The
-  // tests above send NO cookie, so they stop at getAdminSession's first branch
-  // (lib/adminAuth.ts:273's `if (!sessionId) return null`). A maintainer coming
-  // back the next morning, or anyone guessing a session id, takes the SECOND
-  // one -- line 277's `if (!raw) return null`, the KV record having expired or
-  // been deleted by Sign Out -- and nothing here reached it. Mutating that
-  // branch to hand back a session ("X4") survived all 57 tests in this file:
-  // an expired cookie would have been served a subscriber email body, and the
-  // 302 tests above would still have been green because they never get that
-  // far. Asserted on the SQL log too, for the same reason they are: a redirect
-  // that had already built the email is not a refusal.
-  it("redirects a caller whose session cookie has expired out of KV", async () => {
-    sessionStore.clear();
+  // THE OTHER WAY TO BE SIGNED OUT. The tests above send NO token, so they
+  // stop at getAdminSession's first branch. A caller who presents a token --
+  // one Access really signed for an address not on ADMIN_EMAILS, one past its
+  // exp, or one signed with a key Access never published -- takes the later
+  // ones, and a gate that only checked for the header's presence would serve
+  // each of them a subscriber email body while the no-token tests stayed
+  // green. Asserted on the SQL log too, for the same reason they are: a
+  // refusal that had already built the email is not a refusal.
+  it.each([
+    ["signed for another address", () => signAccessJwt({ email: "someone@givefood.org.uk" })],
+    ["that has expired", () => signAccessJwt({ exp: 946688400 })],
+    ["forged with a key Access never published", () => signAccessJwt({}, { privateKey: strangerKeyPair.privateKey })],
+  ])("refuses a caller whose Access token is %s", async (_label, token) => {
+    const { res, body, sql } = await request(previewUrl(), { access: await token() });
 
-    const { res, sql } = await request(previewUrl());
-
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fneed%2F0b9ab6b8c9f24bd6a5b7d0c1e2f34567%2Femail%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
+    expect(body).not.toContain("Salisbury");
     expect(sql).toEqual([]);
   });
 

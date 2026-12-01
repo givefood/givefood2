@@ -5,6 +5,7 @@ import type { AppEnv } from "../../types";
 import { hmacSha256Hex } from "../../lib/hmac";
 import { requireAdminAuth } from "../../middleware/adminAuth";
 import { serverTiming } from "../../middleware/serverTiming";
+import { ACCESS_JWT_HEADER, ADMIN_ACCESS_JWT, accessEnv, signAccessJwt, strangerKeyPair } from "../../lib/adminAccess.testkit";
 
 // The order detail page (gfadmin/views.py:445-452 order()), driven end to end:
 // the real route at the path routes/admin/index.ts:181 registers, the real
@@ -39,7 +40,7 @@ import { serverTiming } from "../../middleware/serverTiming";
 // Tesco order link" is a statement about `delivery_provider_url`, not about
 // markup. `buildPageContext` comes through the same module and is stubbed with
 // it; nothing here is about the footer's version string. Everything else --
-// middleware, router, session, CSRF, SQL -- is the shipped code.
+// middleware, router, Access token check, CSRF, SQL -- is the shipped code.
 //
 // MUTATION-TESTED (TESTING.md's convention), against copies aliased in from a
 // scratchpad rather than an edit to any source file. The first pass covered
@@ -72,7 +73,9 @@ import { serverTiming } from "../../middleware/serverTiming";
 // The auth and CSRF mutants were all killed by the tests that were already
 // here: opening the gate, reducing it to "a session cookie was sent", changing
 // the redirect target, dropping the Set-Cookie on a freshly minted token and
-// adopting an unverified cookie each fail at least one assertion below.
+// adopting an unverified cookie each fail at least one assertion below. (That
+// pass predates the move to Cloudflare Access; the gate tests now pin a 403
+// for a missing, foreign or forged Access token rather than a redirect.)
 //
 // The index.ts mutants -- a POST added to this path, the handler swapped, the
 // /order/new/ literal moved after the id pattern, its POST dropped -- were not
@@ -232,7 +235,6 @@ function d1Session(db: DatabaseSync) {
 const ORIGIN = "https://www.givefood.org.uk";
 const CSRF_SECRET = "test-csrf-secret-not-a-real-one";
 const CSRF_RAW = "c".repeat(64);
-const SESSION_ID = "test-session-id";
 
 const SALISBURY = 1;
 const AMESBURY = 2; // the decoy food bank: owns the decoy order, need and group
@@ -344,6 +346,13 @@ function lastRender(): { template: string; context: Record<string, unknown> } {
   return { template: call[0], context: call[1] };
 }
 
+// A refusal renders the site's own 403 page through the same (stubbed)
+// render, so "the order page was never rendered" is every template other
+// than that one.
+function renderedTemplatesOtherThan403(): string[] {
+  return mocks.render.mock.calls.map(([template]) => template).filter((template) => template !== "403.njk");
+}
+
 function renderContext<T = Record<string, unknown>>(key: string): T {
   return lastRender().context[key] as T;
 }
@@ -374,21 +383,25 @@ async function csrfCookie(raw: string = CSRF_RAW): Promise<string> {
 }
 
 interface RequestOptions {
-  cookies?: string[]; // replaces the default session + csrf pair entirely
+  cookies?: string[]; // replaces the default csrf cookie entirely
+  access?: string | null; // replaces the admin's Access token; null sends none
   method?: "GET" | "POST";
 }
 
-// The default cookie jar carries a valid admin session AND a valid CSRF
-// cookie, so a test that wants to prove a refusal has to take one away
-// explicitly -- the opposite arrangement (opt in to auth) makes it far too
-// easy to write a passing test against a handler that is not actually
+// Every request carries the admin's Cloudflare Access token AND a valid CSRF
+// cookie by default, so a test that wants to prove a refusal has to take one
+// away explicitly -- the opposite arrangement (opt in to auth) makes it far
+// too easy to write a passing test against a handler that is not actually
 // reachable.
 async function request(path: string, opts: RequestOptions = {}): Promise<Response> {
-  const cookies = opts.cookies ?? [`__Host-gfsession=${SESSION_ID}`, await csrfCookie()];
+  const cookies = opts.cookies ?? [await csrfCookie()];
+  const access = opts.access === undefined ? ADMIN_ACCESS_JWT : opts.access;
+  const headers: Record<string, string> = { Cookie: cookies.join("; "), Origin: ORIGIN, "Sec-Fetch-Site": "same-origin" };
+  if (access !== null) headers[ACCESS_JWT_HEADER] = access;
   return app.fetch(
     new Request(`${ORIGIN}${path}`, {
       method: opts.method ?? "GET",
-      headers: { Cookie: cookies.join("; "), Origin: ORIGIN, "Sec-Fetch-Site": "same-origin" },
+      headers,
     }),
     env,
     execCtx,
@@ -436,30 +449,12 @@ beforeEach(() => {
   });
   seedLine(900, DECOY_ROW, "DECOY LINE", { weight: 999_999, calories: 999_999 });
 
-  // A real admin session in a Map-backed KV, so requireAdminAuth's own
-  // getAdminSession lookup succeeds for the reason it does in production
-  // rather than because the middleware was replaced. expiresAt is a full TTL
-  // away, which keeps getAdminSession off its sliding-refresh write path.
-  const sessions = new Map([
-    [
-      `admin-session:${SESSION_ID}`,
-      JSON.stringify({
-        email: "someone@givefood.org.uk",
-        name: "Some One",
-        givenName: "Some",
-        picture: "",
-        expiresAt: Date.now() + 12 * 60 * 60 * 1000,
-      }),
-    ],
-  ]);
-
+  // The Access settings requireAdminAuth's own getAdminSession verifies the
+  // admin's token against, so the gate opens for the reason it does in
+  // production rather than because the middleware was replaced.
   env = {
+    ...accessEnv,
     DB: { withSession: () => d1Session(db) },
-    SESSIONS: {
-      get: async (key: string) => sessions.get(key) ?? null,
-      put: async (key: string, value: string) => void sessions.set(key, value),
-      delete: async (key: string) => void sessions.delete(key),
-    },
     CSRF_SECRET,
     GMAP_STATIC_KEY: "static-key",
     GMAP_GEOCODE_KEY: "geocode-key",
@@ -615,31 +610,31 @@ describe("adminOrderDetail -- the page itself", () => {
   // reaches this handler, which is a claim about routes/admin/index.ts's
   // wiring. An order page leaks a food bank's contact history and its need
   // text, so "the query never ran" matters as much as the status code.
-  it("never reaches the handler without an admin session", async () => {
-    const res = await request(`/admin/order/${ORDER_ID}/`, { cookies: [await csrfCookie()] });
+  it("never reaches the handler without an Access token", async () => {
+    const res = await request(`/admin/order/${ORDER_ID}/`, { access: null });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe(`/auth/?next=%2Fadmin%2Forder%2F${encodeURIComponent(ORDER_ID)}%2F`);
-    expect(mocks.render).not.toHaveBeenCalled();
+    expect(res.status).toBe(403);
+    expect(res.headers.get("location")).toBeNull();
+    expect(renderedTemplatesOtherThan403()).toEqual([]);
     expect(queries).toEqual([]);
   });
 
-  // THE HALF THAT ACTUALLY HAPPENS. Nobody arrives here with no cookie at all
-  // -- they arrive with yesterday's. lib/adminAuth.ts:277 returns null for a
-  // session id KV no longer holds (signed out from another tab, expired past
-  // its TTL, evicted), and the middleware has to treat that exactly like the
-  // anonymous case above. It is the more dangerous of the two to get wrong:
-  // the cookie is present, so a gate that checked only for its existence would
-  // hand a revoked session a page carrying a food bank's need text, its
-  // contact history and a working Delete button.
-  it("never reaches the handler when the session cookie names a session KV has lost", async () => {
-    const res = await request(`/admin/order/${ORDER_ID}/`, {
-      cookies: ["__Host-gfsession=signed-out-an-hour-ago", await csrfCookie()],
-    });
+  // THE HALF THAT IS MORE DANGEROUS TO GET WRONG: a token is present, so a gate
+  // that checked only for the header's existence would hand it a page carrying
+  // a food bank's need text, its contact history and a working Delete button.
+  // A token Access really signed for someone not on ADMIN_EMAILS, one past its
+  // exp, and one signed by a key Access never published must each be treated
+  // exactly like the anonymous case above.
+  it.each([
+    ["signed for another address", () => signAccessJwt({ email: "someone@givefood.org.uk" })],
+    ["expired", () => signAccessJwt({ exp: 946688400 })],
+    ["forged with a key Access never published", () => signAccessJwt({}, { privateKey: strangerKeyPair.privateKey })],
+  ])("never reaches the handler with an Access token %s", async (_label, token) => {
+    const res = await request(`/admin/order/${ORDER_ID}/`, { access: await token() });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe(`/auth/?next=%2Fadmin%2Forder%2F${encodeURIComponent(ORDER_ID)}%2F`);
-    expect(mocks.render).not.toHaveBeenCalled();
+    expect(res.status).toBe(403);
+    expect(res.headers.get("location")).toBeNull();
+    expect(renderedTemplatesOtherThan403()).toEqual([]);
     expect(queries).toEqual([]);
   });
 
@@ -654,7 +649,7 @@ describe("adminOrderDetail -- the page itself", () => {
   // cookies for the whole site.
   it("mints a fresh CSRF token, cookie and all, when the one sent does not verify", async () => {
     const res = await request(`/admin/order/${ORDER_ID}/`, {
-      cookies: [`__Host-gfsession=${SESSION_ID}`, `__Host-csrf=${CSRF_RAW}.not-a-real-signature`],
+      cookies: [`__Host-csrf=${CSRF_RAW}.not-a-real-signature`],
     });
 
     expect(res.status).toBe(200);

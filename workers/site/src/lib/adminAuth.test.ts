@@ -28,7 +28,7 @@ app.get("/admin/x/", async (c) => c.json(await getAdminSession(c)));
 
 async function sessionFor(token: string | null, env: Record<string, unknown> = accessEnv): Promise<unknown> {
   const headers: Record<string, string> = token === null ? {} : { [ACCESS_JWT_HEADER]: token };
-  const res = await app.fetch(new Request("https://www.givefood.org.uk/admin/x/", { headers }), env as AppEnv["Bindings"], execCtx);
+  const res = await app.fetch(new Request("https://www.givefood.org.uk/admin/x/", { headers }), env as unknown as AppEnv["Bindings"], execCtx);
   return res.json();
 }
 

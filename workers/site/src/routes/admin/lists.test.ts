@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { requireAdminAuth } from "../../middleware/adminAuth";
 import { hmacSha256Hex } from "../../lib/hmac";
 import type { AppEnv } from "../../types";
+import { accessEnv, adminAccessHeaders, signAccessJwt, ACCESS_JWT_HEADER } from "../../lib/adminAccess.testkit";
 
 // routes/admin/lists.ts -- the eleven read-only admin list pages, the four CSV
 // exports and the one mutating route (/admin/subscriptions/delete/) that sits
@@ -24,9 +25,11 @@ import type { AppEnv } from "../../types";
 // writer, issueCsrfToken and verifyCsrf are all the shipped implementations.
 //
 // TWO THINGS ARE FAKED, BOTH BECAUSE THEY LEAVE THE MACHINE:
-//   - the SESSIONS KV namespace requireAdminAuth reads (so that "signed in"
-//     and "signed out" are both reachable, and the signed-out case can be
-//     asserted rather than assumed);
+//   - Cloudflare Access's signing key: the testkit installs its own public key
+//     in place of Access's published certs and signs the Cf-Access-Jwt-Assertion
+//     header with the matching private key, so requireAdminAuth verifies a real
+//     token through the shipped code path and "signed in" and "signed out" are
+//     both reachable (the signed-out case asserted rather than assumed);
 //   - `render`, which is captured rather than executed. The context handed to
 //     admin/list.njk IS the handler's output -- `columns`, `rows[].cells`,
 //     `sort_options`, `filter_options`, the paginator's four numbers -- and
@@ -299,7 +302,6 @@ function d1Session(database: DatabaseSync): D1DatabaseSession {
 const ORIGIN = "https://www.givefood.org.uk";
 const CSRF_SECRET = "test-csrf-secret-not-a-real-one";
 const CSRF_RAW = "a".repeat(64);
-const SESSION_COOKIE = "__Host-gfsession=test-session-id";
 
 // A pinned "now". The foodbanks page's hits window is `Date.now() - 28 days`
 // truncated to a date, and every dateCell carries a timesince() string, so
@@ -313,9 +315,8 @@ const NOW = new Date("2026-09-05T12:00:00Z");
 const HITS_CUTOFF_DAY = "2026-08-08";
 
 let db: DatabaseSync;
-let kvGets: string[];
-let kvPuts: string[];
-let signedIn: boolean;
+// The Access token the next request carries, or null for none at all.
+let accessToken: string | null;
 
 function insert(table: string, values: Record<string, Bindable>): void {
   const cols = Object.keys(values);
@@ -472,7 +473,7 @@ function seedPlace(over: Record<string, Bindable> = {}): void {
 // ---------------------------------------------------------------------------
 // The app under test: the same relative paths routes/admin/index.ts registers,
 // behind the same requireAdminAuth, mounted at the same /admin prefix. Built
-// per request rather than once so that a test can flip `signedIn` and get a
+// per request rather than once so that a test can swap `accessToken` and get a
 // genuinely unauthenticated request rather than a cached decision.
 // ---------------------------------------------------------------------------
 function buildApp(): Hono<AppEnv> {
@@ -513,29 +514,7 @@ function env(): AppEnv["Bindings"] {
     CSRF_SECRET,
     GMAP_STATIC_KEY: "",
     GMAP_GEOCODE_KEY: "",
-    // getAdminSession hashes the cookie's session id into the KV key; this
-    // fake answers on ANY key so the tests never have to reproduce that
-    // derivation -- there is only ever one session in play. `signedIn` is the
-    // switch the auth tests flip. expiresAt is a full TTL ahead of the faked
-    // clock so the sliding-window refresh (adminAuth.ts:286-293) never fires
-    // and `kvPuts` staying empty means what it says.
-    SESSIONS: {
-      get: async (key: string) => {
-        kvGets.push(key);
-        if (!signedIn) return null;
-        return JSON.stringify({
-          email: "someone@givefood.org.uk",
-          name: "Some One",
-          givenName: "Some",
-          picture: "",
-          expiresAt: Date.now() + 12 * 60 * 60 * 1000,
-        });
-      },
-      put: async (key: string) => {
-        kvPuts.push(key);
-      },
-      delete: async () => {},
-    },
+    ...accessEnv,
   } as unknown as AppEnv["Bindings"];
 }
 
@@ -543,7 +522,7 @@ const execCtx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnExcep
 
 async function fetchPath(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
-  if (signedIn) headers.set("Cookie", [headers.get("Cookie"), SESSION_COOKIE].filter(Boolean).join("; "));
+  if (accessToken !== null) headers.set(ACCESS_JWT_HEADER, accessToken);
   return buildApp().fetch(new Request(`${ORIGIN}${path}`, { ...init, headers }), env(), execCtx);
 }
 
@@ -617,9 +596,7 @@ beforeEach(() => {
   db = new DatabaseSync(":memory:");
   db.exec(SCHEMA);
   captured.calls.length = 0;
-  kvGets = [];
-  kvPuts = [];
-  signedIn = true;
+  accessToken = adminAccessHeaders()[ACCESS_JWT_HEADER]!;
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
 });
@@ -634,29 +611,53 @@ afterEach(() => {
 // handler at all, which is a claim about the ROW, not about the status code.
 // ===========================================================================
 describe("the admin auth gate", () => {
-  it("redirects an unauthenticated list request to /auth/ with the path to come back to", async () => {
-    signedIn = false;
+  it("refuses an unauthenticated list request with a 403 and never runs the handler", async () => {
+    accessToken = null;
     const res = await fetchPath("/admin/foodbanks/");
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Ffoodbanks%2F");
-    // The handler never ran, so nothing was rendered and no D1 session was
-    // opened. A gate that redirected AFTER querying would still leak timing
-    // and still cost the read.
-    expect(captured.calls).toHaveLength(0);
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
+    // The handler never ran, so the only thing rendered was the site's 403
+    // page -- no admin template -- and no D1 session was opened. A gate that
+    // refused AFTER querying would still leak timing and still cost the read.
+    expect(captured.calls.map((call) => call.template)).toEqual(["403.njk"]);
+  });
+
+  it("refuses a valid Access token for an address that is not the admin's", async () => {
+    accessToken = await signAccessJwt({ email: "someone@givefood.org.uk" });
+    const res = await fetchPath("/admin/foodbanks/");
+
+    expect(res.status).toBe(403);
+    expect(captured.calls.map((call) => call.template)).toEqual(["403.njk"]);
   });
 
   it("refuses an unauthenticated subscription delete and leaves the row alone", async () => {
     seedFoodbank({ id: 1 });
     insert("mobilesubscriber", { id: 9, created: "2026-05-01 00:00:00", device_id: "dev-9", platform: "iOS", foodbank_id: 1 });
-    signedIn = false;
+    accessToken = null;
+
+    // A valid CSRF cookie and token: the refusal is the auth gate's, which
+    // runs before the CSRF check.
+    const res = await post("/admin/subscriptions/delete/", { csrf_token: CSRF_RAW, type: "mobile", row_id: "9" });
+
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
+    // The gate's refusal renders the site 403 page; a CSRF refusal is a bare
+    // text 403 that renders nothing. This pins which one answered.
+    expect(captured.calls.map((call) => call.template)).toEqual(["403.njk"]);
+    expect(subscriberCount("mobilesubscriber")).toBe(1);
+  });
+
+  it("refuses a subscription delete carrying an expired admin token and leaves the row alone", async () => {
+    seedFoodbank({ id: 1 });
+    insert("mobilesubscriber", { id: 9, created: "2026-05-01 00:00:00", device_id: "dev-9", platform: "iOS", foodbank_id: 1 });
+    // An hour before the pinned clock.
+    accessToken = await signAccessJwt({ exp: Math.floor(NOW.getTime() / 1000) - 3600 });
 
     const res = await post("/admin/subscriptions/delete/", { csrf_token: CSRF_RAW, type: "mobile", row_id: "9" });
 
-    // Redirected to sign in, NOT 403 -- the auth gate runs before the CSRF
-    // check, so the admin gets the sign-in page rather than a bare Forbidden.
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fsubscriptions%2Fdelete%2F");
+    expect(res.status).toBe(403);
+    expect(captured.calls.map((call) => call.template)).toEqual(["403.njk"]);
     expect(subscriberCount("mobilesubscriber")).toBe(1);
   });
 });
@@ -2611,16 +2612,5 @@ describe("every list route is read-only", () => {
     expect(res.status).toBeLessThan(400);
 
     expect(tables.map((table) => JSON.stringify(db.prepare(`SELECT * FROM ${table}`).all()))).toEqual(before);
-  });
-
-  // ...and none of them slides the admin's KV session forward either. The
-  // refresh path exists (adminAuth.ts:286-293) but only past the half-way
-  // mark, so an ordinary page view must read the session and write nothing.
-  it("reads the session without rewriting it", async () => {
-    seedFoodbank({ id: 1 });
-    await fetchPath("/admin/foodbanks/");
-
-    expect(kvGets).toHaveLength(1);
-    expect(kvPuts).toHaveLength(0);
   });
 });

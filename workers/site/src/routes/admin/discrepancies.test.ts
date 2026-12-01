@@ -6,6 +6,7 @@ import { FOODBANK_FIELDS } from "../../lib/adminFormFields";
 import { hmacSha256Hex } from "../../lib/hmac";
 import { requireAdminAuth } from "../../middleware/adminAuth";
 import { serverTiming } from "../../middleware/serverTiming";
+import { ACCESS_JWT_HEADER, ADMIN_ACCESS_JWT, accessEnv, signAccessJwt } from "../../lib/adminAccess.testkit";
 
 // The discrepancy review page and its one action, driven end to end: real
 // Hono routes at the paths routes/admin/index.ts:116-117 registers, real
@@ -43,10 +44,11 @@ import { serverTiming } from "../../middleware/serverTiming";
 // CONTEXT handed to the template is also the more direct claim: "the embedded
 // form was given the food bank's notes" is a statement about `foodbank`, not
 // about markup. `buildPageContext` comes through the same module and is
-// stubbed with it; nothing here is about the footer's version string. SESSIONS
-// is a Map-backed KV so the REAL requireAdminAuth runs rather than being
-// mocked away -- the auth assertions below are about that middleware actually
-// refusing, not about a stub.
+// stubbed with it; nothing here is about the footer's version string. Sign-in
+// is a real Cloudflare Access token (lib/adminAccess.testkit.ts) verified by
+// the REAL requireAdminAuth rather than the middleware being mocked away --
+// the auth assertions below are about that middleware actually refusing, not
+// about a stub.
 
 const mocks = vi.hoisted(() => ({
   render: vi.fn(async (_template: string, _context: Record<string, unknown>) => "<html>discrepancy</html>"),
@@ -227,7 +229,6 @@ function d1Session(db: DatabaseSync) {
 const ORIGIN = "https://www.givefood.org.uk";
 const CSRF_SECRET = "test-csrf-secret-not-a-real-one";
 const CSRF_RAW = "b".repeat(64);
-const SESSION_ID = "test-session-id";
 
 const execCtx = { waitUntil: () => {}, passThroughOnException: () => {} } as unknown as ExecutionContext;
 
@@ -285,7 +286,6 @@ const FOODBANK_REQUIRED_EXTRAS: Record<string, string | number> = {
 const DISCREPANCY_URL = "https://salisburyfoodbank.org.uk/give-help/food/";
 
 let db: DatabaseSync;
-let sessions: Map<string, string>;
 let env: AppEnv["Bindings"];
 let app: Hono<AppEnv>;
 
@@ -387,24 +387,27 @@ async function csrfCookie(): Promise<string> {
 }
 
 interface RequestOptions {
-  cookies?: string[]; // replaces the default session + csrf pair entirely
+  cookies?: string[]; // replaces the default csrf cookie entirely
+  access?: string | null; // the Cf-Access-Jwt-Assertion token; null sends none
   headers?: Record<string, string>;
   form?: Record<string, string>;
   method?: "GET" | "POST";
 }
 
-// One helper for both routes. The default cookie jar carries a valid admin
-// session AND a valid CSRF cookie, so a test that wants to prove a refusal has
-// to take one away explicitly -- the opposite arrangement (opt in to auth)
+// One helper for both routes. The default request carries a valid admin
+// Access token AND a valid CSRF cookie, so a test that wants to prove a refusal
+// has to take one away explicitly -- the opposite arrangement (opt in to auth)
 // makes it far too easy to write a passing test against a handler that is not
 // actually reachable.
 async function request(path: string, opts: RequestOptions = {}): Promise<Response> {
   const method = opts.method ?? (opts.form ? "POST" : "GET");
-  const cookies = opts.cookies ?? [`__Host-gfsession=${SESSION_ID}`, await csrfCookie()];
+  const cookies = opts.cookies ?? [await csrfCookie()];
+  const access = opts.access === undefined ? ADMIN_ACCESS_JWT : opts.access;
   const headers: Record<string, string> = {
     Cookie: cookies.join("; "),
     Origin: ORIGIN,
     "Sec-Fetch-Site": "same-origin",
+    ...(access === null ? {} : { [ACCESS_JWT_HEADER]: access }),
     ...opts.headers,
   };
   let body: string | undefined;
@@ -430,30 +433,12 @@ beforeEach(() => {
   db = new DatabaseSync(":memory:");
   db.exec(SCHEMA);
 
-  // A real admin session in a Map-backed KV, so requireAdminAuth's own
-  // getAdminSession lookup succeeds for the reasons it does in production
-  // rather than because the middleware was replaced. expiresAt is a full TTL
-  // away, which keeps getAdminSession off its sliding-refresh write path.
-  sessions = new Map([
-    [
-      `admin-session:${SESSION_ID}`,
-      JSON.stringify({
-        email: "someone@givefood.org.uk",
-        name: "Some One",
-        givenName: "Some",
-        picture: "",
-        expiresAt: Date.now() + 12 * 60 * 60 * 1000,
-      }),
-    ],
-  ]);
-
+  // The Access settings requireAdminAuth verifies the request's token against,
+  // so its own getAdminSession succeeds for the reasons it does in production
+  // rather than because the middleware was replaced.
   env = {
+    ...accessEnv,
     DB: { withSession: () => d1Session(db) },
-    SESSIONS: {
-      get: async (key: string) => sessions.get(key) ?? null,
-      put: async (key: string, value: string) => void sessions.set(key, value),
-      delete: async (key: string) => void sessions.delete(key),
-    },
     CSRF_SECRET,
     GMAP_STATIC_KEY: "static-key",
     GMAP_GEOCODE_KEY: "geocode-key",
@@ -496,14 +481,14 @@ describe("adminDiscrepancyDetail", () => {
     // adminPageContext's `section`, which drives admin/page.njk's nav
     // highlight -- discrepancies live under Needs, not under their own tab.
     expect(lastRender().context.section).toBe("needs");
-    // The session requireAdminAuth resolved, handed on through c.set
+    // The admin requireAdminAuth resolved from the Access token, handed on through c.set
     // ("adminUser") -- admin/page.njk's "signed in as" and its Sign Out link
     // read it, and both vanish silently if the middleware stops setting it
     // (mutant `adminuser_not_set`, which survived until this line existed).
     expect(lastRender().context.admin_user).toEqual({
-      email: "someone@givefood.org.uk",
-      name: "Some One",
-      givenName: "Some",
+      email: "jason@givefood.org.uk",
+      name: "jason@givefood.org.uk",
+      givenName: "Jason",
       picture: "",
     });
   });
@@ -819,7 +804,7 @@ describe("adminDiscrepancyDetail", () => {
     seedFoodbank();
     seedDiscrepancy({ id: 42, foodbankId: 1 });
 
-    const res = await request("/admin/discrepancy/42/", { cookies: [`__Host-gfsession=${SESSION_ID}`] });
+    const res = await request("/admin/discrepancy/42/", { cookies: [] });
 
     expect(lastRender().context.csrf_token).toMatch(/^[0-9a-f]{64}$/);
     expect(res.headers.get("set-cookie")).toContain("__Host-csrf=");
@@ -845,15 +830,17 @@ describe("adminDiscrepancyDetail", () => {
     expect(res.headers.get("set-cookie")).toBeNull();
   });
 
-  it("redirects an unauthenticated visitor to sign in instead of rendering", async () => {
+  it("refuses an unauthenticated visitor with a 403 instead of rendering", async () => {
     seedFoodbank();
     seedDiscrepancy({ id: 42, foodbankId: 1 });
 
-    const res = await request("/admin/discrepancy/42/", { cookies: [] });
+    const res = await request("/admin/discrepancy/42/", { cookies: [], access: null });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("/auth/?next=%2Fadmin%2Fdiscrepancy%2F42%2F");
-    expect(mocks.render).not.toHaveBeenCalled();
+    expect(res.status).toBe(403);
+    expect(res.headers.get("location")).toBeNull();
+    // The only template rendered is the site's 403 page: the review page (and
+    // the food bank data it would carry) never was.
+    expect(mocks.render.mock.calls.map((call) => call[0])).toEqual(["403.njk"]);
     expect(reads).toHaveLength(0);
   });
 });
@@ -994,7 +981,7 @@ describe("adminDiscrepancyAction", () => {
       seedDiscrepancy({ id: 42, foodbankId: 1, status: "New" });
 
       const res = await request("/admin/discrepancy/42/action/", {
-        cookies: [`__Host-gfsession=${SESSION_ID}`, `__Host-csrf=${CSRF_RAW}.${"0".repeat(64)}`],
+        cookies: [`__Host-csrf=${CSRF_RAW}.${"0".repeat(64)}`],
         form: actionForm("done"),
       });
 
@@ -1008,7 +995,7 @@ describe("adminDiscrepancyAction", () => {
       seedDiscrepancy({ id: 42, foodbankId: 1, status: "New" });
 
       const res = await request("/admin/discrepancy/42/action/", {
-        cookies: [`__Host-gfsession=${SESSION_ID}`],
+        cookies: [],
         form: actionForm("done"),
       });
 
@@ -1130,10 +1117,26 @@ describe("adminDiscrepancyAction", () => {
       seedFoodbank();
       seedDiscrepancy({ id: 42, foodbankId: 1, status: "New" });
 
-      const res = await request("/admin/discrepancy/42/action/", { cookies: [], form: actionForm("done") });
+      const res = await request("/admin/discrepancy/42/action/", { cookies: [], access: null, form: actionForm("done") });
 
-      expect(res.status).toBe(302);
-      expect(res.headers.get("location")).toBe("/auth/?next=%2Fadmin%2Fdiscrepancy%2F42%2Faction%2F");
+      expect(res.status).toBe(403);
+      expect(res.headers.get("location")).toBeNull();
+      expect(stored(42).status).toBe("New");
+      expect(writes).toHaveLength(0);
+    });
+
+    // A valid Access token for an address that is not the admin's, carrying a
+    // valid CSRF pair: the gate, not the CSRF check, is what refuses it.
+    it("never reaches the handler for a POST signed in as someone other than the admin", async () => {
+      seedFoodbank();
+      seedDiscrepancy({ id: 42, foodbankId: 1, status: "New" });
+
+      const res = await request("/admin/discrepancy/42/action/", {
+        access: await signAccessJwt({ email: "someone@givefood.org.uk" }),
+        form: actionForm("done"),
+      });
+
+      expect(res.status).toBe(403);
       expect(stored(42).status).toBe("New");
       expect(writes).toHaveLength(0);
     });
@@ -1173,7 +1176,7 @@ describe("adminDiscrepancyAction", () => {
       mounted.get("/admin/discrepancy/:id/action/", adminDiscrepancyAction);
       const res = await mounted.fetch(
         new Request(`${ORIGIN}/admin/discrepancy/42/action/`, {
-          headers: { Cookie: [`__Host-gfsession=${SESSION_ID}`, await csrfCookie()].join("; ") },
+          headers: { Cookie: await csrfCookie(), [ACCESS_JWT_HEADER]: ADMIN_ACCESS_JWT },
         }),
         env,
         execCtx,
@@ -1236,13 +1239,13 @@ describe("the page's own token, submitted back", () => {
     seedFoodbank();
     seedDiscrepancy({ id: 42, foodbankId: 1, status: "New" });
 
-    const page = await request("/admin/discrepancy/42/", { cookies: [`__Host-gfsession=${SESSION_ID}`] });
+    const page = await request("/admin/discrepancy/42/", { cookies: [] });
     const token = lastRender().context.csrf_token as string;
     const setCookie = page.headers.get("set-cookie") ?? "";
     const cookie = setCookie.split(";")[0]!;
 
     const res = await request("/admin/discrepancy/42/action/", {
-      cookies: [`__Host-gfsession=${SESSION_ID}`, cookie],
+      cookies: [cookie],
       form: actionForm("invalid", token),
     });
 

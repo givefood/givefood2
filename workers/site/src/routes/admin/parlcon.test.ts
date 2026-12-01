@@ -7,6 +7,7 @@ import { requireAdminAuth } from "../../middleware/adminAuth";
 import { PARLCON_FIELDS } from "../../lib/adminFormFields";
 import { hmacSha256Hex } from "../../lib/hmac";
 import type { AppEnv } from "../../types";
+import { ACCESS_JWT_HEADER, ADMIN_ACCESS_JWT, accessEnv, signAccessJwt, strangerKeyPair } from "../../lib/adminAccess.testkit";
 
 // /admin/parlcon/new/ and /admin/parlcon/<slug>/edit/ -- gfadmin/views.py:
 // 2555-2576's `parlcon_form`, both URL patterns pointing at one handler.
@@ -46,9 +47,10 @@ import type { AppEnv } from "../../types";
 //     Google keys, D1 name) shared by every admin route and tested nowhere
 //     near this one.
 //
-// The KV that backs the admin session is a Map rather than a mock, so
-// requireAdminAuth and getAdminSession run for real -- the auth block below
-// is then a statement about the shipped middleware, not about a stub.
+// Sign-in is not faked either: requests carry a real Cloudflare Access token
+// signed with lib/adminAccess.testkit.ts's key, so requireAdminAuth and
+// getAdminSession run for real -- the auth block below is then a statement
+// about the shipped middleware, not about a stub.
 
 const mocks = vi.hoisted(() => ({
   render: vi.fn(async (_template: string, _context: Record<string, unknown>) => "<html>form</html>"),
@@ -133,12 +135,10 @@ function d1Session(db: DatabaseSync): D1DatabaseSession {
 const ORIGIN = "https://www.givefood.org.uk";
 const CSRF_SECRET = "test-csrf-secret-not-a-real-one";
 const CSRF_RAW = "b".repeat(64);
-const SESSION_ID = "test-admin-session-id";
 
 const execCtx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnException: () => {} } as unknown as ExecutionContext;
 
 let db: DatabaseSync;
-let sessionKv: Map<string, string>;
 let app: Hono<AppEnv>;
 let env: AppEnv["Bindings"];
 
@@ -240,30 +240,12 @@ beforeEach(() => {
   db = new DatabaseSync(":memory:");
   db.exec(SCHEMA);
 
-  // lib/adminAuth.ts's sessionKvKey() is `admin-session:<id>`, and
-  // getAdminSession only re-puts once a session is past half its 12h life --
-  // so an expiry a full TTL away keeps this read-only and the Map honest.
-  sessionKv = new Map<string, string>();
-  sessionKv.set(
-    `admin-session:${SESSION_ID}`,
-    JSON.stringify({
-      email: "someone@givefood.org.uk",
-      name: "Some One",
-      givenName: "Some",
-      picture: "",
-      expiresAt: Date.now() + 12 * 60 * 60 * 1000,
-    }),
-  );
-
   env = {
     DB: { withSession: () => d1Session(db) },
-    SESSIONS: {
-      get: async (key: string) => sessionKv.get(key) ?? null,
-      put: async (key: string, value: string) => void sessionKv.set(key, value),
-    },
     CSRF_SECRET,
     GMAP_STATIC_KEY: "",
     GMAP_GEOCODE_KEY: "",
+    ...accessEnv,
   } as unknown as AppEnv["Bindings"];
 
   // The production registrations, verbatim (routes/admin/index.ts:169-172):
@@ -296,7 +278,10 @@ beforeEach(() => {
 });
 
 interface RequestOptions {
+  // false sends no Cloudflare Access token at all; a string sends that token
+  // instead of the admin's.
   authenticated?: boolean;
+  accessToken?: string;
   csrfCookie?: boolean;
   // The cookie's value verbatim, for the one case that needs a token the
   // server never minted -- see "a cookie the server never signed" below.
@@ -310,9 +295,13 @@ interface RequestOptions {
   secFetchSite?: string | null;
 }
 
+function accessHeaders(options: RequestOptions): Record<string, string> {
+  if (options.authenticated === false) return {};
+  return { [ACCESS_JWT_HEADER]: options.accessToken ?? ADMIN_ACCESS_JWT };
+}
+
 async function cookieHeader(options: RequestOptions): Promise<string> {
   const parts: string[] = [];
-  if (options.authenticated !== false) parts.push(`__Host-gfsession=${SESSION_ID}`);
   if (options.csrfCookie !== false) parts.push(`__Host-csrf=${options.csrfCookieValue ?? (await signedCsrfCookie())}`);
   return parts.join("; ");
 }
@@ -323,7 +312,9 @@ async function signedCsrfCookie(): Promise<string> {
 
 async function get(path: string, options: RequestOptions = {}): Promise<Response> {
   const cookie = await cookieHeader(options);
-  return app.fetch(new Request(`${ORIGIN}${path}`, { headers: cookie ? { Cookie: cookie } : {} }), env, execCtx);
+  const headers: Record<string, string> = { ...accessHeaders(options) };
+  if (cookie) headers.Cookie = cookie;
+  return app.fetch(new Request(`${ORIGIN}${path}`, { headers }), env, execCtx);
 }
 
 async function post(path: string, fields: Record<string, string>, options: RequestOptions = {}): Promise<Response> {
@@ -331,7 +322,7 @@ async function post(path: string, fields: Record<string, string>, options: Reque
   const body: Record<string, string> = { ...fields };
   const token = options.csrfField === undefined ? CSRF_RAW : options.csrfField;
   if (token !== null) body.csrf_token = token;
-  const headers: Record<string, string> = { "Content-Type": "application/x-www-form-urlencoded" };
+  const headers: Record<string, string> = { "Content-Type": "application/x-www-form-urlencoded", ...accessHeaders(options) };
   const secFetchSite = options.secFetchSite === undefined ? "same-origin" : options.secFetchSite;
   if (secFetchSite !== null) headers["Sec-Fetch-Site"] = secFetchSite;
   const origin = options.origin === undefined ? ORIGIN : options.origin;
@@ -1255,37 +1246,69 @@ describe("CSRF", () => {
 // ===========================================================================
 
 describe("authentication", () => {
-  it("bounces an unauthenticated GET to the sign-in page without rendering", async () => {
+  // A refusal renders the site's 403 page through the same (mocked) render(),
+  // so "the handler never ran" is asserted as "403.njk is the ONLY template
+  // rendered" -- never admin/parlcon form.
+  function expectRefusedByGate(res: Response): void {
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
+    expect(mocks.render.mock.calls.map(([template]) => template).filter((t) => t !== "403.njk")).toEqual([]);
+  }
+
+  it("refuses an unauthenticated GET with a 403 without rendering the form", async () => {
     const res = await get("/admin/parlcon/new/", { authenticated: false });
 
-    expect(res.status).toBe(302);
-    // Django stashed next_url in the session; there is no session yet here, so
-    // it travels as a query param (middleware/adminAuth.ts's own note).
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fparlcon%2Fnew%2F");
-    expect(mocks.render).not.toHaveBeenCalled();
+    expectRefusedByGate(res);
   });
 
   // THE ONE THAT MATTERS: a POST carrying a perfectly valid CSRF pair must
-  // still never reach the writer without a session. The token proves the
-  // request came from our own form, not that anyone is signed in.
+  // still never reach the writer without the admin's Access token. The CSRF
+  // token proves the request came from our own form, not that anyone is
+  // signed in.
   it("does not let an unauthenticated POST reach the handler or the database", async () => {
     const before = seed();
 
     const res = await post("/admin/parlcon/salisbury/edit/", { ...TYPED, mp: "Jane Doe" }, { authenticated: false });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fparlcon%2Fsalisbury%2Fedit%2F");
+    expectRefusedByGate(res);
     expect(rowById(before.id)).toEqual(before);
-    expect(mocks.render).not.toHaveBeenCalled();
   });
 
-  it("refuses a session id the KV store has never heard of", async () => {
-    sessionKv.clear();
+  it("does not let an unauthenticated create POST insert anything", async () => {
+    const res = await post("/admin/parlcon/new/", TYPED, { authenticated: false });
 
-    const res = await get("/admin/parlcon/new/");
+    expectRefusedByGate(res);
+    expect(rows()).toHaveLength(0);
+  });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fparlcon%2Fnew%2F");
+  // Access signs in anyone its policy lets through; only ADMIN_EMAILS get the
+  // admin. A genuine token for another address is still signed out here.
+  it("refuses a valid Access token for an address that is not an admin", async () => {
+    const before = seed();
+    const accessToken = await signAccessJwt({ email: "someone@givefood.org.uk" });
+
+    const res = await post("/admin/parlcon/salisbury/edit/", { ...TYPED, mp: "Jane Doe" }, { accessToken });
+
+    expectRefusedByGate(res);
+    expect(rowById(before.id)).toEqual(before);
+  });
+
+  it("refuses an expired Access token", async () => {
+    const accessToken = await signAccessJwt({ exp: Math.floor(Date.now() / 1000) - 60 });
+
+    const res = await post("/admin/parlcon/new/", TYPED, { accessToken });
+
+    expectRefusedByGate(res);
+    expect(rows()).toHaveLength(0);
+  });
+
+  it("refuses a token signed with a key Access never published", async () => {
+    const accessToken = await signAccessJwt({}, { privateKey: strangerKeyPair.privateKey });
+
+    const res = await post("/admin/parlcon/new/", TYPED, { accessToken });
+
+    expectRefusedByGate(res);
+    expect(rows()).toHaveLength(0);
   });
 });
 
