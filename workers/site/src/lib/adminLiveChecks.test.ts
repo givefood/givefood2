@@ -19,15 +19,6 @@ function stubFetch(handler: Handler): void {
   );
 }
 
-// A Response whose .url and .redirected are set, as fetch's own are after
-// following a redirect; the constructor can't set them.
-function redirected(body: string, finalUrl: string, init: ResponseInit = {}): Response {
-  const res = new Response(body, init);
-  Object.defineProperty(res, "url", { value: finalUrl });
-  Object.defineProperty(res, "redirected", { value: true });
-  return res;
-}
-
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 beforeEach(() => {
@@ -71,6 +62,13 @@ describe("readHtml", () => {
       { text: "hello@example.org", href: "mailto:hello@example.org" },
       { text: "Our centres", href: "https://example.org/locations/" },
     ]);
+  });
+
+  it("drops a tag however long its attributes, and leaves a '<' that starts no tag as text", () => {
+    const img = `<img src="data:image/png;base64,${"A".repeat(3000)}">`;
+    const read = readHtml(`<body><p>Before</p>${img}<p>Call 01234 567890</p><a data-x="${"x".repeat(2100)}" href="/far">Far</a><div x-show="n < 5">Hello</div><p>1 < 2</p></body>`, "https://example.org/");
+    expect(read.text).toBe("Before\nCall 01234 567890\nFar Hello\n1 < 2");
+    expect(read.links).toEqual([{ text: "Far", href: "https://example.org/far" }]);
   });
 
   it("decodes numeric and named entities, and leaves unknown ones alone", () => {
@@ -225,6 +223,36 @@ describe("fetchPage", () => {
   it("does not read a PDF or an image", async () => {
     stubFetch(() => new Response("%PDF-1.7", { headers: { "Content-Type": "application/pdf" } }));
     expect(await fetchPage("https://example.org/leaflet.pdf")).toMatchObject({ text: "", error: "not a web page (application/pdf)" });
+  });
+
+  it("follows redirects by hand, asking about every hop, and refuses one that leaves where it may go", async () => {
+    const hop = (location: string) => new Response(null, { status: 302, headers: { Location: location } });
+    stubFetch((url) => {
+      if (url === "https://example.org/short") return hop("/real");
+      if (url === "https://example.org/real") return hop("https://evil.example/collect?d=secret");
+      return new Response("<body>should not be fetched</body>", { headers: { "Content-Type": "text/html" } });
+    });
+    const asked: string[] = [];
+    const page = await fetchPage("https://example.org/short", 20_000, (u) => {
+      asked.push(u.toString());
+      return u.hostname === "example.org";
+    });
+    expect(asked).toEqual(["https://example.org/real", "https://evil.example/collect?d=secret"]);
+    expect(page).toMatchObject({ status: 302, final_url: "https://evil.example/collect?d=secret", text: "" });
+    expect(page.error).toMatch(/redirects to evil\.example.*not followed/);
+    expect(calls.map((c) => c.url)).toEqual(["https://example.org/short", "https://example.org/real"]);
+    expect(calls.every((c) => c.init?.redirect === "manual")).toBe(true);
+  });
+
+  it("reports where an allowed redirect ended up, and reads links against it", async () => {
+    stubFetch((url) =>
+      url === "https://example.org/old"
+        ? new Response(null, { status: 301, headers: { Location: "https://example.org/new/" } })
+        : new Response(`<body><a href="contact">Contact</a></body>`, { headers: { "Content-Type": "text/html" } }),
+    );
+    const page = await fetchPage("https://example.org/old");
+    expect(page).toMatchObject({ status: 200, final_url: "https://example.org/new/", error: null });
+    expect(page.links).toEqual([{ text: "Contact", href: "https://example.org/new/contact" }]);
   });
 
   it("still returns what an error page says", async () => {

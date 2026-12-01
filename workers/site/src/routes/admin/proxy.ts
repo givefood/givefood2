@@ -144,10 +144,22 @@ export async function adminProxy(c: Context<AppEnv>): Promise<Response> {
 // allow-same-origin gives the document an opaque origin instead, so it can
 // still run its scripts and lay itself out, but it is no longer the admin to
 // anything it talks to. Links that open a new tab still work.
+//
+// The one exception is a PDF or a raster image (a PDF shopping list is
+// common): neither can run script as the page's origin, and Chrome will not
+// show a PDF in a sandboxed document at all. Those go out with nosniff, so a
+// page labelled as a PDF is never sniffed into HTML and run unsandboxed.
+// Everything else, SVG and XML included, is sandboxed.
 export const PROXY_SANDBOX = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox";
+const INERT_TYPE = /^\s*(application\/pdf|image\/(png|jpeg|gif|webp|avif))\s*(;|$)/i;
 
 function sandboxed(res: Response): Response {
   const out = new Response(res.body, res);
-  out.headers.set("Content-Security-Policy", PROXY_SANDBOX);
+  if (INERT_TYPE.test(res.headers.get("Content-Type") ?? "")) {
+    out.headers.delete("Content-Security-Policy");
+    out.headers.set("X-Content-Type-Options", "nosniff");
+  } else {
+    out.headers.set("Content-Security-Policy", PROXY_SANDBOX);
+  }
   return out;
 }

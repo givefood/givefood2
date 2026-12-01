@@ -256,6 +256,31 @@ function dropNonContent(html: string): string {
   return kept.join("");
 }
 
+const LINE_BREAK_TAG = /^<(br|\/p|\/div|\/li|\/h[1-6]|\/tr|\/section|\/article|\/header|\/footer)\b/i;
+
+// Tags out, in one forward pass: each "<" that starts a tag is dropped up to
+// the next ">", however long the tag (a base64 image, a JSON data attribute),
+// and a "<" that cannot start a tag ("n < 5") is left as text. Tags that end
+// a line become a newline, the rest a space.
+function stripTags(html: string): string {
+  const out: string[] = [];
+  let i = 0;
+  for (let from = 0; ; ) {
+    const lt = html.indexOf("<", from);
+    if (lt === -1) break;
+    if (!/[a-zA-Z\/!?]/.test(html.charAt(lt + 1))) {
+      from = lt + 1;
+      continue;
+    }
+    const gt = html.indexOf(">", lt + 1);
+    if (gt === -1) break;
+    out.push(html.slice(i, lt), LINE_BREAK_TAG.test(html.slice(lt, lt + 12)) ? "\n" : " ");
+    i = from = gt + 1;
+  }
+  out.push(html.slice(i));
+  return out.join("");
+}
+
 const HREF_RE = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
 
 // Text and links out of HTML, for a model to read. Hand-rolled rather than a
@@ -275,11 +300,16 @@ export function readHtml(rawHtml: string, baseUrl: string, maxLinks = 150): Page
   const seen = new Set<string>();
   let others = 0;
   let contacts = 0;
-  for (let pos = lower.indexOf("<a", 0); pos !== -1; pos = lower.indexOf("<a", pos + 2)) {
+  for (let from = 0; ; ) {
+    const pos = lower.indexOf("<a", from);
+    if (pos === -1) break;
+    from = pos + 2;
     if (!/[\s>]/.test(lower.charAt(pos + 2))) continue;
-    const gtRel = cleaned.slice(pos, pos + 2000).indexOf(">");
-    if (gtRel === -1) continue;
-    const gt = pos + gtRel;
+    // The open tag runs to the next ">", however long its attributes. The
+    // next search starts after it, so no stretch of the page is scanned twice.
+    const gt = lower.indexOf(">", pos);
+    if (gt === -1) break;
+    from = gt + 1;
     const hrefMatch = HREF_RE.exec(cleaned.slice(pos, gt));
     if (!hrefMatch) continue;
     const rawHref = decodeEntities((hrefMatch[1] ?? hrefMatch[2] ?? hrefMatch[3] ?? "").trim());
@@ -298,7 +328,7 @@ export function readHtml(rawHtml: string, baseUrl: string, maxLinks = 150): Page
     else others++;
     const closeRel = lower.slice(gt + 1, gt + 1 + 4000).indexOf("</a");
     const inner = closeRel === -1 ? "" : cleaned.slice(gt + 1, gt + 1 + closeRel);
-    const text = decodeEntities(inner.replace(/<[^<>]{0,2000}>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 120);
+    const text = decodeEntities(stripTags(inner)).replace(/\s+/g, " ").trim().slice(0, 120);
     links.push({ text, href });
   }
 
@@ -306,9 +336,7 @@ export function readHtml(rawHtml: string, baseUrl: string, maxLinks = 150): Page
   const bodyStart = bodyOpen === -1 ? 0 : cleaned.indexOf(">", bodyOpen) + 1 || 0;
   const bodyClose = lower.lastIndexOf("</body");
   const body = cleaned.slice(bodyStart, bodyClose > bodyStart ? bodyClose : cleaned.length);
-  const text = decodeEntities(
-    body.replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/tr|\/section|\/article|\/header|\/footer)\b[^<>]{0,500}>/gi, "\n").replace(/<[^<>]{0,2000}>/g, " "),
-  )
+  const text = decodeEntities(stripTags(body))
     .replace(/[ \t\f\v\u00a0]+/g, " ")
     .replace(/ *\n[ \n]*/g, "\n")
     .trim();
@@ -330,17 +358,39 @@ export interface FetchedPage extends JsonObject {
 // One page as a person would see it: where it ended up, its title, its text
 // and its links. Text is capped at `maxChars` (and says so), so a long page
 // costs a bounded amount of the model's context.
-export async function fetchPage(raw: string, maxChars = 20_000): Promise<FetchedPage> {
+//
+// Redirects are followed by hand, and `allow` is asked about every hop before
+// it is fetched: a caller that limits where a fetch may go means the whole
+// chain, not just the first address, which an open redirect would undo.
+export async function fetchPage(raw: string, maxChars = 20_000, allow?: (url: URL) => boolean | Promise<boolean>): Promise<FetchedPage> {
   const url = usableUrl(raw);
   const empty = { status: null, final_url: null, content_type: null, title: null, text: "", text_truncated: false, links: [] };
   if (!url) return { url: raw, ...empty, error: "not an http(s) address" };
   let res: Response;
+  let current = url;
   try {
-    res = await fetch(url.toString(), { headers: PAGE_HEADERS, redirect: "follow", signal: AbortSignal.timeout(TIMEOUT_MS) });
+    for (let hop = 0; ; hop++) {
+      res = await fetch(current.toString(), { headers: PAGE_HEADERS, redirect: "manual", signal: AbortSignal.timeout(TIMEOUT_MS) });
+      const location = res.headers.get("Location");
+      if (!REDIRECTS.has(res.status) || !location) break;
+      await res.body?.cancel();
+      let next: URL | null;
+      try {
+        next = usableUrl(new URL(location, current).toString());
+      } catch {
+        next = null;
+      }
+      if (!next) return { url: url.toString(), ...empty, status: res.status, error: `redirects to something that is not a web address: ${location.slice(0, 200)}` };
+      if (hop + 1 >= MAX_HOPS) return { url: url.toString(), ...empty, status: res.status, error: `more than ${MAX_HOPS} redirects` };
+      if (allow && !(await allow(next))) {
+        return { url: url.toString(), ...empty, status: res.status, final_url: next.toString(), error: `redirects to ${next.hostname}, which this fetch may not reach; not followed` };
+      }
+      current = next;
+    }
   } catch (err) {
     return { url: url.toString(), ...empty, error: errorText(err) };
   }
-  const finalUrl = res.url || url.toString();
+  const finalUrl = current.toString();
   const contentType = res.headers.get("Content-Type");
   const base = { url: url.toString(), status: res.status, final_url: finalUrl, content_type: contentType };
   if (contentType && !/(text\/|html|xml|json)/i.test(contentType)) {

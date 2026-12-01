@@ -350,9 +350,10 @@ const checkLive: Tool<AdminMcpContext> = {
 // "check" an address that carries what it has read (a notification email, a
 // note, the review history) to someone else's server in the query string. So
 // a fetch belongs to one food bank and may reach only its own sites (the
-// hosts of its stored links, and wherever its home page now redirects), the
-// charity's registered website, or the public registers and networks a check
-// consults. A new website found anywhere else is a flag, with its address.
+// hosts of its stored links and their subdomains, and wherever its home page
+// now redirects), the charity's registered website, or the public registers
+// and networks a check consults. A new website found anywhere else is a flag,
+// with its address. Every redirect hop is held to the same rule.
 const ALWAYS_FETCHABLE = [
   "opencharities.uk",
   "register-of-charities.charitycommission.gov.uk",
@@ -367,23 +368,71 @@ const ALWAYS_FETCHABLE = [
   "facebook.com",
 ];
 
-const bareHost = (host: string) => host.toLowerCase().replace(/^www\./, "");
+// Platforms where anyone can publish a page, or receive what a GET carries
+// (a Google Form takes a response by GET), under the same host as a food
+// bank's own page. A food bank's link to one of these opens that one page,
+// never the host: one shopping list on docs.google.com must not open every
+// form on it. Shorteners are here too, though each hop is checked anyway.
+const SHARED_PLATFORMS = [
+  "google.com",
+  "google.co.uk",
+  "forms.gle",
+  "goo.gl",
+  "g.page",
+  "bit.ly",
+  "tinyurl.com",
+  "ow.ly",
+  "t.co",
+  "linktr.ee",
+  "office.com",
+  "live.com",
+  "microsoft.com",
+  "sharepoint.com",
+  "dropbox.com",
+  "typeform.com",
+  "jotform.com",
+  "surveymonkey.com",
+  "surveymonkey.co.uk",
+  "airtable.com",
+  "padlet.com",
+  "canva.com",
+];
 
-function hostAllowed(host: string, allowed: Set<string>): boolean {
-  const h = bareHost(host);
-  for (const base of allowed) if (h === base || h.endsWith(`.${base}`)) return true;
+const bareHost = (host: string) => host.toLowerCase().replace(/^www\./, "");
+const underAny = (host: string, bases: Iterable<string>) => {
+  for (const base of bases) if (host === base || host.endsWith(`.${base}`)) return true;
   return false;
+};
+const pageKey = (url: URL) => `${bareHost(url.hostname)}${url.pathname}`;
+
+// The hosts (with their subdomains) and the single pages one food bank's
+// fetches may reach.
+interface Reach {
+  hosts: Set<string>;
+  pages: Set<string>;
 }
 
-function foodbankHosts(fb: Foodbank): Set<string> {
+function addLink(reach: Reach, url: URL): void {
+  const host = bareHost(url.hostname);
+  if (underAny(host, SHARED_PLATFORMS)) reach.pages.add(pageKey(url));
+  else reach.hosts.add(host);
+}
+
+function reaches(reach: Reach, url: URL): boolean {
+  const host = bareHost(url.hostname);
+  if (underAny(host, SHARED_PLATFORMS)) return reach.pages.has(pageKey(url));
+  return underAny(host, reach.hosts);
+}
+
+function foodbankReach(fb: Foodbank): Reach {
   const f = fb as unknown as Record<string, unknown>;
-  const hosts = new Set(ALWAYS_FETCHABLE);
+  const reach: Reach = { hosts: new Set(ALWAYS_FETCHABLE), pages: new Set() };
   for (const field of ["url", "shopping_list_url", "rss_url", "news_url", "donation_points_url", "locations_url", "contacts_url", "charity_website"]) {
     const value = str(f[field]);
     const url = value ? usableUrl(value) : null;
-    if (url) hosts.add(bareHost(url.hostname));
+    if (url) addLink(reach, url);
   }
-  return hosts;
+  return reach;
 }
 
 const fetchPageTool: Tool<AdminMcpContext> = {
@@ -407,19 +456,27 @@ const fetchPageTool: Tool<AdminMcpContext> = {
     const raw = stringArg(args, "url", true, 2000);
     const url = usableUrl(raw);
     if (!url) throw new ToolError("url must be a full http:// or https:// address, with no user name, password or port.");
-    const allowed = foodbankHosts(fb);
-    if (!hostAllowed(url.hostname, allowed)) {
-      // The one live exception: a food bank that has moved its website.
-      const home = str((fb as unknown as Record<string, unknown>).url);
-      const moved = home ? await checkUrl(home) : null;
-      const movedTo = moved?.final_url ? usableUrl(moved.final_url) : null;
-      if (!movedTo || bareHost(movedTo.hostname) !== bareHost(url.hostname)) {
-        throw new ToolError(
-          `fetch_page only reaches ${fb.name}'s own sites, its charity's website and the public registers. ${url.hostname} is none of those. If you think it is the food bank's new website, file a flag with the address.`,
-        );
-      }
+    const reach = foodbankReach(fb);
+    // The one live exception: a food bank that has moved its website. Looked
+    // up only when an address is otherwise refused, and at most once.
+    let moved: Promise<void> | null = null;
+    const allow = async (target: URL): Promise<boolean> => {
+      if (reaches(reach, target)) return true;
+      moved ??= (async () => {
+        const home = str((fb as unknown as Record<string, unknown>).url);
+        const check = home ? await checkUrl(home) : null;
+        const movedTo = check?.final_url ? usableUrl(check.final_url) : null;
+        if (movedTo) addLink(reach, movedTo);
+      })();
+      await moved;
+      return reaches(reach, target);
+    };
+    if (!(await allow(url))) {
+      throw new ToolError(
+        `fetch_page only reaches ${fb.name}'s own sites, its charity's website and the public registers. ${url.hostname} is none of those. If you think it is the food bank's new website, file a flag with the address.`,
+      );
     }
-    return fetchPage(url.toString(), intArg(args, "max_chars", 20000, 1000, 60000));
+    return fetchPage(url.toString(), intArg(args, "max_chars", 20000, 1000, 60000), allow);
   },
 };
 

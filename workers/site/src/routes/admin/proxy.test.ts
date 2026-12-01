@@ -585,7 +585,7 @@ describe("adminProxy -- the field allowlist", () => {
   // A food bank's page served from the admin's own origin must not BE the
   // admin to its scripts: the CSP sandbox gives it an opaque origin, so it can
   // neither read admin pages nor call /admin/mcp or admin forms as the admin.
-  it("serves every preview, HTML or not, under a CSP sandbox without allow-same-origin", async () => {
+  it("serves every preview that could run script under a CSP sandbox without allow-same-origin", async () => {
     willReply(() => html("<script>fetch('/admin/mcp')</script><p>salisbury</p>"));
     const res = await get("/admin/proxy/?foodbank=salisbury&field=url");
     expect(res.status).toBe(200);
@@ -593,9 +593,22 @@ describe("adminProxy -- the field allowlist", () => {
     expect(csp).toMatch(/^sandbox\b/);
     expect(csp).not.toContain("allow-same-origin");
 
-    willReply(() => new Response("%PDF-1.7", { status: 200, headers: { "Content-Type": "application/pdf" } }));
-    const pdf = await get("/admin/proxy/?foodbank=salisbury&field=url");
-    expect(pdf.headers.get("Content-Security-Policy")).toBe(csp);
+    for (const type of ["image/svg+xml", "text/xml", "text/plain", "application/octet-stream", ""]) {
+      willReply(() => new Response("<svg onload='x()'/>", { status: 200, headers: type ? { "Content-Type": type } : {} }));
+      const other = await get("/admin/proxy/?foodbank=salisbury&field=url");
+      expect(other.headers.get("Content-Security-Policy"), type).toBe(csp);
+    }
+  });
+
+  // Chrome shows no PDF in a sandboxed document, and a PDF or a PNG cannot
+  // run script as the admin; nosniff stops a mislabelled page being run.
+  it("serves a PDF or a raster image unsandboxed, with nosniff", async () => {
+    for (const type of ["application/pdf", "image/png", "image/jpeg; charset=binary"]) {
+      willReply(() => new Response("%PDF-1.7", { status: 200, headers: { "Content-Type": type, "Content-Security-Policy": "default-src 'none'" } }));
+      const res = await get("/admin/proxy/?foodbank=salisbury&field=url");
+      expect(res.headers.get("Content-Security-Policy"), type).toBeNull();
+      expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    }
   });
 
   it("400s with no foodbank, no field, or neither -- without a lookup or a fetch", async () => {

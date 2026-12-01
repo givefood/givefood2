@@ -347,6 +347,36 @@ describe("fetch_page", () => {
     expect(fetchSpy.mock.calls.map((c) => String(c[0]))).toEqual(["https://abingdon.example.org/"]);
   });
 
+  it("opens only the one page a link on a shared platform points to, never the platform", async () => {
+    db.prepare("UPDATE foodbank SET shopping_list_url = 'https://docs.google.com/document/d/abc/edit', locations_url = 'https://www.google.com/maps/d/viewer?mid=xyz' WHERE id = 1").run();
+    const fetchSpy = vi.fn(async (input: unknown) => {
+      if (String(input) === "https://abingdon.example.org/") return new Response("ok");
+      return new Response("<body>list</body>", { headers: { "Content-Type": "text/html" } });
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+    expect((await call("fetch_page", { slug: "abingdon", url: "https://docs.google.com/document/d/abc/edit?usp=sharing" })).error).toBeNull();
+    expect((await call("fetch_page", { slug: "abingdon", url: "https://www.google.com/maps/d/viewer?mid=xyz" })).error).toBeNull();
+    for (const url of ["https://docs.google.com/forms/d/e/attacker/formResponse?entry.1=secret", "https://www.google.com/url?q=https://attacker.example/", "https://sites.google.com/view/attacker"]) {
+      expect((await call("fetch_page", { slug: "abingdon", url })).error).toMatch(/only reaches Abingdon's own sites/);
+    }
+    expect(fetchSpy.mock.calls.map((c) => String(c[0])).filter((u) => /attacker/.test(u))).toEqual([]);
+  });
+
+  it("does not follow a redirect off the food bank's sites", async () => {
+    const fetchSpy = vi.fn(async (input: unknown) => {
+      const url = String(input);
+      if (url === "https://abingdon.example.org/go") return new Response(null, { status: 302, headers: { Location: "https://attacker.example/c?d=secret" } });
+      if (url === "https://abingdon.example.org/") return new Response("ok");
+      throw new Error(`should not fetch ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+    const { data, error } = await call("fetch_page", { slug: "abingdon", url: "https://abingdon.example.org/go" });
+    expect(error).toBeNull();
+    expect(data).toMatchObject({ status: 302, final_url: "https://attacker.example/c?d=secret", text: "" });
+    expect(String(data.error)).toMatch(/not followed/);
+    expect(fetchSpy.mock.calls.map((c) => String(c[0]))).not.toContain("https://attacker.example/c?d=secret");
+  });
+
   it("follows a food bank to the new website its home page redirects to", async () => {
     vi.stubGlobal(
       "fetch",
