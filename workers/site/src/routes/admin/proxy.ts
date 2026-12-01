@@ -151,11 +151,25 @@ export async function adminProxy(c: Context<AppEnv>): Promise<Response> {
 // page labelled as a PDF is never sniffed into HTML and run unsandboxed.
 // Everything else, SVG and XML included, is sandboxed.
 export const PROXY_SANDBOX = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox";
-const INERT_TYPE = /^\s*(application\/pdf|image\/(png|jpeg|gif|webp|avif))\s*(;|$)/i;
+//
+// The upstream Content-Type is never passed through on that path: a browser
+// splits the header on commas and takes the last type, so
+// "application/pdf;x=1,text/html" (or two Content-Type headers, which
+// Headers.get joins with a comma) would be HTML to the browser. Any comma
+// refuses the exemption, and the response goes out labelled with the one
+// type matched here and nothing else.
+const INERT_TYPE = /^\s*(application\/pdf|image\/(?:png|jpeg|gif|webp|avif))\s*(;|$)/i;
+
+export function inertPreviewType(contentType: string | null): string | null {
+  if (!contentType || contentType.includes(",")) return null;
+  return INERT_TYPE.exec(contentType)?.[1]?.toLowerCase() ?? null;
+}
 
 function sandboxed(res: Response): Response {
   const out = new Response(res.body, res);
-  if (INERT_TYPE.test(res.headers.get("Content-Type") ?? "")) {
+  const inert = inertPreviewType(res.headers.get("Content-Type"));
+  if (inert) {
+    out.headers.set("Content-Type", inert);
     out.headers.delete("Content-Security-Policy");
     out.headers.set("X-Content-Type-Options", "nosniff");
   } else {

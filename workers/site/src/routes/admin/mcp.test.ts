@@ -362,6 +362,30 @@ describe("fetch_page", () => {
     expect(fetchSpy.mock.calls.map((c) => String(c[0])).filter((u) => /attacker/.test(u))).toEqual([]);
   });
 
+  it("never opens Facebook beyond the food bank's own page, so its tracking pixel can't take data", async () => {
+    db.prepare("UPDATE foodbank SET news_url = 'https://www.facebook.com/abingdonfoodbank' WHERE id = 1").run();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<body>ok</body>", { headers: { "Content-Type": "text/html" } })));
+    expect((await call("fetch_page", { slug: "abingdon", url: "https://www.facebook.com/abingdonfoodbank" })).error).toBeNull();
+    for (const url of ["https://www.facebook.com/tr?id=1&ev=secret&noscript=1", "https://graph.facebook.com/x", "https://www.facebook.com/someoneelse"]) {
+      expect((await call("fetch_page", { slug: "abingdon", url })).error).toMatch(/only reaches Abingdon's own sites/);
+    }
+  });
+
+  it("follows a stored short link to where it points, once, but not a short link Claude altered", async () => {
+    db.prepare("UPDATE foodbank SET shopping_list_url = 'https://bit.ly/abfb' WHERE id = 1").run();
+    const fetchSpy = vi.fn(async (input: unknown) => {
+      const url = String(input);
+      if (url.startsWith("https://bit.ly/abfb")) return new Response(null, { status: 301, headers: { Location: "https://docs.google.com/document/d/list/edit" } });
+      if (url === "https://abingdon.example.org/") return new Response("ok");
+      return new Response("<body>shopping list</body>", { headers: { "Content-Type": "text/html" } });
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+    const { data } = await call("fetch_page", { slug: "abingdon", url: "https://bit.ly/abfb" });
+    expect(data).toMatchObject({ status: 200, final_url: "https://docs.google.com/document/d/list/edit", text: "shopping list" });
+    const altered = await call("fetch_page", { slug: "abingdon", url: "https://bit.ly/abfb?x=secret" });
+    expect(String(altered.data.error)).toMatch(/not followed/);
+  });
+
   it("does not follow a redirect off the food bank's sites", async () => {
     const fetchSpy = vi.fn(async (input: unknown) => {
       const url = String(input);

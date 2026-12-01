@@ -608,6 +608,20 @@ describe("adminProxy -- the field allowlist", () => {
       const res = await get("/admin/proxy/?foodbank=salisbury&field=url");
       expect(res.headers.get("Content-Security-Policy"), type).toBeNull();
       expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+      expect(res.headers.get("Content-Type")).toBe(type.split(";")[0]);
+    }
+  });
+
+  // Browsers split Content-Type on commas and take the last type, so a PDF
+  // label followed by text/html is an HTML page: it must stay sandboxed.
+  it("keeps the sandbox on a Content-Type that only starts with a PDF type", async () => {
+    const two = new Headers();
+    two.append("Content-Type", "application/pdf;");
+    two.append("Content-Type", "text/html");
+    for (const headers of [{ "Content-Type": "application/pdf;x=1,text/html" }, { "Content-Type": "image/png, text/html" }, two]) {
+      willReply(() => new Response("<script>fetch('/admin/mcp')</script>", { status: 200, headers }));
+      const res = await get("/admin/proxy/?foodbank=salisbury&field=url");
+      expect(res.headers.get("Content-Security-Policy") ?? "").toMatch(/^sandbox\b/);
     }
   });
 

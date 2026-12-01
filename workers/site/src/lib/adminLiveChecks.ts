@@ -362,7 +362,7 @@ export interface FetchedPage extends JsonObject {
 // Redirects are followed by hand, and `allow` is asked about every hop before
 // it is fetched: a caller that limits where a fetch may go means the whole
 // chain, not just the first address, which an open redirect would undo.
-export async function fetchPage(raw: string, maxChars = 20_000, allow?: (url: URL) => boolean | Promise<boolean>): Promise<FetchedPage> {
+export async function fetchPage(raw: string, maxChars = 20_000, allow?: (next: URL, from: URL) => boolean | Promise<boolean>): Promise<FetchedPage> {
   const url = usableUrl(raw);
   const empty = { status: null, final_url: null, content_type: null, title: null, text: "", text_truncated: false, links: [] };
   if (!url) return { url: raw, ...empty, error: "not an http(s) address" };
@@ -382,7 +382,7 @@ export async function fetchPage(raw: string, maxChars = 20_000, allow?: (url: UR
       }
       if (!next) return { url: url.toString(), ...empty, status: res.status, error: `redirects to something that is not a web address: ${location.slice(0, 200)}` };
       if (hop + 1 >= MAX_HOPS) return { url: url.toString(), ...empty, status: res.status, error: `more than ${MAX_HOPS} redirects` };
-      if (allow && !(await allow(next))) {
+      if (allow && !(await allow(next, current))) {
         return { url: url.toString(), ...empty, status: res.status, final_url: next.toString(), error: `redirects to ${next.hostname}, which this fetch may not reach; not followed` };
       }
       current = next;
