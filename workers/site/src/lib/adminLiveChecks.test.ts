@@ -1,0 +1,297 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { charityRegister, checkUrl, decodeEntities, fetchPage, fsaEstablishment, placeDetails, postmarkBounces, readHtml, usableUrl } from "./adminLiveChecks";
+
+// The admin MCP's live lookups. Each is tested against the shape the real
+// service answers with (checked by hand against the live API in December
+// 2026), and each failure is checked to come back as a result, never a throw.
+
+type Handler = (url: string, init: RequestInit | undefined) => Response | Promise<Response>;
+let calls: { url: string; init: RequestInit | undefined }[];
+
+function stubFetch(handler: Handler): void {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: unknown, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, init });
+      return handler(url, init);
+    }),
+  );
+}
+
+// A Response whose .url and .redirected are set, as fetch's own are after
+// following a redirect; the constructor can't set them.
+function redirected(body: string, finalUrl: string, init: ResponseInit = {}): Response {
+  const res = new Response(body, init);
+  Object.defineProperty(res, "url", { value: finalUrl });
+  Object.defineProperty(res, "redirected", { value: true });
+  return res;
+}
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+beforeEach(() => {
+  calls = [];
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("usableUrl", () => {
+  it("takes http and https addresses only, with no credentials or port", () => {
+    expect(usableUrl("https://example.org/contact")?.toString()).toBe("https://example.org/contact");
+    expect(usableUrl(" http://example.org ")?.toString()).toBe("http://example.org/");
+    for (const bad of ["ftp://example.org", "file:///etc/passwd", "javascript:alert(1)", "https://user:pw@example.org", "https://example.org:8443/", "not a url", ""]) {
+      expect(usableUrl(bad)).toBeNull();
+    }
+  });
+});
+
+describe("readHtml", () => {
+  const html = `<!doctype html><html><head><title> Contact &amp; Find Us </title><style>.x{}</style></head>
+    <body><script>var phone = "000";</script><!-- 0800 hidden -->
+    <h1>Contact</h1><p>Ring us on <a href="tel:01234567890">01234&nbsp;567890</a></p>
+    <p>Email <a href='mailto:hello@example.org'>hello@example.org</a></p>
+    <a href="/locations/">Our <b>centres</b></a><a href="#top">Top</a><a href="javascript:void(0)">x</a>
+    <a href="/locations/">Again</a></body></html>`;
+
+  it("keeps the visible text and drops scripts, styles and comments", () => {
+    const read = readHtml(html, "https://example.org/contact/");
+    expect(read.title).toBe("Contact & Find Us");
+    expect(read.text).toContain("Ring us on 01234 567890");
+    expect(read.text).toContain("Email hello@example.org");
+    expect(read.text).not.toContain("var phone");
+    expect(read.text).not.toContain("0800 hidden");
+  });
+
+  it("lists links once each, resolved against the page, with tel: and mailto: kept", () => {
+    expect(readHtml(html, "https://example.org/contact/").links).toEqual([
+      { text: "01234 567890", href: "tel:01234567890" },
+      { text: "hello@example.org", href: "mailto:hello@example.org" },
+      { text: "Our centres", href: "https://example.org/locations/" },
+    ]);
+  });
+
+  it("decodes numeric and named entities, and leaves unknown ones alone", () => {
+    expect(decodeEntities("&#163;5 &#x2014; &pound;6 &bogus; &amp;")).toBe("£5 — £6 &bogus; &");
+  });
+});
+
+describe("checkUrl", () => {
+  it("reports the status and where a redirect ended up", async () => {
+    stubFetch(() => redirected("", "https://new.example.org/", { status: 200 }));
+    expect(await checkUrl("http://old.example.org/")).toEqual({
+      url: "http://old.example.org/",
+      status: 200,
+      final_url: "https://new.example.org/",
+      redirected: true,
+      error: null,
+    });
+    expect(calls[0]!.init?.redirect).toBe("follow");
+    expect((calls[0]!.init?.headers as Record<string, string>)["User-Agent"]).toContain("GiveFoodBot");
+  });
+
+  it("reports a 404 as a status, not an error", async () => {
+    stubFetch(() => new Response("gone", { status: 404 }));
+    expect(await checkUrl("https://example.org/old")).toMatchObject({ status: 404, error: null, redirected: false });
+  });
+
+  it("turns a network failure into an error result", async () => {
+    stubFetch(() => {
+      throw new TypeError("fetch failed: getaddrinfo ENOTFOUND");
+    });
+    expect(await checkUrl("https://gone.example.org/")).toMatchObject({ status: null, error: "fetch failed: getaddrinfo ENOTFOUND" });
+  });
+
+  it("never fetches an address that isn't http(s)", async () => {
+    stubFetch(() => new Response(""));
+    expect(await checkUrl("file:///etc/passwd")).toMatchObject({ error: "not an http(s) address" });
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("fetchPage", () => {
+  it("returns a page's title, text and links", async () => {
+    stubFetch(() => new Response(`<html><head><title>Home</title></head><body><p>Open Tuesdays</p><a href="/contact">Contact</a></body></html>`, { headers: { "Content-Type": "text/html; charset=utf-8" } }));
+    const page = await fetchPage("https://example.org/");
+    expect(page).toMatchObject({ status: 200, title: "Home", text: "Open Tuesdays\nContact", text_truncated: false, error: null });
+    expect(page.links).toEqual([{ text: "Contact", href: "https://example.org/contact" }]);
+  });
+
+  it("caps the text and says so", async () => {
+    stubFetch(() => new Response(`<body>${"word ".repeat(5000)}</body>`, { headers: { "Content-Type": "text/html" } }));
+    const page = await fetchPage("https://example.org/", 1000);
+    expect(page.text.length).toBe(1000);
+    expect(page.text_truncated).toBe(true);
+  });
+
+  it("does not read a PDF or an image", async () => {
+    stubFetch(() => new Response("%PDF-1.7", { headers: { "Content-Type": "application/pdf" } }));
+    expect(await fetchPage("https://example.org/leaflet.pdf")).toMatchObject({ text: "", error: "not a web page (application/pdf)" });
+  });
+
+  it("still returns what an error page says", async () => {
+    stubFetch(() => new Response("<body>Page not found</body>", { status: 404, headers: { "Content-Type": "text/html" } }));
+    expect(await fetchPage("https://example.org/x")).toMatchObject({ status: 404, text: "Page not found", error: "answered 404" });
+  });
+});
+
+describe("placeDetails", () => {
+  it("says so when there is no key, without calling Google", async () => {
+    stubFetch(() => json({}));
+    expect(await placeDetails("ChIJabc", undefined)).toMatchObject({ error: "GMAP_PLACES_KEY is not set" });
+    expect(calls).toHaveLength(0);
+  });
+
+  it("returns the listing's business status and contact details", async () => {
+    stubFetch(() =>
+      json({
+        status: "OK",
+        result: {
+          name: "Abingdon Food Bank",
+          business_status: "CLOSED_PERMANENTLY",
+          formatted_address: "1 High St, Abingdon OX14 1AA, UK",
+          formatted_phone_number: "01235 000000",
+          website: "https://abingdon.example.org/",
+          url: "https://maps.google.com/?cid=1",
+        },
+      }),
+    );
+    expect(await placeDetails("ChIJabc", "key")).toEqual({
+      place_id: "ChIJabc",
+      name: "Abingdon Food Bank",
+      business_status: "CLOSED_PERMANENTLY",
+      formatted_address: "1 High St, Abingdon OX14 1AA, UK",
+      phone: "01235 000000",
+      website: "https://abingdon.example.org/",
+      maps_url: "https://maps.google.com/?cid=1",
+      error: null,
+    });
+    const url = new URL(calls[0]!.url);
+    expect(url.pathname).toBe("/maps/api/place/details/json");
+    expect(url.searchParams.get("place_id")).toBe("ChIJabc");
+    expect(url.searchParams.get("fields")).toContain("business_status");
+  });
+
+  it("reports a place id Google no longer knows", async () => {
+    stubFetch(() => json({ status: "NOT_FOUND" }));
+    expect(await placeDetails("ChIJgone", "key")).toMatchObject({ business_status: null, error: "Places answered NOT_FOUND" });
+  });
+});
+
+describe("charityRegister", () => {
+  const record = {
+    display_name: "Abingdon Food Bank",
+    name: "ABINGDON FOOD BANK",
+    status: "Registered",
+    date_removed: null,
+    reporting: { state: "overdue" },
+    register_url: "https://register-of-charities.charitycommission.gov.uk/x",
+    phone: "01235000000",
+    email: "info@abingdon.example.org",
+    website: "https://abingdon.example.org/",
+    address: "1 High St, ABINGDON",
+    postcode: "OX14 1AA",
+    latest_income: 52000,
+    fin_period_end: "2025-03-31",
+  };
+
+  it("reads the register's record for the food bank's country", async () => {
+    stubFetch(() => json(record));
+    expect(await charityRegister("1122447", "England")).toEqual({
+      charity_number: "1122447",
+      register_url: record.register_url,
+      name: "Abingdon Food Bank",
+      status: "Registered",
+      date_removed: null,
+      reporting_state: "overdue",
+      phone: "01235000000",
+      email: "info@abingdon.example.org",
+      website: "https://abingdon.example.org/",
+      address: "1 High St, ABINGDON",
+      postcode: "OX14 1AA",
+      latest_income: 52000,
+      fin_period_end: "2025-03-31",
+      error: null,
+    });
+    expect(calls[0]!.url).toBe("https://opencharities.uk/ew/1122447.json");
+  });
+
+  it("uses each country's register, and drops NI's NIC prefix as the charity crawl does", async () => {
+    stubFetch(() => json(record));
+    await charityRegister("SC012345", "Scotland");
+    await charityRegister("NIC100002", "Northern Ireland");
+    expect(calls.map((c) => c.url)).toEqual(["https://opencharities.uk/sc/SC012345.json", "https://opencharities.uk/ni/100002.json"]);
+  });
+
+  it("reports a number the register doesn't have", async () => {
+    stubFetch(() => new Response("", { status: 404 }));
+    expect((await charityRegister("1", "Wales")).error).toMatch(/not on the register/);
+  });
+
+  it("asks no register for a country without one, or for a number that isn't one", async () => {
+    stubFetch(() => json(record));
+    expect((await charityRegister("123", "Isle of Man")).error).toBe("no charity register for Isle of Man");
+    expect((await charityRegister("../../admin", "England")).error).toBe("not a charity number");
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("fsaEstablishment", () => {
+  it("reads the establishment's name, address and rating", async () => {
+    stubFetch(() =>
+      json({ BusinessName: "Food Bank", AddressLine1: "Lavender Primary School", AddressLine2: "Lavender Road", AddressLine3: "ENFIELD", AddressLine4: "", PostCode: "EN2 0SX", RatingValue: "5", RatingDate: "2024-03-13T00:00:00" }),
+    );
+    expect(await fsaEstablishment("1676982")).toEqual({
+      fsa_id: "1676982",
+      business_name: "Food Bank",
+      address: "Lavender Primary School, Lavender Road, ENFIELD",
+      postcode: "EN2 0SX",
+      rating: "5",
+      rating_date: "2024-03-13T00:00:00",
+      url: "https://ratings.food.gov.uk/business/1676982",
+      error: null,
+    });
+    expect((calls[0]!.init?.headers as Record<string, string>)["x-api-version"]).toBe("2");
+  });
+
+  it("reports an establishment the FSA has removed", async () => {
+    stubFetch(() => json({ Message: "No establishment found with EstablishmentId: 9" }, 404));
+    expect((await fsaEstablishment("9")).error).toMatch(/no such establishment/);
+  });
+
+  it("does not call the API for an id that isn't a number", async () => {
+    stubFetch(() => json({}));
+    expect((await fsaEstablishment("abc/../x")).error).toBe("not an FSA establishment id");
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("postmarkBounces", () => {
+  it("lists bounces for exactly that address, with the server token", async () => {
+    stubFetch(() =>
+      json({
+        TotalCount: 2,
+        Bounces: [
+          { Email: "Info@abingdon.example.org", Type: "HardBounce", Description: "The server was unable to deliver your message", BouncedAt: "2026-11-02T10:00:00Z", Inactive: true },
+          { Email: "old-info@abingdon.example.org", Type: "HardBounce", Description: "x", BouncedAt: "2026-10-01T10:00:00Z", Inactive: true },
+        ],
+      }),
+    );
+    expect(await postmarkBounces("info@abingdon.example.org", "token")).toEqual({
+      email: "info@abingdon.example.org",
+      bounces: [{ type: "HardBounce", description: "The server was unable to deliver your message", bounced_at: "2026-11-02T10:00:00Z", inactive: true }],
+      error: null,
+    });
+    expect((calls[0]!.init?.headers as Record<string, string>)["X-Postmark-Server-Token"]).toBe("token");
+    expect(new URL(calls[0]!.url).searchParams.get("emailFilter")).toBe("info@abingdon.example.org");
+  });
+
+  it("says so when there is no token, or Postmark refuses", async () => {
+    stubFetch(() => json({ ErrorCode: 10 }, 401));
+    expect((await postmarkBounces("a@example.org", undefined)).error).toBe("POSTMARK_TOKEN is not set");
+    expect(calls).toHaveLength(0);
+    expect((await postmarkBounces("a@example.org", "bad")).error).toBe("Postmark answered 401");
+  });
+});

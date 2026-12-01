@@ -56,6 +56,13 @@ export interface ServerDef<Ctx> {
   info: JsonObject & { name: string; version: string };
   instructions: string;
   tools: Tool<Ctx>[];
+  // Set for a server that sits behind a sign-in (the admin MCP at /admin/mcp,
+  // routes/admin/mcp.ts) rather than one anyone may call. Such a server sends
+  // no CORS headers, so no other website's script can read an answer with the
+  // admin's credentials attached; refuses an Origin that is not its own, so no
+  // other website can make the browser send one either; and marks discovery
+  // results private to the caller.
+  private?: { notAllowedText: string };
 }
 
 // A failure the caller can fix -- an unknown postcode, an ambiguous name, an
@@ -145,9 +152,10 @@ type RpcId = string | number | null;
 const rpcError = (id: RpcId, code: number, message: string, status: number, data?: Json): Response =>
   jsonResponse({ jsonrpc: "2.0", id, error: data === undefined ? { code, message } : { code, message, data } }, status);
 
-function badOrigin(req: Request): boolean {
+function badOrigin(req: Request, sameOriginOnly: boolean): boolean {
   const origin = req.headers.get("Origin");
   if (origin === null) return false;
+  if (sameOriginOnly) return origin !== new URL(req.url).origin;
   try {
     const parsed = new URL(origin);
     return !(parsed.protocol === "https:" || parsed.protocol === "http:");
@@ -188,7 +196,10 @@ export async function handleMcp<Ctx>(
     console.error(err);
     res = rpcError(null, -32603, "Internal error", 500);
   }
-  for (const [name, value] of Object.entries(COMMON_HEADERS)) res.headers.set(name, value);
+  for (const [name, value] of Object.entries(COMMON_HEADERS)) {
+    if (server.private && name.startsWith("Access-Control-")) continue;
+    res.headers.set(name, value);
+  }
   return res;
 }
 
@@ -221,10 +232,10 @@ async function readCapped(req: Request): Promise<string | null> {
 }
 
 async function dispatch<Ctx>(req: Request, server: ServerDef<Ctx>, ctx: () => Ctx, onToolCall?: OnToolCall): Promise<Response> {
-  if (badOrigin(req)) return rpcError(null, -32600, "Invalid Origin", 403);
+  if (badOrigin(req, server.private !== undefined)) return rpcError(null, -32600, "Invalid Origin", 403);
   if (req.method === "OPTIONS") return new Response(null, { status: 204 });
   if (req.method !== "POST") {
-    return new Response(NOT_ALLOWED_TEXT, {
+    return new Response(server.private?.notAllowedText ?? NOT_ALLOWED_TEXT, {
       status: 405,
       headers: { Allow: "POST, OPTIONS", "Content-Type": "text/plain; charset=utf-8" },
     });
@@ -314,7 +325,7 @@ async function dispatch<Ctx>(req: Request, server: ServerDef<Ctx>, ctx: () => Ct
         serverInfo: server.info,
         instructions: server.instructions,
         ttlMs: 3600000,
-        cacheScope: "public",
+        cacheScope: server.private ? "private" : "public",
       });
     case "tools/list":
       return ok({
@@ -325,7 +336,7 @@ async function dispatch<Ctx>(req: Request, server: ServerDef<Ctx>, ctx: () => Ct
           inputSchema,
           annotations,
         })),
-        ...(modern ? { ttlMs: 3600000, cacheScope: "public" } : {}),
+        ...(modern ? { ttlMs: 3600000, cacheScope: server.private ? "private" : "public" } : {}),
       });
     case "tools/call": {
       const tool = server.tools.find((t) => t.name === params.name);
