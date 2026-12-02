@@ -852,7 +852,7 @@ describe("as admin/page.njk actually consumes it", () => {
     expect(html).toContain(`/static/css/admin.css?v=${ctx.version}`);
     // The nav's identity block, from admin_user.
     expect(html).toContain(TEST_ADMIN_EMAIL);
-    expect(html).toContain('href="/auth/sign-out/"');
+    expect(html).toContain('href="/cdn-cgi/access/logout"');
     expect(html).toContain('<a class="navbar-item is-active" href="/admin/needs/">Needs</a>');
     // The four globals admin.js reads, with the two deliberately-empty ones
     // still DECLARED -- an absent `const` is the ReferenceError the module
@@ -869,7 +869,7 @@ describe("as admin/page.njk actually consumes it", () => {
     // the type.
     const html = await render("admin/page.njk", (await run()).ctx);
     expect(html).not.toContain(TEST_ADMIN_EMAIL);
-    expect(html).not.toContain('href="/auth/sign-out/"');
+    expect(html).not.toContain('href="/cdn-cgi/access/logout"');
     // The footer is outside the identity guard, so it renders either way.
     expect(html).toContain("💾 Using code");
   });
