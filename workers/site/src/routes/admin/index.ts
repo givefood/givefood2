@@ -3,7 +3,7 @@ import type { Context } from "hono";
 import { getOpenDiscrepancies, getPublishedNeedsForAdmin, getUnpublishedNeeds, getRecentArticlesForAdmin, getAdminDashboardStats, type AdminNeedRow, type DiscrepancyRow } from "@givefood/db";
 import { render } from "@givefood/templates";
 import type { AppEnv } from "../../types";
-import { requireAdminAuth } from "../../middleware/adminAuth";
+import { refuseAdmin, requireAdminAuth } from "../../middleware/adminAuth";
 import { getAdminSession } from "../../lib/adminAuth";
 import { dbSession } from "../../lib/session";
 import { inputMethodEmoji } from "../../lib/needAdminDisplay";
@@ -303,7 +303,7 @@ function enrichDiscrepancyRow(row: DiscrepancyRow, now: Date): DiscrepancyRow & 
 // requireAdminAuth middleware does.
 export async function adminIndex(c: Context<AppEnv>): Promise<Response> {
   const session = await getAdminSession(c);
-  if (!session) return c.redirect(`/auth/?next=${encodeURIComponent(c.req.path)}`, 302);
+  if (!session) return refuseAdmin(c);
   c.set("adminUser", session);
 
   const db = dbSession(c);

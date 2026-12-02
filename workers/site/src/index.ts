@@ -85,7 +85,7 @@ import { gfdashHeatmap } from "./routes/dashboards/heatmap";
 import { gfdashPricePerCalorie } from "./routes/dashboards/pricePerCalorie";
 import { gfdashPricePerItemCategory } from "./routes/dashboards/pricePerItemCategory";
 import { writeIndex, writeConstituency, writeConstituencyByCode, writeEmail, writeSend, writeDone } from "./routes/write";
-import { adminSignIn, adminAuthStart, adminAuthReceiver, adminSignOut } from "./routes/admin/auth";
+import { adminSignIn, adminSignOut } from "./routes/admin/auth";
 import { adminApp, adminIndex } from "./routes/admin";
 import { gone } from "./routes/notPortedYet";
 import { tryAppendSlashRedirect } from "./lib/appendSlash";
@@ -682,12 +682,11 @@ for (const path of OUT_OF_SCOPE) app.all(path, (c) => c.notFound());
 // than a path list, because the whole subtree is gone, not named parts
 // of it -- notPortedSubtree()'s shape, returning 404 instead of 501.
 app.route("/dumps", gone());
-// gfauth (WP 6.1/6.2) -- kept at its exact 3 URLs (receiver in particular
-// is a registered Google redirect URI) but implemented under
-// routes/admin/, not as a standalone feature; see that file's own comment.
+// gfauth's old URLs, now redirects: sign-in is Cloudflare Access. See
+// routes/admin/auth.ts.
 app.get("/auth/", adminSignIn);
-app.get("/auth/start/", adminAuthStart);
-app.get("/auth/receiver/", adminAuthReceiver);
+app.get("/auth/start/", adminSignIn);
+app.get("/auth/receiver/", adminSignIn);
 app.get("/auth/sign-out/", adminSignOut);
 app.get("/admin/", adminIndex); // same bare-mount-point quirk as api2Index/api2Docs above -- see routes/admin/index.ts's own comment
 app.route("/admin", adminApp);

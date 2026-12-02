@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { adminItemForm, adminItemsList } from "./items";
 import { requireAdminAuth } from "../../middleware/adminAuth";
 import { hmacSha256Hex } from "../../lib/hmac";
+import { ACCESS_JWT_HEADER, ADMIN_ACCESS_JWT, accessEnv, signAccessJwt, strangerKeyPair } from "../../lib/adminAccess.testkit";
 import type { AppEnv } from "../../types";
 
 // routes/admin/items.ts is the OrderItem admin: a paginated, sortable list
@@ -25,17 +26,18 @@ import type { AppEnv } from "../../types";
 //     preservation. Every refusal test below asserts both, plus that the table
 //     did not move.
 //
-// NOTHING IS MOCKED. There is no fetch, no queue, no R2 and no KV write on
-// either of these paths, so there is nothing here that "leaves the machine":
+// NOTHING IS MOCKED. There is no fetch, no queue, no R2 and no KV on either
+// of these paths, so there is nothing here that "leaves the machine":
 //
 //   * the database is a real in-memory SQLite carrying the real migration's
 //     UNIQUE index, driven through the real packages/db functions;
 //   * the router is a real Hono app registered at the real production paths
 //     (routes/admin/index.ts:242-246), because create and edit are ONE handler
 //     distinguished only by whether :slug matched;
-//   * the auth middleware is the real requireAdminAuth over a fake KV, so
-//     "an unauthenticated request never reaches the handler" is a claim about
-//     the shipped middleware and not about a stub;
+//   * the auth middleware is the real requireAdminAuth verifying a real
+//     Cloudflare Access token (lib/adminAccess.testkit.ts), so "an
+//     unauthenticated request never reaches the handler" is a claim about the
+//     shipped middleware and not about a stub;
 //   * CSRF is the real verifyCsrf against the real issueCsrfToken, so one test
 //     below can GET the form, take the token the server actually minted, and
 //     post it back -- the only shape of CSRF test that proves the check is not
@@ -95,17 +97,11 @@ const CSRF_RAW = "b".repeat(64);
 // with either half is refused for the real reason.
 const CSRF_COOKIE = `${CSRF_RAW}.${await hmacSha256Hex(CSRF_SECRET, CSRF_RAW)}`;
 
-// lib/adminAuth.ts:61 SESSION_COOKIE_NAME and :250 sessionKvKey.
-const SESSION_ID = "test-admin-session";
-const SESSION_KEY = `admin-session:${SESSION_ID}`;
-const ADMIN = { email: "someone@givefood.org.uk", name: "Some One", givenName: "Some", picture: "" };
-
 const execCtx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnException: () => {} } as unknown as ExecutionContext;
 
 let db: DatabaseSync;
 let app: Hono<AppEnv>;
 let env: AppEnv["Bindings"];
-let sessions: Map<string, string>;
 
 interface Seed {
   id: number;
@@ -136,20 +132,9 @@ beforeEach(() => {
   db = new DatabaseSync(":memory:");
   db.exec(SCHEMA);
 
-  sessions = new Map<string, string>();
-  // getAdminSession slides the expiry when more than half the 12h window has
-  // gone (lib/adminAuth.ts:286-293); a freshly written expiry keeps every test
-  // on the read-only path, so a stray KV put can never be mistaken for a write
-  // the handler made.
-  sessions.set(SESSION_KEY, JSON.stringify({ ...ADMIN, expiresAt: Date.now() + 12 * 60 * 60 * 1000 }));
-
   env = {
     DB: { withSession: () => d1Session(db) },
-    SESSIONS: {
-      get: async (key: string) => sessions.get(key) ?? null,
-      put: async (key: string, value: string) => void sessions.set(key, value),
-      delete: async (key: string) => void sessions.delete(key),
-    },
+    ...accessEnv,
     CSRF_SECRET,
     GMAP_STATIC_KEY: "",
     GMAP_GEOCODE_KEY: "",
@@ -179,7 +164,10 @@ beforeEach(() => {
 });
 
 interface Opts {
+  /** false sends no Cloudflare Access token */
   signedIn?: boolean;
+  /** an Access token to send instead of the admin's (ignored when signedIn is false) */
+  accessToken?: string;
   /** what goes in the POST body; null omits the field entirely */
   csrfField?: string | null;
   /** what goes in the __Host-csrf cookie; null omits the cookie */
@@ -190,7 +178,6 @@ interface Opts {
 
 function cookieHeader(opts: Opts): string | undefined {
   const parts: string[] = [];
-  if (opts.signedIn !== false) parts.push(`__Host-gfsession=${SESSION_ID}`);
   const csrf = opts.csrfCookie === undefined ? CSRF_COOKIE : opts.csrfCookie;
   if (csrf !== null) parts.push(`__Host-csrf=${csrf}`);
   return parts.length ? parts.join("; ") : undefined;
@@ -203,6 +190,7 @@ interface Result {
 
 async function get(path: string, opts: Opts = {}): Promise<Result> {
   const headers = new Headers();
+  if (opts.signedIn !== false) headers.set(ACCESS_JWT_HEADER, opts.accessToken ?? ADMIN_ACCESS_JWT);
   const cookie = cookieHeader(opts);
   if (cookie) headers.set("Cookie", cookie);
   const res = await app.fetch(new Request(`${ORIGIN}${path}`, { headers }), env, execCtx);
@@ -211,6 +199,7 @@ async function get(path: string, opts: Opts = {}): Promise<Result> {
 
 async function post(path: string, fields: Record<string, string>, opts: Opts = {}): Promise<Result> {
   const headers = new Headers({ "Content-Type": "application/x-www-form-urlencoded" });
+  if (opts.signedIn !== false) headers.set(ACCESS_JWT_HEADER, opts.accessToken ?? ADMIN_ACCESS_JWT);
   const cookie = cookieHeader(opts);
   if (cookie) headers.set("Cookie", cookie);
   const origin = opts.origin === undefined ? ORIGIN : opts.origin;
@@ -692,16 +681,17 @@ describe("adminItemsList", () => {
   });
 
   // The REAL requireAdminAuth, not a stub. Django's LoginRequiredAccess
-  // middleware is what this ports, and the redirect target carries the
-  // originally requested path so the OAuth round trip can come back to it.
-  it("redirects an unauthenticated visitor to sign-in without rendering the list", async () => {
+  // middleware is what this ports; behind Cloudflare Access a request with no
+  // token is refused outright (403), not redirected to a sign-in page.
+  it("refuses an unauthenticated visitor without rendering the list", async () => {
     seed({ id: 1, name: "Commercially Sensitive Item", slug: "sensitive", calories: 1 });
 
     const { res, html } = await get("/admin/items/", { signedIn: false });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fitems%2F");
-    expect(html).toBe("");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
+    expect(html).not.toContain("Commercially Sensitive Item");
+    expect(html).not.toContain("sensitive");
   });
 });
 
@@ -780,15 +770,18 @@ describe("adminItemForm on GET", () => {
     expect(rows()).toEqual(before);
   });
 
-  it("redirects an unauthenticated visitor away from both form URLs", async () => {
+  it("refuses an unauthenticated visitor on both form URLs", async () => {
     const created = await get("/admin/item/new/", { signedIn: false });
-    expect(created.res.status).toBe(302);
-    expect(created.res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fitem%2Fnew%2F");
+    expect(created.res.status).toBe(403);
+    expect(created.res.headers.get("Location")).toBeNull();
+    expect(created.html).not.toContain("<h2>New Item</h2>");
 
     seed({ id: 4, name: "Baked Beans", slug: "baked-beans", calories: 78 });
     const edited = await get("/admin/item/baked-beans/edit/", { signedIn: false });
-    expect(edited.res.status).toBe(302);
-    expect(edited.res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fitem%2Fbaked-beans%2Fedit%2F");
+    expect(edited.res.status).toBe(403);
+    expect(edited.res.headers.get("Location")).toBeNull();
+    expect(edited.html).not.toContain("<h2>Edit Item</h2>");
+    expect(edited.html).not.toContain("Baked Beans");
   });
 });
 
@@ -909,18 +902,35 @@ describe("adminItemForm creating an item", () => {
     expect(rows()[0]!.calories).toBe(2147483648);
   });
 
-  // ADDED UNDER REVIEW. The edit path had this (it "redirects an
-  // unauthenticated POST to sign-in and writes nothing") and the CREATE path
+  // ADDED UNDER REVIEW. The edit path had this (it "refuses an
+  // unauthenticated POST and writes nothing") and the CREATE path
   // did not -- and create is the only path that can put a brand-new row in the
   // table, so it is the one where an unauthenticated write would leave no
-  // "before" state to notice it against. The token is deliberately VALID: the
+  // "before" state to notice it against. The CSRF token is deliberately VALID: the
   // claim is that requireAdminAuth stops the request before adminItemForm runs
   // at all, not that some later check happened to catch it.
-  it("redirects an unauthenticated POST to the create URL and inserts nothing", async () => {
-    const { res } = await post("/admin/item/new/", { name: "Ghost Item", calories: "1" }, { signedIn: false });
+  it("refuses an unauthenticated POST to the create URL and inserts nothing", async () => {
+    const { res, html } = await post("/admin/item/new/", { name: "Ghost Item", calories: "1" }, { signedIn: false });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fitem%2Fnew%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
+    expect(html).not.toContain("Ghost Item");
+    expect(rows()).toEqual([]);
+  });
+
+  // Signed out is not only "no token": a genuine Access token for another
+  // address, an expired admin token and one signed by a key Access never
+  // published must all stop at the gate the same way, inserting nothing.
+  it.each([
+    ["another address's valid token", () => signAccessJwt({ email: "someone@givefood.org.uk" })],
+    ["an expired admin token", () => signAccessJwt({ exp: Math.floor(Date.now() / 1000) - 3600 })],
+    ["a forged admin token", () => signAccessJwt({}, { privateKey: strangerKeyPair.privateKey })],
+  ])("refuses a POST to the create URL carrying %s and inserts nothing", async (_label, mint) => {
+    const { res, html } = await post("/admin/item/new/", { name: "Ghost Item", calories: "1" }, { accessToken: await mint() });
+
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
+    expect(html).not.toContain("Ghost Item");
     expect(rows()).toEqual([]);
   });
 
@@ -1122,11 +1132,12 @@ describe("adminItemForm editing an item", () => {
     expect(rows()).toEqual([{ id: 7, name: "Baked Beans", slug: "baked-beans", calories: 78 }]);
   });
 
-  it("redirects an unauthenticated POST to sign-in and writes nothing", async () => {
-    const { res } = await post("/admin/item/baked-beans/edit/", { name: "Hijacked", calories: "1" }, { signedIn: false });
+  it("refuses an unauthenticated POST and writes nothing", async () => {
+    const { res, html } = await post("/admin/item/baked-beans/edit/", { name: "Hijacked", calories: "1" }, { signedIn: false });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fitem%2Fbaked-beans%2Fedit%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
+    expect(html).not.toContain("Hijacked");
     expect(rows()).toEqual([{ id: 7, name: "Baked Beans", slug: "baked-beans", calories: 78 }]);
   });
 });

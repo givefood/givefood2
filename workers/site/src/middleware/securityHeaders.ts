@@ -30,9 +30,9 @@ import type { AppEnv } from "../types";
 // origin is decommissioned, so whether pre-cutover production sent COOP on the
 // wire is not recoverable. Adding it is safe either way -- COOP: same-origin
 // severs window.opener between a document and a CROSS-ORIGIN popup, and this
-// site has no such pair. Google sign-in is a full-page redirect, not a popup
-// (an <a href="/auth/start/">, a 302 to accounts.google.com from
-// lib/adminAuth.ts, and Google's own redirect back to /auth/receiver/). The
+// site has no such pair. The admin's sign-in is Cloudflare Access's own login
+// page, a full-page redirect served by Access in front of this Worker, not a
+// popup (lib/adminAuth.ts). The
 // Facebook page box (wfbn/includes/facebook_embed.njk) is an SDK-rendered
 // iframe, and COOP governs top-level browsing contexts, not frames; nothing
 // calls FB.login or FB.ui, which are the SDK entry points that do use popups.

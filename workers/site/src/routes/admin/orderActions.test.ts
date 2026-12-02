@@ -5,6 +5,7 @@ import type { ExecutionContext } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppEnv } from "../../types";
 import { requireAdminAuth } from "../../middleware/adminAuth";
+import { ACCESS_JWT_HEADER, ADMIN_ACCESS_JWT, accessEnv, signAccessJwt } from "../../lib/adminAccess.testkit";
 import { tryAppendSlashRedirect } from "../../lib/appendSlash";
 import { hmacSha256Hex } from "../../lib/hmac";
 import { adminApp } from "./index";
@@ -54,8 +55,10 @@ import { adminOrderSendNotification, adminOrderEmailPreview, adminOrderDelete } 
 // the real Nunjucks templates, the real packages/db functions, and a real
 // SQLite database underneath. The only stand-ins are the things that leave
 // the machine or are not a database: the D1 binding (node:sqlite behind the
-// slice of the Sessions API packages/db is handed), the SESSIONS KV the
-// admin session lives in, and global fetch, which is Postmark.
+// slice of the Sessions API packages/db is handed) and global fetch, which is
+// Postmark. Sign-in is real too: requests carry a Cloudflare Access token
+// signed with lib/adminAccess.testkit.ts's key, verified by the shipped
+// requireAdminAuth.
 //
 // MUTATION-TESTED, per TESTING.md's convention, from a transpiled copy in a
 // scratchpad outside the repo. Two rounds: fifteen mutants while the file was
@@ -382,9 +385,6 @@ const ORIGIN = "https://www.givefood.org.uk";
 const CSRF_SECRET = "test-csrf-secret-not-a-real-one";
 const CSRF_RAW = "a".repeat(64);
 const POSTMARK_TOKEN = "test-postmark-token";
-const SESSION_ID = "order-actions-session";
-const SESSION_COOKIE = `__Host-gfsession=${SESSION_ID}`;
-const SESSION_KV_KEY = `admin-session:${SESSION_ID}`; // lib/adminAuth.ts:250 sessionKvKey()
 
 let db: DatabaseSync;
 let sqlLog: { ran: Recorded[] };
@@ -478,6 +478,8 @@ function buildApp(options: { real?: boolean } = {}) {
 
 interface Options {
   signedIn?: boolean;
+  /** A Cloudflare Access token to send in place of the admin's (when signedIn). */
+  accessToken?: string;
   /** The value of the hidden csrf_token form field; omit the key for none. */
   csrfToken?: string | null;
   /** The __Host-csrf cookie's raw half, before it is signed. */
@@ -494,9 +496,9 @@ async function csrfCookie(raw: string): Promise<string> {
 async function headersFor(options: Options): Promise<Record<string, string>> {
   const { signedIn = true, csrfCookieRaw = CSRF_RAW } = options;
   const cookies: string[] = [];
-  if (signedIn) cookies.push(SESSION_COOKIE);
   if (csrfCookieRaw !== null) cookies.push(await csrfCookie(csrfCookieRaw));
   const headers: Record<string, string> = { "Sec-Fetch-Site": "same-origin" };
+  if (signedIn) headers[ACCESS_JWT_HEADER] = options.accessToken ?? ADMIN_ACCESS_JWT;
   if (cookies.length > 0) headers.Cookie = cookies.join("; ");
   const origin = options.origin === undefined ? ORIGIN : options.origin;
   if (origin !== null) headers.Origin = origin;
@@ -543,27 +545,9 @@ beforeEach(() => {
 
   env = {
     DB: { withSession: () => d1Session(db, sqlLog) },
-    // The shape lib/adminAuth.ts's getAdminSession reads back out of KV.
-    // expiresAt is a full TTL ahead of now, which puts the session at the
-    // START of its window -- getAdminSession only slides the TTL forward past
-    // the halfway point, and a KV write on every request here would be noise
-    // in the "this GET wrote nothing" assertions.
-    SESSIONS: {
-      get: async (key: string) =>
-        key === SESSION_KV_KEY
-          ? JSON.stringify({
-              email: "someone@givefood.org.uk",
-              name: "Some One",
-              givenName: "Some",
-              picture: "",
-              expiresAt: Date.now() + 12 * 60 * 60 * 1000,
-            })
-          : null,
-      put: vi.fn(async () => {}),
-      delete: vi.fn(async () => {}),
-    },
     CSRF_SECRET,
     POSTMARK_TOKEN,
+    ...accessEnv,
   } as unknown as AppEnv["Bindings"];
 });
 
@@ -641,7 +625,7 @@ describe("the routes routes/admin/index.ts really registers", () => {
     expect(methodsAt("/order/:orderId/email/")).toEqual(["GET"]);
   });
 
-  // Django's LoginRequiredAccess, and the reason every "without a session"
+  // Django's LoginRequiredAccess, and the reason every "without the admin's Access token"
   // test below is worth anything: the gate is a single `use("*", ...)` at the
   // top of the sub-app (index.ts:85), so it covers routes registered after it
   // -- which is all of them -- and only if it is genuinely FIRST. Asserted
@@ -699,15 +683,16 @@ describe("adminOrderSendNotification", () => {
     // requireAdminAuth (middleware/adminAuth.ts), Django's LoginRequiredAccess.
     // The status is the half that is easy to get right; that NOTHING HAPPENED
     // is the half worth asserting, because a handler reached before the gate
-    // would have sent the email and stamped the row before returning the 302.
-    it("does not reach the handler at all without a session", async () => {
+    // would have sent the email and stamped the row before returning the 403.
+    it("does not reach the handler at all without the admin's Access token", async () => {
       seedStandard();
       const res = await post(PATH, { signedIn: false });
 
-      expect(res.status).toBe(302);
-      expect(res.headers.get("Location")).toBe(`/auth/?next=${encodeURIComponent(PATH)}`);
+      expect(res.status).toBe(403);
+      expect(res.headers.get("Location")).toBeNull();
       expect(fetchMock).not.toHaveBeenCalled();
       expect(orderRow(db)!.notification_email_sent).toBeNull();
+      expect(writes()).toEqual([]);
     });
 
     // CSRF is checked BEFORE the order is even looked up (orderActions.ts:
@@ -743,7 +728,8 @@ describe("adminOrderSendNotification", () => {
         new Request(`${ORIGIN}${PATH}`, {
           method: "POST",
           headers: {
-            Cookie: `${SESSION_COOKIE}; __Host-csrf=${forged}.${"0".repeat(64)}`,
+            [ACCESS_JWT_HEADER]: ADMIN_ACCESS_JWT,
+            Cookie: `__Host-csrf=${forged}.${"0".repeat(64)}`,
             Origin: ORIGIN,
             "Sec-Fetch-Site": "same-origin",
             "Content-Type": "application/x-www-form-urlencoded",
@@ -1184,12 +1170,13 @@ Give Food is charity number 1188192, registered in England & Wales.`;
 describe("adminOrderEmailPreview", () => {
   const PATH = `/admin/order/${ORDER_ID}/email/`;
 
-  it("does not reach the handler at all without a session", async () => {
+  it("does not reach the handler at all without the admin's Access token", async () => {
     seedStandard();
     const res = await get(PATH, { signedIn: false });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe(`/auth/?next=${encodeURIComponent(PATH)}`);
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
+    expect(sqlLog.ran).toEqual([]);
   });
 
   // THE GET THAT SHARES A CODE PATH WITH A POST. loadOrderForEmail and
@@ -1557,10 +1544,11 @@ describe("adminOrderDelete", () => {
     // URL, which has no GET route and 404s with the order still there.
     //
     // SUSPECT, pinned rather than fixed, because it is a 301 and not a
-    // deletion. The probe is built as a bare Request with no cookies
-    // (appendSlash.ts:27), so requireAdminAuth answers it with the 302 to
-    // /auth/ BEFORE the router ever decides whether the path exists -- and
-    // 302 is not 404, so the redirect fires. Every slashless URL under
+    // deletion. The probe is built as a bare Request with no headers at all
+    // (appendSlash.ts:27) -- no Cf-Access-Jwt-Assertion even when the original
+    // request carried one -- so requireAdminAuth answers it with a 403 BEFORE
+    // the router ever decides whether the path exists -- and 403 is not 404,
+    // so the redirect fires. Every slashless URL under
     // /admin/ therefore 301s, whether or not anything is registered at it:
     // the third assertion here is a path invented on the spot, and it
     // redirects too. The admin 404 page is unreachable without a trailing
@@ -1587,14 +1575,27 @@ describe("adminOrderDelete", () => {
       expect((await get(`/admin/order/${ORDER_ID}/nosuchaction`)).status).toBe(301);
     });
 
-    it("does not reach the handler at all without a session", async () => {
+    it("does not reach the handler at all without the admin's Access token", async () => {
       seedStandard();
       const res = await post(PATH, { signedIn: false });
 
-      expect(res.status).toBe(302);
-      expect(res.headers.get("Location")).toBe(`/auth/?next=${encodeURIComponent(PATH)}`);
+      expect(res.status).toBe(403);
+      expect(res.headers.get("Location")).toBeNull();
       expect(orderRow(db)).toBeDefined();
       expect(orderLines(db)).toHaveLength(3);
+      expect(writes()).toEqual([]);
+    });
+
+    // Access signs in anyone its policy admits; only ADMIN_EMAILS get the
+    // admin. A genuine token for another address must not delete anything.
+    it("does not reach the handler with a valid Access token for a non-admin address", async () => {
+      seedStandard();
+      const res = await post(PATH, { accessToken: await signAccessJwt({ email: "someone@givefood.org.uk" }) });
+
+      expect(res.status).toBe(403);
+      expect(orderRow(db)).toBeDefined();
+      expect(orderLines(db)).toHaveLength(3);
+      expect(writes()).toEqual([]);
     });
 
     it("refuses a POST with no CSRF field, and deletes nothing", async () => {

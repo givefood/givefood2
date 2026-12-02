@@ -14,11 +14,13 @@ import { renderErrorPage } from "./renderErrorPage";
 // `new Response("", { status: 403 })`, matching the SAME Django views'
 // own HttpResponseForbidden() calls, which never render 403.html either.
 //
-// So: there is genuinely no call site for this function anywhere in the
-// app today, by design -- it exists purely so the ported template has a
-// real, working renderer, matching render404.ts/render500.ts's shape.
-// Do NOT wire this into any of the existing bare-403 endpoints; that
-// would be a behaviour change from Django parity, not a fix.
+// ONE CALLER: middleware/adminAuth.ts's refuseAdmin, the answer to any
+// request under /admin that does not carry a Cloudflare Access token for the
+// admin. Django had no equivalent (its admin redirected to a sign-in page);
+// with Access doing the sign-in, a request that reaches the Worker without a
+// valid token went round Access, and a plain refusal page is the right
+// answer. The existing bare-403 endpoints above are still left alone: wiring
+// this into them would be a behaviour change from Django parity, not a fix.
 export async function render403(c: Context<AppEnv>): Promise<string> {
   return renderErrorPage(c, "403.njk");
 }

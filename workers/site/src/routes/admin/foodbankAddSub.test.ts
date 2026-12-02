@@ -6,6 +6,7 @@ import { adminFoodbankAddSub } from "./foodbankAddSub";
 import { requireAdminAuth } from "../../middleware/adminAuth";
 import { hmacSha256Hex } from "../../lib/hmac";
 import type { AppEnv } from "../../types";
+import { ACCESS_JWT_HEADER, ADMIN_ACCESS_JWT, accessEnv, signAccessJwt } from "../../lib/adminAccess.testkit";
 
 // gfadmin/views.py:1594-1612 foodbank_addsub, ported. The admin pastes a list
 // of email addresses into a textarea and every one of them becomes a
@@ -35,9 +36,10 @@ import type { AppEnv } from "../../types";
 //     spelling, as foodbankLocation.test.ts and foodbankLocationArea.test.ts.
 //   - adminPageContext(), which imports @givefood/templates and so cannot
 //     survive that mock. Its one argument IS asserted (the nav section).
-//   - the SESSIONS KV namespace, which is a network service.
 // The CSRF check is NOT faked: verifyCsrf runs for real against a real signed
-// cookie built with the real HMAC, so the refusal tests below are refusals the
+// cookie built with the real HMAC, and neither is the auth gate:
+// requireAdminAuth verifies a real RS256 Cloudflare Access token
+// (lib/adminAccess.testkit.ts). So the refusal tests below are refusals the
 // shipped code performs rather than refusals a stub agreed to.
 
 const mocks = vi.hoisted(() => ({
@@ -183,14 +185,6 @@ const CSRF_SECRET = "test-csrf-secret-not-a-real-one";
 const CSRF_RAW = "a".repeat(64);
 const SUBSCRIBER_SALT = "test-salt";
 
-// lib/adminAuth.ts:61 and :250-252. Spelled out rather than imported because
-// neither the cookie name nor the key prefix is exported -- and pinning them
-// here means a rename that broke every admin's session would fail a test
-// instead of failing a login.
-const SESSION_COOKIE = "__Host-gfsession";
-const SESSION_ID = "test-admin-session-id";
-const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
-
 const execCtx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnException: () => {} } as unknown as ExecutionContext;
 
 let db: DatabaseSync;
@@ -206,7 +200,6 @@ let log: { batches: Sent[][] };
 const writeBatches = (): Sent[][] => log.batches.filter((batch) => batch.some((s) => !/^\s*SELECT\b/i.test(s.sql)));
 let env: AppEnv["Bindings"];
 let app: Hono<AppEnv>;
-let kvPuts: number;
 
 interface SubscriberRow {
   id: number;
@@ -259,22 +252,9 @@ beforeEach(() => {
   }
 
   log = { batches: [] };
-  kvPuts = 0;
-  const stored = JSON.stringify({
-    email: "someone@givefood.org.uk",
-    name: "Some One",
-    givenName: "Some",
-    picture: "",
-    expiresAt: Date.now() + SESSION_TTL_MS,
-  });
   env = {
     DB: { withSession: () => d1Session(db, log) },
-    SESSIONS: {
-      get: async (key: string) => (key === `admin-session:${SESSION_ID}` ? stored : null),
-      put: async () => {
-        kvPuts++;
-      },
-    },
+    ...accessEnv,
     CSRF_SECRET,
     SUBSCRIBER_SALT,
   } as unknown as AppEnv["Bindings"];
@@ -312,17 +292,21 @@ interface RequestOptions {
   omitCsrfCookie?: boolean;
   /** Sign the cookie with the wrong secret, as a subdomain-planted one would be. */
   forgeCookieSignature?: boolean;
-  /** Send no admin session cookie -- an unauthenticated request. */
-  signedOut?: boolean;
+  /** The Cf-Access-Jwt-Assertion token. Defaults to the admin's; null sends none -- an unauthenticated request. */
+  accessToken?: string | null;
   origin?: string;
 }
 
 async function cookieHeader(options: RequestOptions): Promise<string> {
   const signature = await hmacSha256Hex(options.forgeCookieSignature ? "not-the-secret" : CSRF_SECRET, CSRF_RAW);
   const parts: string[] = [];
-  if (!options.signedOut) parts.push(`${SESSION_COOKIE}=${SESSION_ID}`);
   if (!options.omitCsrfCookie) parts.push(`__Host-csrf=${CSRF_RAW}.${signature}`);
   return parts.join("; ");
+}
+
+function accessHeaders(options: RequestOptions): Record<string, string> {
+  const token = options.accessToken === undefined ? ADMIN_ACCESS_JWT : options.accessToken;
+  return token === null ? {} : { [ACCESS_JWT_HEADER]: token };
 }
 
 async function post(path: string, fields: Record<string, string>, options: RequestOptions = {}): Promise<Response> {
@@ -333,6 +317,7 @@ async function post(path: string, fields: Record<string, string>, options: Reque
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
+        ...accessHeaders(options),
         Cookie: await cookieHeader(options),
         Origin: options.origin ?? ORIGIN,
         "Sec-Fetch-Site": options.origin && options.origin !== ORIGIN ? "cross-site" : "same-origin",
@@ -345,10 +330,20 @@ async function post(path: string, fields: Record<string, string>, options: Reque
 }
 
 async function get(path: string, options: RequestOptions = {}): Promise<Response> {
-  return app.fetch(new Request(`${ORIGIN}${path}`, { headers: { Cookie: await cookieHeader(options) } }), env, execCtx);
+  return app.fetch(new Request(`${ORIGIN}${path}`, { headers: { ...accessHeaders(options), Cookie: await cookieHeader(options) } }), env, execCtx);
 }
 
 const ADDSUB = "/admin/foodbank/salisbury/addsub/";
+
+// The handler reads the food bank (a DB batch) on every request it sees, and
+// builds its page context and renders admin/addsub.njk; none of that may
+// happen behind a refusal. The only template render() may ever be asked for
+// is the gate's own 403 page, which goes through the same mocked renderer.
+function expectHandlerNeverRan(): void {
+  expect(log.batches).toEqual([]);
+  expect(mocks.adminPageContext).not.toHaveBeenCalled();
+  for (const [template] of mocks.render.mock.calls) expect(template).toBe("403.njk");
+}
 
 function lastRender(): { template: string; context: Record<string, unknown> } {
   const call = mocks.render.mock.calls.at(-1);
@@ -459,29 +454,37 @@ describe("authentication", () => {
   // few in the admin whose side effect is EMAILABLE: every row it writes is
   // confirmed=1, so an unauthenticated POST that got through would let anyone
   // subscribe anyone to a food bank's newsletter. The assertion is that the
-  // handler was never reached, not just that the response was a redirect.
-  it("bounces an unauthenticated POST to the sign-in page and writes nothing", async () => {
-    const res = await post(ADDSUB, { emails: "ada@example.org" }, { signedOut: true });
+  // handler was never reached, not just that the response was a refusal.
+  it("refuses an unauthenticated POST with a 403 and writes nothing", async () => {
+    const res = await post(ADDSUB, { emails: "ada@example.org" }, { accessToken: null });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Ffoodbank%2Fsalisbury%2Faddsub%2F");
-    expect(mocks.render).not.toHaveBeenCalled();
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
+    expectHandlerNeverRan();
     expect(subscribers()).toEqual([]);
   });
 
-  it("bounces an unauthenticated GET too", async () => {
-    expect((await get(ADDSUB, { signedOut: true })).status).toBe(302);
-    expect(mocks.render).not.toHaveBeenCalled();
+  it("refuses an unauthenticated GET too", async () => {
+    expect((await get(ADDSUB, { accessToken: null })).status).toBe(403);
+    expectHandlerNeverRan();
   });
 
-  // The read path must not extend the session on every page view -- KV allows
-  // roughly one write per second per key, and lib/adminAuth.ts:287 only
-  // re-puts past the halfway point. Cheap to assert here, and it is the kind
-  // of regression nothing else would notice until the KV bill arrived.
-  it("does not re-write the session on an ordinary request", async () => {
-    await get(ADDSUB);
+  // Signed in to Access, but not as the admin: a valid token for another
+  // address is refused exactly like no token at all.
+  it("refuses a POST carrying another address's valid Access token and writes nothing", async () => {
+    const res = await post(ADDSUB, { emails: "ada@example.org" }, { accessToken: await signAccessJwt({ email: "someone@givefood.org.uk" }) });
 
-    expect(kvPuts).toBe(0);
+    expect(res.status).toBe(403);
+    expectHandlerNeverRan();
+    expect(subscribers()).toEqual([]);
+  });
+
+  it("refuses a POST carrying an expired Access token and writes nothing", async () => {
+    const res = await post(ADDSUB, { emails: "ada@example.org" }, { accessToken: await signAccessJwt({ exp: Math.floor(Date.now() / 1000) - 60 }) });
+
+    expect(res.status).toBe(403);
+    expectHandlerNeverRan();
+    expect(subscribers()).toEqual([]);
   });
 });
 

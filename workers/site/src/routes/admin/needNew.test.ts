@@ -5,6 +5,7 @@ import { getNeedByUuid } from "@givefood/db";
 import { adminNeedNew } from "./needNew";
 import { requireAdminAuth } from "../../middleware/adminAuth";
 import { hmacSha256Hex } from "../../lib/hmac";
+import { ACCESS_JWT_HEADER, ADMIN_ACCESS_JWT, accessEnv, signAccessJwt } from "../../lib/adminAccess.testkit";
 import type { AppEnv } from "../../types";
 
 // routes/admin/needNew.ts is /admin/need/new/ -- gfadmin/views.py:1916-1946
@@ -35,8 +36,9 @@ import type { AppEnv } from "../../types";
 //   * a real Hono app registered at all four production paths
 //     (routes/admin/index.ts:100-103), because the trailing-slashless spelling
 //     is Django's own and is what the "New Need" buttons link to;
-//   * the real requireAdminAuth over a fake KV, so "an unauthenticated request
-//     never reaches the handler" is a claim about the shipped middleware;
+//   * the real requireAdminAuth verifying a real Cloudflare Access token (the
+//     testkit's signed JWT), so "an unauthenticated request never reaches the
+//     handler" is a claim about the shipped middleware;
 //   * the real verifyCsrf against the real issueCsrfToken, so one test below
 //     GETs the form, takes the token the server actually minted and posts it
 //     back -- the only shape of CSRF test that proves the check is not theatre;
@@ -182,11 +184,6 @@ const CSRF_RAW = "c".repeat(64);
 // half is refused for the real reason rather than by a stub.
 const CSRF_COOKIE = `${CSRF_RAW}.${await hmacSha256Hex(CSRF_SECRET, CSRF_RAW)}`;
 
-// lib/adminAuth.ts:61 SESSION_COOKIE_NAME and :250 sessionKvKey.
-const SESSION_ID = "test-admin-session";
-const SESSION_KEY = `admin-session:${SESSION_ID}`;
-const ADMIN = { email: "someone@givefood.org.uk", name: "Some One", givenName: "Some", picture: "" };
-
 const execCtx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnException: () => {} } as unknown as ExecutionContext;
 
 // What the operator types when a food bank rings up: a multi-line list with
@@ -199,7 +196,6 @@ const EXCESS_LIST = "Baked beans\nPasta";
 let db: DatabaseSync;
 let app: Hono<AppEnv>;
 let env: AppEnv["Bindings"];
-let sessions: Map<string, string>;
 let sendBatch: ReturnType<typeof vi.fn>;
 // Bound even though this handler never touches it, so that "no cache purge was
 // enqueued" is a fact about the handler rather than about a binding that would
@@ -285,23 +281,12 @@ beforeEach(() => {
   db.exec(SCHEMA);
   seedFoodbank({ ...SALISBURY, url: "https://salisburyfoodbank.org.uk/" });
 
-  sessions = new Map<string, string>();
-  // getAdminSession slides the expiry once more than half the 12h window has
-  // gone (lib/adminAuth.ts:286-293); a freshly written expiry keeps every test
-  // on the read-only path, so a stray KV put can never be mistaken for a write
-  // the handler made.
-  sessions.set(SESSION_KEY, JSON.stringify({ ...ADMIN, expiresAt: Date.now() + 12 * 60 * 60 * 1000 }));
-
   sendBatch = vi.fn(async () => {});
   purgeSend = vi.fn(async () => {});
 
   env = {
     DB: { withSession: () => d1Session(db) },
-    SESSIONS: {
-      get: async (key: string) => sessions.get(key) ?? null,
-      put: async (key: string, value: string) => void sessions.set(key, value),
-      delete: async (key: string) => void sessions.delete(key),
-    },
+    ...accessEnv,
     JOBS_Q: { sendBatch },
     PURGE_Q: { send: purgeSend },
     CSRF_SECRET,
@@ -333,6 +318,8 @@ beforeEach(() => {
 
 interface Opts {
   signedIn?: boolean;
+  /** the Cf-Access-Jwt-Assertion token sent when signed in; defaults to the admin's */
+  accessJwt?: string;
   /** what goes in the POST body; null omits the field entirely */
   csrfField?: string | null;
   /** what goes in the __Host-csrf cookie; null omits the cookie */
@@ -341,9 +328,12 @@ interface Opts {
   secFetchSite?: string | null;
 }
 
+function setAccessHeader(headers: Headers, opts: Opts): void {
+  if (opts.signedIn !== false) headers.set(ACCESS_JWT_HEADER, opts.accessJwt ?? ADMIN_ACCESS_JWT);
+}
+
 function cookieHeader(opts: Opts): string | undefined {
   const parts: string[] = [];
-  if (opts.signedIn !== false) parts.push(`__Host-gfsession=${SESSION_ID}`);
   const csrf = opts.csrfCookie === undefined ? CSRF_COOKIE : opts.csrfCookie;
   if (csrf !== null) parts.push(`__Host-csrf=${csrf}`);
   return parts.length ? parts.join("; ") : undefined;
@@ -356,6 +346,7 @@ interface Result {
 
 async function get(path: string, opts: Opts = {}): Promise<Result> {
   const headers = new Headers();
+  setAccessHeader(headers, opts);
   const cookie = cookieHeader(opts);
   if (cookie) headers.set("Cookie", cookie);
   const res = await app.fetch(new Request(`${ORIGIN}${path}`, { headers }), env, execCtx);
@@ -364,6 +355,7 @@ async function get(path: string, opts: Opts = {}): Promise<Result> {
 
 async function post(path: string, fields: Record<string, string>, opts: Opts = {}): Promise<Result> {
   const headers = new Headers({ "Content-Type": "application/x-www-form-urlencoded" });
+  setAccessHeader(headers, opts);
   const cookie = cookieHeader(opts);
   if (cookie) headers.set("Cookie", cookie);
   const origin = opts.origin === undefined ? ORIGIN : opts.origin;
@@ -612,15 +604,16 @@ describe("adminNeedNew on GET", () => {
     expect(slugField(html)).toBe("salisbury");
   });
 
-  // The gate is the real requireAdminAuth: getAdminSession short-circuits to
-  // null with no __Host-gfsession cookie, so this is the shipped middleware and
-  // not a stand-in. The redirect target has to carry the full path, or an admin
-  // signing in from a "New Need" link lands somewhere else.
-  it("redirects an unauthenticated visitor before the handler runs", async () => {
-    const { res } = await get("/admin/need/new/", { signedIn: false });
+  // The gate is the real requireAdminAuth: getAdminSession returns null with
+  // no Cf-Access-Jwt-Assertion header, so this is the shipped middleware and
+  // not a stand-in. A refusal is a 403, never a redirect: Access does the
+  // sign-in in front of the Worker, so there is nowhere to send anyone.
+  it("refuses an unauthenticated visitor before the handler runs", async () => {
+    const { res, html } = await get("/admin/need/new/", { signedIn: false });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fneed%2Fnew%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
+    expect(html).not.toContain("<h2>New Need</h2>");
     expect(needRows()).toEqual([]);
   });
 });
@@ -1378,22 +1371,34 @@ describe("adminNeedNew authentication", () => {
   it("never lets an unauthenticated POST reach the handler", async () => {
     const { res } = await post("/admin/need/new/", { foodbank_slug: "salisbury", change_text: SHOPPING_LIST, published: "1" }, { signedIn: false });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fneed%2Fnew%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(needRows()).toEqual([]);
     expect(sendBatch).not.toHaveBeenCalled();
   });
 
-  // A session id the KV store does not hold -- an expired or revoked session,
-  // which is what an admin's laptop sends the morning after. It must be refused
-  // the same way a missing cookie is, rather than falling through to a handler
-  // with no `adminUser` on the context.
-  it("refuses a session the store no longer holds", async () => {
-    sessions.delete(SESSION_KEY);
+  // An expired Access token -- what an admin's laptop sends the morning after
+  // -- and a valid token for someone who is not the admin. Each must be
+  // refused the same way a missing header is, rather than falling through to
+  // a handler with no `adminUser` on the context.
+  it("refuses an expired Access token", async () => {
+    // An hour past, well outside verifyAccessJwt's 60s clock-skew allowance.
+    const accessJwt = await signAccessJwt({ exp: Math.floor(Date.now() / 1000) - 3600 });
 
-    const { res } = await post("/admin/need/new/", { foodbank_slug: "salisbury", change_text: SHOPPING_LIST });
+    const { res } = await post("/admin/need/new/", { foodbank_slug: "salisbury", change_text: SHOPPING_LIST }, { accessJwt });
 
-    expect(res.status).toBe(302);
+    expect(res.status).toBe(403);
     expect(needRows()).toEqual([]);
+    expect(sendBatch).not.toHaveBeenCalled();
+  });
+
+  it("refuses a valid Access token for an address that is not the admin's", async () => {
+    const accessJwt = await signAccessJwt({ email: "someone@givefood.org.uk" });
+
+    const { res } = await post("/admin/need/new/", { foodbank_slug: "salisbury", change_text: SHOPPING_LIST }, { accessJwt });
+
+    expect(res.status).toBe(403);
+    expect(needRows()).toEqual([]);
+    expect(sendBatch).not.toHaveBeenCalled();
   });
 });

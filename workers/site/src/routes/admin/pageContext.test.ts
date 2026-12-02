@@ -10,6 +10,7 @@ import { serverTiming } from "../../middleware/serverTiming";
 import { pageCacheControl } from "../../middleware/pageCacheControl";
 import { verifyCsrf } from "../../lib/csrf";
 import { adminPageContext } from "./pageContext";
+import { ACCESS_JWT_HEADER, ADMIN_ACCESS_JWT, TEST_ADMIN_EMAIL, accessEnv, signAccessJwt, strangerKeyPair } from "../../lib/adminAccess.testkit";
 
 // adminPageContext is not a page -- it is the base every one of the ~35 admin
 // page renders is built on (grep: 60-odd call sites across routes/admin/*).
@@ -70,7 +71,9 @@ import { adminPageContext } from "./pageContext";
 // unawaited or GET-only csrf_token (5, 6, 5, 5, 2); a hardcoded CSRF secret
 // (3); dropping the `?? ""` and `?? "d1"` fallbacks (1, 1); re-reading the
 // session from KV (5); reading the wrong context var for it (2); a stray D1
-// query (1); a stray KV write (1); one extra context key (1). The one
+// query (1); a stray KV write (1); one extra context key (1). (Admin sessions
+// no longer live in KV -- Cloudflare Access replaced them -- so the KV-write
+// test is gone and the re-read check now counts token verifications.) The one
 // survivor is equivalent, not a hole: spreading buildPageContext LAST changes
 // nothing while the two key sets stay disjoint, and the 23-key lock is what
 // notices if they ever stop being.
@@ -83,7 +86,8 @@ import { adminPageContext } from "./pageContext";
 // being scoped Path=/admin. Two more -- a gate that only covers GETs, and one
 // that trusts the session cookie's presence over KV's record -- survived
 // everything here because the only anonymous case was a GET with no cookie at
-// all. Each is now named in the comment of the test that kills it.
+// all. Each is now named in the comment of the test that kills it (the
+// second now as "a token is present but not the admin's", since Access).
 //
 // The two CSRF reuse tests were REWRITTEN by the earlier round -- they
 // originally compared two renders' tokens with each other, which is equally
@@ -99,20 +103,19 @@ const execCtx = { waitUntil: () => {}, passThroughOnException: () => {} } as unk
 const ORIGIN = "https://www.givefood.org.uk";
 const CSRF_SECRET = "csrf-secret-under-test";
 const CSRF_COOKIE = "__Host-csrf";
-const SESSION_COOKIE = "__Host-gfsession";
-const SESSION_ID = "notARealSessionIdJustLongEnough";
-
+// What getAdminSession derives from the admin's Cloudflare Access token.
 const ADMIN: AdminSessionData = {
-  email: "someone@givefood.org.uk",
-  name: "Some One",
-  givenName: "Some",
-  picture: "https://lh3.googleusercontent.com/a/example",
+  email: TEST_ADMIN_EMAIL,
+  name: TEST_ADMIN_EMAIL,
+  givenName: "Jason",
+  picture: "",
 };
 
 // Distinctive values, so an assertion can tell "the env's key came through"
 // apart from "some key came through" -- the Places/Maps-JS tests below turn on
 // exactly that difference.
 const ENV_DEFAULTS = {
+  ...accessEnv,
   CSRF_SECRET,
   GMAP_STATIC_KEY: "static-key-from-env",
   GMAP_GEOCODE_KEY: "geocode-key-from-env",
@@ -168,10 +171,10 @@ interface RunOptions {
   body?: Record<string, string>;
   /** Merged over ENV_DEFAULTS; set a key to undefined to delete it entirely. */
   env?: Record<string, string | undefined>;
-  /** Mount the REAL requireAdminAuth in front, with KV holding a live session. */
+  /** Mount the REAL requireAdminAuth in front, verifying real Access tokens. */
   auth?: boolean;
-  /** KV contents, keyed as lib/adminAuth.ts keys them. Defaults to one live session. */
-  kv?: Record<string, string>;
+  /** The Cloudflare Access JWT header to send. Omit for a request Access did not sign. */
+  access?: string;
   /** Mount serverTiming, as index.ts:112 does on "*". On by default. */
   timing?: boolean;
   /** Mount the real pageCacheControl, for the shared-cache tests. */
@@ -187,8 +190,6 @@ interface RunResult {
   ctx: Record<string, unknown>;
   /** Every SQL string the handler's request put to D1. Expected: none. */
   prepares: string[];
-  kvGet: ReturnType<typeof vi.fn>;
-  kvPut: ReturnType<typeof vi.fn>;
   /** True when the gated handler ran at all -- the anonymous cases turn on this. */
   reached: boolean;
   db: DatabaseSync;
@@ -205,11 +206,7 @@ async function run(options: RunOptions = {}): Promise<RunResult> {
   db.exec(SCHEMA);
   const prepares: string[] = [];
 
-  const store = options.kv ?? { [`admin-session:${SESSION_ID}`]: JSON.stringify({ ...ADMIN, expiresAt: Date.now() + 12 * 60 * 60 * 1000 }) };
-  const kvGet = vi.fn(async (key: string) => store[key] ?? null);
-  const kvPut = vi.fn(async () => {});
-
-  const env = { ...ENV_DEFAULTS, ...options.env, DB: countingD1(db, prepares), SESSIONS: { get: kvGet, put: kvPut } } as unknown as AppEnv["Bindings"];
+  const env = { ...ENV_DEFAULTS, ...options.env, DB: countingD1(db, prepares) } as unknown as AppEnv["Bindings"];
   for (const [key, value] of Object.entries(options.env ?? {})) {
     // `{ GMAP_STATIC_KEY: undefined }` has to actually REMOVE the key, not set
     // it to undefined -- "the secret was rotated away" is the case the `?? ""`
@@ -245,6 +242,7 @@ async function run(options: RunOptions = {}): Promise<RunResult> {
 
   const headers = new Headers();
   if (options.cookie !== undefined) headers.set("Cookie", options.cookie);
+  if (options.access !== undefined) headers.set(ACCESS_JWT_HEADER, options.access);
   let body: string | undefined;
   if (options.body) {
     headers.set("Content-Type", "application/x-www-form-urlencoded");
@@ -252,7 +250,7 @@ async function run(options: RunOptions = {}): Promise<RunResult> {
   }
 
   const res = await app.fetch(new Request(`${ORIGIN}${options.path ?? "/admin/foodbanks/"}`, { method: options.method ?? (body ? "POST" : "GET"), headers, body }), env, execCtx);
-  return { res, ctx, prepares, kvGet, kvPut, reached, db };
+  return { res, ctx, prepares, reached, db };
 }
 
 /** The signed cookie value the browser would send back on the next request. */
@@ -266,8 +264,8 @@ function rawTokenIn(cookie: string): string {
   return cookie.slice(`${CSRF_COOKIE}=`.length).split(".")[0] ?? "";
 }
 
-/** The Cookie header of an admin whose session KV record is still live. */
-const SIGNED_IN = `${SESSION_COOKIE}=${SESSION_ID}`;
+/** The token Cloudflare Access attaches for the signed-in admin. */
+const SIGNED_IN = ADMIN_ACCESS_JWT;
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -405,15 +403,15 @@ describe("the admin footer's runtime identity", () => {
 });
 
 describe("the signed-in admin", () => {
-  it("hands the template the session requireAdminAuth resolved, with no second KV read", async () => {
-    // adminPageContext must not go back to KV for something the middleware
-    // already put on the context (see requireAdminAuth's own comment -- "so
-    // every downstream handler can read it without a second KV lookup"). One
-    // GET for the session, and no more; on a busy admin the difference is one
-    // KV read per page against two.
-    const { ctx, kvGet } = await run({ auth: true, cookie: SIGNED_IN });
+  it("hands the template the session requireAdminAuth resolved, with no second token check", async () => {
+    // adminPageContext must not verify the Access token again for something
+    // the middleware already put on the context (see requireAdminAuth's own
+    // comment -- "so every downstream handler can read it without verifying
+    // the token again"). One RS256 signature check per request, and no more.
+    const verify = vi.spyOn(crypto.subtle, "verify");
+    const { ctx } = await run({ auth: true, access: SIGNED_IN });
     expect(ctx.admin_user).toEqual(ADMIN);
-    expect(kvGet).toHaveBeenCalledTimes(1);
+    expect(verify.mock.calls.filter(([algorithm]) => algorithm === "RSASSA-PKCS1-v1_5")).toHaveLength(1);
   });
 
   it("leaves admin_user undefined -- the key still present -- when no middleware set one", async () => {
@@ -432,11 +430,11 @@ describe("the signed-in admin", () => {
     // by requireAdminAuth before the handler runs, so no token is minted and
     // no __Host-csrf cookie is handed out. A token issued to an anonymous
     // caller would not be a vulnerability by itself, but it would put a
-    // Set-Cookie on the sign-in redirect and make the anonymous and
-    // authenticated paths indistinguishable from the outside.
+    // Set-Cookie on the 403 and make the anonymous and authenticated paths
+    // indistinguishable from the outside.
     const { res, reached, ctx } = await run({ auth: true, path: "/admin/foodbanks/" });
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Ffoodbanks%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(reached).toBe(false);
     expect(ctx).toEqual({});
     expect(csrfCookieFrom(res)).toBeNull();
@@ -451,8 +449,8 @@ describe("the signed-in admin", () => {
     // themselves still look locked. That mutant survived this whole file,
     // because the only anonymous case here was a GET.
     //
-    // The seeded row is read back out of SQLite rather than the 302 being
-    // taken as proof: a redirect is not evidence that nothing was written.
+    // The seeded row is read back out of SQLite rather than the 403 being
+    // taken as proof: a refusal status is not evidence that nothing was written.
     // Issue #34 redirected as though it had worked while writing nothing, and
     // the same reasoning runs in reverse here.
     const { res, reached, prepares, db } = await run({
@@ -461,25 +459,33 @@ describe("the signed-in admin", () => {
       body: { name: "Renamed By Nobody" },
       path: "/admin/foodbank/salisbury/edit/",
     });
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Ffoodbank%2Fsalisbury%2Fedit%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(reached).toBe(false);
     expect(prepares).toEqual([]);
     expect(db.prepare("SELECT name FROM foodbank WHERE id = 1").get()).toEqual({ name: "Salisbury" });
     expect(csrfCookieFrom(res)).toBeNull();
   });
 
-  it("treats a session cookie KV no longer holds as anonymous, cookie or no cookie", async () => {
-    // The state the maintainer is in most mornings: the browser still sends
-    // __Host-gfsession, KV expired the record overnight (expiry is KV's
-    // expirationTtl, so an expired session is simply an absent one -- see
-    // lib/adminAuth.ts's getAdminSession, which has no expiresAt check of its
-    // own). The cookie's mere PRESENCE must not be what authenticates. A gate
-    // that fell back to it would keep a long-dead session admin indefinitely
-    // and would still pass the no-cookie-at-all test above, which is the only
-    // signed-out case this file used to have -- so that mutant survived too.
-    const { res, reached, ctx } = await run({ auth: true, cookie: SIGNED_IN, kv: {} });
-    expect(res.status).toBe(302);
+  it.each([
+    ["an Access token signed for another address", { access: "other" }],
+    ["an expired Access token", { access: "expired" }],
+    ["an Access token forged with a key Access never published", { access: "forged" }],
+    ["only the old Google sign-in's session cookie", { cookie: "__Host-gfsession=notARealSessionIdJustLongEnough" }],
+  ] as const)("treats a request carrying %s as anonymous", async (_label, credential) => {
+    // A credential's mere PRESENCE must not be what authenticates. A gate
+    // that only checked for the header (or still honoured the cookie the
+    // retired Google sign-in set) would pass the no-credential-at-all test
+    // above, which is the only signed-out case this file used to have -- so
+    // that mutant survived too.
+    const tokens = {
+      other: () => signAccessJwt({ email: "someone@givefood.org.uk" }),
+      expired: () => signAccessJwt({ exp: 946688400 }),
+      forged: () => signAccessJwt({}, { privateKey: strangerKeyPair.privateKey }),
+    };
+    const sent = "access" in credential ? { access: await tokens[credential.access]() } : { cookie: credential.cookie };
+    const { res, reached, ctx } = await run({ auth: true, ...sent });
+    expect(res.status).toBe(403);
     expect(reached).toBe(false);
     expect(ctx).toEqual({});
     expect(csrfCookieFrom(res)).toBeNull();
@@ -773,7 +779,7 @@ describe("side effects", () => {
     // one of those pages is already querying for its own content. The D1
     // binding wired into `run()` is a real, seeded, working SQLite; this
     // asserts restraint rather than breakage.
-    const get = await run({ auth: true, cookie: SIGNED_IN });
+    const get = await run({ auth: true, access: SIGNED_IN });
     expect(get.prepares).toEqual([]);
     const post = await run({ method: "POST", body: { name: "Salisbury" } });
     expect(post.prepares).toEqual([]);
@@ -781,15 +787,6 @@ describe("side effects", () => {
     // And the seeded row is untouched, which is the same claim made where it
     // cannot be argued with.
     expect(post.db.prepare("SELECT COUNT(*) AS n FROM foodbank").get()).toEqual({ n: 1 });
-  });
-
-  it("writes nothing to KV", async () => {
-    // The session store is read-mostly by design (lib/adminAuth.ts's sliding
-    // refresh is bounded to roughly one write per 6h of use, precisely because
-    // KV allows ~1 write/sec/key). A put from a per-page-render helper would
-    // blow through that on a busy admin session.
-    const { kvPut } = await run({ auth: true, cookie: SIGNED_IN });
-    expect(kvPut).not.toHaveBeenCalled();
   });
 
   it("is called on GETs and POSTs alike and behaves identically", async () => {
@@ -822,7 +819,7 @@ describe("as admin/page.njk actually consumes it", () => {
     // notice if the TEMPLATE read a different one -- a renamed key leaves the
     // footer silently blank on every admin page, forever, with nothing
     // failing. That is the #34 shape: parsed, passed down, consumed by nobody.
-    const { ctx } = await run({ auth: true, cookie: SIGNED_IN, section: "needs" });
+    const { ctx } = await run({ auth: true, access: SIGNED_IN, section: "needs" });
     const html = await render("admin/page.njk", ctx);
 
     // github #35's footer: the five facts the public debug comment carries.
@@ -854,7 +851,7 @@ describe("as admin/page.njk actually consumes it", () => {
     // The cache-buster on every static asset, from the same `version`.
     expect(html).toContain(`/static/css/admin.css?v=${ctx.version}`);
     // The nav's identity block, from admin_user.
-    expect(html).toContain("someone@givefood.org.uk");
+    expect(html).toContain(TEST_ADMIN_EMAIL);
     expect(html).toContain('href="/auth/sign-out/"');
     expect(html).toContain('<a class="navbar-item is-active" href="/admin/needs/">Needs</a>');
     // The four globals admin.js reads, with the two deliberately-empty ones
@@ -871,7 +868,7 @@ describe("as admin/page.njk actually consumes it", () => {
     // is genuinely survivable in the template rather than merely permitted by
     // the type.
     const html = await render("admin/page.njk", (await run()).ctx);
-    expect(html).not.toContain("someone@givefood.org.uk");
+    expect(html).not.toContain(TEST_ADMIN_EMAIL);
     expect(html).not.toContain('href="/auth/sign-out/"');
     // The footer is outside the identity guard, so it renders either way.
     expect(html).toContain("💾 Using code");

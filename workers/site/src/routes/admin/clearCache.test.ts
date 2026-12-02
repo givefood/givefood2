@@ -5,6 +5,7 @@ import { FRAG_KV_KEY_LAST_UPDATED, FRAG_KV_KEY_NEED_HITS } from "@givefood/db";
 import { adminApp } from "./index";
 import { frag } from "../public/frag";
 import { hmacSha256Hex } from "../../lib/hmac";
+import { ACCESS_JWT_HEADER, ADMIN_ACCESS_JWT, accessEnv, signAccessJwt, strangerKeyPair } from "../../lib/adminAccess.testkit";
 import type { AppEnv } from "../../types";
 
 // routes/admin/clearCache.ts -- the DANGER ZONE "Clear Cache" button, reached
@@ -43,7 +44,9 @@ import type { AppEnv } from "../../types";
 // asserted, not just its querystring.
 //
 // Mocked: ctx.cache (the Workers Cache purge -- the only thing that leaves the
-// machine) and the two KV namespaces. The router, the auth middleware, the
+// machine) and the DATA KV namespace. Signed-in requests carry a Cloudflare
+// Access token signed by the testkit's key (lib/adminAccess.testkit.ts), which
+// the real lib/adminAuth.ts verifies. The router, the auth middleware, the
 // CSRF verifier, the templates, the D1 queries behind /frag/ and the handler
 // itself are all the shipped implementations.
 
@@ -54,7 +57,6 @@ import type { AppEnv } from "../../types";
 const ORIGIN = "https://www.givefood.org.uk";
 const CSRF_SECRET = "test-csrf-secret-not-a-real-one";
 const CSRF_RAW = "a".repeat(64);
-const SESSION_ID = "test-admin-session-id";
 
 
 // clearCache.ts:50's COOLDOWN_KV_KEY, which is module-private. Duplicated here
@@ -165,7 +167,6 @@ app.onError((err, c) => c.text(`five hundred: ${(err as Error).message}`, 500));
 
 let db: DatabaseSync;
 let kv: FakeKv;
-let sessions: FakeKv;
 let purgeMock: Mock<(options: CachePurgeOptions) => Promise<unknown>>;
 let consoleError: ReturnType<typeof vi.spyOn>;
 let consoleLog: ReturnType<typeof vi.spyOn>;
@@ -174,7 +175,7 @@ function env(overrides: Record<string, unknown> = {}): AppEnv["Bindings"] {
   return {
     DB: { withSession: () => d1Session(db) },
     DATA: kv,
-    SESSIONS: sessions,
+    ...accessEnv,
     CSRF_SECRET,
     GMAP_STATIC_KEY: "",
     GMAP_GEOCODE_KEY: "",
@@ -217,20 +218,6 @@ beforeEach(() => {
   db.prepare("INSERT INTO foodbankhit (foodbank_id, day, hits) VALUES (?, ?, ?)").run(1, "2019-01-01", 999_000);
 
   kv = fakeKv();
-  sessions = fakeKv();
-  // A live admin session, exactly as lib/adminAuth.ts createSession() writes
-  // one. expiresAt a full TTL out so getAdminSession's sliding refresh does
-  // not fire and add an incidental SESSIONS.put to every request.
-  sessions.store.set(
-    `admin-session:${SESSION_ID}`,
-    JSON.stringify({
-      email: "someone@givefood.org.uk",
-      name: "Some One",
-      givenName: "Some",
-      picture: "",
-      expiresAt: Date.now() + 12 * 60 * 60 * 1000,
-    }),
-  );
 
   // Default: any purge at all is a test bug. Individual tests replace this
   // with a modelled reply.
@@ -269,14 +256,15 @@ function warmFragCache() {
 }
 
 interface PostOptions {
-  /** Full Cookie header. Defaults to a valid session + a valid signed CSRF cookie. */
+  /** Full Cookie header. Defaults to a valid signed CSRF cookie. */
   cookie?: string;
   /** The csrf_token form field. `null` omits it entirely. */
   csrfToken?: string | null;
-  /** Merged over the defaults. An explicit `undefined` REMOVES the default
-   *  header rather than sending it empty -- needed to test Origin and
-   *  Sec-Fetch-Site one at a time, because a request carrying both cannot say
-   *  which of the two checks refused it. */
+  /** Merged over the defaults (which include the admin's Access token). An
+   *  explicit `undefined` REMOVES the default header rather than sending it
+   *  empty -- needed to test Origin and Sec-Fetch-Site one at a time, because
+   *  a request carrying both cannot say which of the two checks refused it,
+   *  and to send no Access token at all. */
   headers?: Record<string, string | undefined>;
   env?: Record<string, unknown>;
   /** false runs the request with no ctx.cache, as a local runner would. */
@@ -291,17 +279,14 @@ async function csrfCookie(raw = CSRF_RAW, secret = CSRF_SECRET): Promise<string>
   return `__Host-csrf=${raw}.${await hmacSha256Hex(secret, raw)}`;
 }
 
-async function signedInCookie(): Promise<string> {
-  return `__Host-gfsession=${SESSION_ID}; ${await csrfCookie()}`;
-}
-
 async function post(options: PostOptions = {}): Promise<Response> {
-  const cookie = options.cookie ?? (await signedInCookie());
+  const cookie = options.cookie ?? (await csrfCookie());
   const token = options.csrfToken === undefined ? CSRF_RAW : options.csrfToken;
   const body = options.body ?? new URLSearchParams(token === null ? {} : { csrf_token: token }).toString();
   const merged: Record<string, string | undefined> = {
     "Content-Type": options.contentType ?? "application/x-www-form-urlencoded",
     Cookie: cookie,
+    [ACCESS_JWT_HEADER]: ADMIN_ACCESS_JWT,
     Origin: ORIGIN,
     "Sec-Fetch-Site": "same-origin",
     ...options.headers,
@@ -318,11 +303,11 @@ async function post(options: PostOptions = {}): Promise<Response> {
   );
 }
 
-/** GETs a path on the same app with the same session -- used to follow the
+/** GETs a path on the same app signed in the same way -- used to follow the
  *  handler's own redirect, and to read /frag/ back after a purge. */
 async function get(path: string): Promise<Response> {
   return app.fetch(
-    new Request(`${ORIGIN}${path}`, { method: "GET", headers: { Cookie: await signedInCookie() } }),
+    new Request(`${ORIGIN}${path}`, { method: "GET", headers: { Cookie: await csrfCookie(), [ACCESS_JWT_HEADER]: ADMIN_ACCESS_JWT } }),
     env(),
     execCtx(),
   );
@@ -342,32 +327,40 @@ describe("adminClearCache -- getting to the handler at all", () => {
   // is applied to adminApp as a whole, so this is a test of the MOUNT as much
   // as of the middleware: a purge endpoint registered on the wrong app, or
   // above the gate, is a full-site cache purge available to the internet.
-  it("never reaches the handler without a session", async () => {
+  it("never reaches the handler without an Access token", async () => {
     warmFragCache();
-    const res = await post({ cookie: await csrfCookie() }); // valid CSRF, no session
+    const res = await post({ headers: { [ACCESS_JWT_HEADER]: undefined } }); // valid CSRF, no token
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fclearcache%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     // The assertions that matter: an unauthenticated request costs nothing.
     expect(fragCacheIntact()).toBe(true);
     expect(kv.delete).not.toHaveBeenCalled();
     expect(purgeMock).not.toHaveBeenCalled();
   });
 
-  // THE MUTANT THIS KILLS AND THE ONE ABOVE DOES NOT: a gate that checks the
-  // session cookie is PRESENT without looking it up. Verified by making
-  // lib/adminAuth.ts's getAdminSession() synthesise a session when
-  // SESSIONS.get misses -- every test above still passed, because "no session"
-  // there means "no cookie at all", which such a gate also refuses. A cookie
-  // is attacker-supplied; only the KV lookup makes it evidence of a sign-in,
-  // and the thing behind this particular gate is a one-click purge of the zone
-  // in front of the live site.
-  it("never reaches the handler on a session id that is not in KV", async () => {
+  // THE MUTANTS THESE KILL AND THE ONE ABOVE DOES NOT: a gate that checks the
+  // Access header is PRESENT without verifying it, or verifies it without
+  // checking whose it is. "No token" is refused by such a gate too. A header
+  // is attacker-supplied; only the signature check and the email allowlist
+  // make it evidence of a sign-in, and the thing behind this particular gate
+  // is a one-click purge of the zone in front of the live site.
+  it("never reaches the handler on a token Access did not sign", async () => {
     warmFragCache();
-    const res = await post({ cookie: `__Host-gfsession=forged-session-id; ${await csrfCookie()}` });
+    const forged = await signAccessJwt({}, { privateKey: strangerKeyPair.privateKey });
+    const res = await post({ headers: { [ACCESS_JWT_HEADER]: forged } });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fclearcache%2F");
+    expect(res.status).toBe(403);
+    expect(fragCacheIntact()).toBe(true);
+    expect(kv.delete).not.toHaveBeenCalled();
+    expect(purgeMock).not.toHaveBeenCalled();
+  });
+
+  it("never reaches the handler on a valid token for an address that is not the admin's", async () => {
+    warmFragCache();
+    const res = await post({ headers: { [ACCESS_JWT_HEADER]: await signAccessJwt({ email: "someone@givefood.org.uk" }) } });
+
+    expect(res.status).toBe(403);
     expect(fragCacheIntact()).toBe(true);
     expect(kv.delete).not.toHaveBeenCalled();
     expect(purgeMock).not.toHaveBeenCalled();
@@ -381,7 +374,7 @@ describe("adminClearCache -- getting to the handler at all", () => {
   // <a href>, so a link prefetcher, a crawler behind the admin's session, or
   // a browser's back/forward cache could clear both Django caches with no
   // click at all. routes/admin/index.ts:219 registers POST only, and this is
-  // the assertion that keeps it that way. It runs WITH a valid session, so
+  // the assertion that keeps it that way. It runs SIGNED IN as the admin, so
   // the 404 proves the route is absent rather than that the gate fired first.
   it("404s a GET rather than purging on one", async () => {
     warmFragCache();
@@ -417,7 +410,7 @@ describe("adminClearCache -- getting to the handler at all", () => {
   // with each other; only the HMAC stops that pair being accepted.
   it("refuses a cookie whose signature does not verify", async () => {
     warmFragCache();
-    const forged = `__Host-gfsession=${SESSION_ID}; __Host-csrf=${CSRF_RAW}.${"0".repeat(64)}`;
+    const forged = `__Host-csrf=${CSRF_RAW}.${"0".repeat(64)}`;
     const res = await post({ cookie: forged });
 
     expect(res.status).toBe(403);

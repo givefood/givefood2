@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { url, urlForLocale } from "@givefood/urls";
 import app from "../../index";
 import type { AppEnv } from "../../types";
+import { TEST_ADMIN_EMAIL, accessEnv, adminAccessHeaders } from "../../lib/adminAccess.testkit";
 
 // routes/admin/map.ts -- /admin/map/, the whole-country MapLibre view.
 //
@@ -39,7 +40,9 @@ import type { AppEnv } from "../../types";
 //
 // REAL EVERYTHING. Real Hono router, real Nunjucks templates, real in-memory
 // SQLite built from the real migrations. Mocked: only what leaves the machine
-// or has no local implementation -- the SESSIONS/DATA KV namespaces (Maps) and
+// or has no local implementation -- the DATA KV namespace (a Map), the
+// Cloudflare Access token that signs the admin in (lib/adminAccess.testkit.ts,
+// verified by the real lib/adminAuth.ts) and
 // global fetch (stubbed to THROW, since this page must make no outbound call
 // at all).
 //
@@ -67,7 +70,8 @@ import type { AppEnv } from "../../types";
 //
 // The same pass found the file asserting a REDIRECT IT NEVER FOLLOWED, which
 // is the read-only shape of issue #34. lib/appendSlash.ts probes with a
-// cookie-less HEAD, so requireAdminAuth's 302 satisfies its "not a 404" guard
+// header-less HEAD, so requireAdminAuth's refusal (then a 302, now a 403)
+// satisfies its "not a 404" guard
 // and EVERY slash-less /admin/ URL 301s, existing or not -- meaning the
 // original "301s the slash-less URL" test would have passed with the map route
 // deleted outright. It now follows the Location, and the divergence it depends
@@ -88,8 +92,7 @@ import type { AppEnv } from "../../types";
 // comment used to claim this file pinned it.
 
 const ORIGIN = "https://www.givefood.org.uk";
-const SESSION_ID = "test-admin-session-id";
-const ADMIN_EMAIL = "someone@givefood.org.uk";
+const ADMIN_EMAIL = TEST_ADMIN_EMAIL;
 
 // Distinctive, so "the key is in the page" and "the key is in the map config"
 // are separable assertions rather than two views of the same substring.
@@ -132,21 +135,16 @@ let db: DatabaseSync;
 let statements: string[];
 let withSessionCalls: number;
 let kv: Map<string, string>;
-let sessionKv: Map<string, string>;
 let fetchMock: ReturnType<typeof vi.fn>;
 
 function env(): AppEnv["Bindings"] {
   return {
+    ...accessEnv,
     DB: {
       withSession: () => {
         withSessionCalls++;
         return d1Session(db, statements);
       },
-    },
-    SESSIONS: {
-      get: async (key: string) => sessionKv.get(key) ?? null,
-      put: async (key: string, value: string) => void sessionKv.set(key, value),
-      delete: async (key: string) => void sessionKv.delete(key),
     },
     DATA: {
       get: async (key: string) => kv.get(key) ?? null,
@@ -220,15 +218,6 @@ beforeEach(() => {
   statements = [];
   withSessionCalls = 0;
   kv = new Map();
-  sessionKv = new Map([
-    [
-      // Exactly as lib/adminAuth.ts createSession() writes one. expiresAt a
-      // full TTL out so getAdminSession's sliding refresh does not fire and
-      // add an incidental SESSIONS.put to every request.
-      `admin-session:${SESSION_ID}`,
-      JSON.stringify({ email: ADMIN_EMAIL, name: "Some One", givenName: "Some", picture: "", expiresAt: Date.now() + 12 * 60 * 60 * 1000 }),
-    ],
-  ]);
   // Nothing on this page may leave the machine -- the tiles come from a
   // keyless third-party server the BROWSER talks to, and the features come
   // from this same Worker. An outbound call added here fails loudly rather
@@ -253,9 +242,8 @@ interface Fetched {
  *  holding from an earlier admin page -- the returning-visitor path, which
  *  lib/csrf.ts treats completely differently from a first visit. */
 async function request(path: string, opts: { method?: string; signedIn?: boolean; csrfCookie?: string } = {}): Promise<Fetched> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = opts.signedIn !== false ? adminAccessHeaders() : {};
   const cookies: string[] = [];
-  if (opts.signedIn !== false) cookies.push(`__Host-gfsession=${SESSION_ID}`);
   if (opts.csrfCookie) cookies.push(`__Host-csrf=${opts.csrfCookie}`);
   if (cookies.length) headers.Cookie = cookies.join("; ");
   const res = await app.fetch(new Request(`${ORIGIN}${path}`, { method: opts.method ?? "GET", headers }), env(), execCtx);
@@ -304,13 +292,13 @@ describe("adminMap -- reaching the page", () => {
   // config this page carries is not a secret, but the nav it renders leaks the
   // admin's email address, and a page registered above the gate would be one
   // more admin URL served to the internet.
-  it("sends an unauthenticated visitor to sign in, and renders nothing", async () => {
+  it("refuses an unauthenticated visitor with a 403, and renders nothing", async () => {
     const { res, body } = await request("/admin/map/", { signedIn: false });
 
-    expect(res.status).toBe(302);
-    // The path travels as a query param, so the admin lands back on the map
-    // after Google rather than on /admin/.
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fmap%2F");
+    expect(res.status).toBe(403);
+    // A refusal, not a redirect: there is no sign-in page in the Worker any
+    // more (Cloudflare Access signs the admin in before the request arrives).
+    expect(res.headers.get("Location")).toBeNull();
     expect(body).not.toContain("gfMapConfig");
     expect(body).not.toContain(ADMIN_EMAIL);
     // adminPageContext mints a CSRF token for every page it builds. A gate
@@ -331,7 +319,7 @@ describe("adminMap -- reaching the page", () => {
   //
   // Refusing POST on a view that reads nothing and writes nothing costs
   // nothing and is the right call; what it must not do is quietly become a
-  // route that ACCEPTS a POST later. Asserted with a VALID session, so the 404
+  // route that ACCEPTS a POST later. Asserted with a VALID admin token, so the 404
   // proves the route is absent rather than that the auth gate fired first.
   it("is registered on GET only, so a POST never reaches the handler -- unlike Django, which answered it", async () => {
     const { res, body } = await request("/admin/map/", { method: "POST" });
@@ -386,10 +374,10 @@ describe("adminMap -- reaching the page", () => {
   //
   // The cause is in lib/appendSlash.ts, and it is a good one: the probe it
   // sends is `new Request(slashed, { method: "HEAD" })` -- a fresh request with
-  // NO headers copied from the original, so no Cookie, so no session. Every
-  // path under /admin therefore answers that probe with requireAdminAuth's 302,
+  // NO headers copied from the original, so no Access token, so no admin. Every
+  // path under /admin therefore answers that probe with requireAdminAuth's 403,
   // and the guard is `probe.status !== 404 && probe.status !== 501`, which a
-  // 302 passes. The redirect fires for admin URLs that do not exist.
+  // 403 passes. The redirect fires for admin URLs that do not exist.
   //
   // Django does not do this. CommonMiddleware.should_redirect_with_slash()
   // calls is_valid_path(), which only RESOLVES the path against the URLconf --
@@ -456,7 +444,7 @@ describe("adminMap -- reaching the page", () => {
   // notice either of them clobbering the other.
   it("is English whatever the browser asks for, and varies only on the cookie", async () => {
     const res = await app.fetch(
-      new Request(`${ORIGIN}/admin/map/`, { headers: { Cookie: `__Host-gfsession=${SESSION_ID}`, "Accept-Language": "cy, en;q=0.5" } }),
+      new Request(`${ORIGIN}/admin/map/`, { headers: { ...adminAccessHeaders(), "Accept-Language": "cy, en;q=0.5" } }),
       env(),
       execCtx,
     );

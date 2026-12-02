@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppEnv } from "../../types";
 import { hmacSha256Hex } from "../../lib/hmac";
+import { accessEnv, adminAccessHeaders, signAccessJwt, ACCESS_JWT_HEADER, strangerKeyPair } from "../../lib/adminAccess.testkit";
 import { adminApp } from "./index";
 
 // /admin/query/ -- WP 6.10, the guarded query console. The one admin page
@@ -45,9 +46,11 @@ import { adminApp } from "./index";
 // as workers/site/src/index.ts mounts it, so requests go through the real
 // route registration (which is what makes GET and POST two different things
 // here) and the real requireAdminAuth. D1 is node:sqlite behind the Sessions
-// surface, SESSIONS is a Map, and CSRF is the shipped lib/csrf.ts with a real
-// HMAC over a real cookie. NOTHING IS MOCKED: this page makes no outbound
-// call, so there is nothing that leaves the machine to stub. (The single
+// surface, the admin is signed in with a real Cloudflare Access token
+// (lib/adminAccess.testkit.ts) verified by the shipped lib/adminAuth.ts, and
+// CSRF is the shipped lib/csrf.ts with a real HMAC over a real cookie.
+// NOTHING IS MOCKED: this page makes no outbound call, so there is nothing
+// that leaves the machine to stub. (The single
 // vi.spyOn below silences a console.log and replaces no behaviour.)
 //
 // Assertions are on the RENDERED HTML rather than on the render() context
@@ -148,8 +151,6 @@ function d1Session(db: DatabaseSync, log: string[], executed: Executed[] = []): 
 }
 
 const ORIGIN = "https://www.givefood.org.uk";
-const SESSION_ID = "test-session-id";
-const ADMIN_EMAIL = "someone@givefood.org.uk";
 const CSRF_SECRET = "test-csrf-secret-not-a-real-one";
 // A 64-hex raw token, the shape issueCsrfToken mints (32 random bytes, hex).
 const CSRF_RAW = "a".repeat(64);
@@ -157,7 +158,6 @@ const CSRF_RAW = "a".repeat(64);
 const execCtx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnException: () => {} } as unknown as ExecutionContext;
 
 let db: DatabaseSync;
-let sessionStore: Map<string, string>;
 
 beforeEach(() => {
   db = new DatabaseSync(":memory:");
@@ -166,15 +166,6 @@ beforeEach(() => {
   seedFoodbank(2, "Brixton Food Bank", "brixton", "SW2 5SG", "Independent");
   seedFoodbank(3, "Ayr Foodbank", "ayr", "KA8 8DL", null);
   db.prepare("INSERT INTO foodbankchange (id, need_id, foodbank_id, published) VALUES (1, 'need-1', 1, 1)").run();
-  // The shape lib/adminAuth.ts's getAdminSession reads back out of KV.
-  // expiresAt a full TTL ahead so the sliding-refresh branch (past the
-  // halfway point) does not fire and put() noise into these tests.
-  sessionStore = new Map([
-    [
-      `admin-session:${SESSION_ID}`,
-      JSON.stringify({ email: ADMIN_EMAIL, name: "Some One", givenName: "Some", picture: "", expiresAt: Date.now() + 12 * 60 * 60 * 1000 }),
-    ],
-  ]);
 });
 
 afterEach(() => {
@@ -233,11 +224,7 @@ function buildEnv(log: string[], secret: string | undefined, executed: Executed[
         return d1Session(db, log, executed);
       },
     },
-    SESSIONS: {
-      get: async (key: string) => sessionStore.get(key) ?? null,
-      put: async (key: string, value: string) => void sessionStore.set(key, value),
-      delete: async (key: string) => void sessionStore.delete(key),
-    },
+    ...accessEnv,
     CSRF_SECRET: secret,
     GMAP_STATIC_KEY: "",
     GMAP_GEOCODE_KEY: "",
@@ -266,6 +253,8 @@ function buildApp(): Hono<AppEnv> {
 
 interface RequestOptions {
   signedIn?: boolean;
+  /** Send this Cloudflare Access token instead of the admin's (implies signed in). */
+  accessJwt?: string;
   /** Omit for the valid token; pass a string to submit a different one, or null to submit no field at all. */
   formToken?: string | null;
   /** Omit for a correctly signed cookie; pass a string for a raw Cookie header, or null for none. */
@@ -281,9 +270,10 @@ async function request(method: string, path: string, body: Record<string, string
   const executed: Executed[] = [];
   const sessionModes: string[] = [];
   const headers: Record<string, string> = {};
+  if (opts.accessJwt !== undefined) headers[ACCESS_JWT_HEADER] = opts.accessJwt;
+  else if (opts.signedIn !== false) Object.assign(headers, adminAccessHeaders());
 
   const cookies: string[] = [];
-  if (opts.signedIn !== false) cookies.push(`__Host-gfsession=${SESSION_ID}`);
   if (opts.cookie === undefined) {
     const signature = await hmacSha256Hex(CSRF_SECRET, CSRF_RAW);
     cookies.push(`__Host-csrf=${CSRF_RAW}.${signature}`);
@@ -493,25 +483,44 @@ describe("auth", () => {
   // through the SQL log rather than the status alone -- a handler that ran
   // the statement and then noticed the missing session would have already
   // read the row out of the database.
-  it("redirects a signed-out GET to sign-in without touching D1", async () => {
+  it("refuses a signed-out GET with a 403 without touching D1", async () => {
     const { res, sql } = await getConsole("/admin/query/", { signedIn: false });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fquery%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(sql).toEqual([]);
   });
 
   // The one that matters: an anonymous POST is an anonymous SELECT against
   // production if it reaches the handler, and the CSRF check inside the
   // handler would never even be consulted.
-  it("redirects a signed-out POST to sign-in without running the statement", async () => {
+  it("refuses a signed-out POST with a 403 without running the statement", async () => {
     const before = snapshot();
 
     const { res, sql } = await runQuery("SELECT * FROM foodbank", { signedIn: false });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fquery%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(sql).toEqual([]);
+    expect(snapshot()).toBe(before);
+  });
+
+  // Signed in to Access is not the same as being the admin: Access may let
+  // anyone at the organisation through, and the email check in
+  // lib/adminAuth.ts is what stops them choosing the SQL. Likewise an expired
+  // token, or one Access never signed, is no token at all.
+  it.each([
+    ["a token for someone not on ADMIN_EMAILS", () => signAccessJwt({ email: "someone@givefood.org.uk" })],
+    ["an expired token", () => signAccessJwt({ exp: 946688400 })],
+    ["a token signed with a key Access never published", () => signAccessJwt({}, { privateKey: strangerKeyPair.privateKey })],
+  ])("refuses a POST carrying %s with a 403 without running the statement", async (_label, token) => {
+    const before = snapshot();
+
+    const { res, sql, executed } = await runQuery("SELECT * FROM foodbank", { accessJwt: await token() });
+
+    expect(res.status).toBe(403);
+    expect(sql).toEqual([]);
+    expect(executed).toEqual([]);
     expect(snapshot()).toBe(before);
   });
 });
@@ -1476,7 +1485,7 @@ describe("the page itself", () => {
 //      whatever the admin had typed -- unlike every other rejection path on
 //      this page, which re-renders the form with the query still in it. The
 //      __Host-csrf cookie carries no Max-Age, so it is a session cookie that
-//      dies with the browser while the 12h admin session in KV lives on: a
+//      dies with the browser while the Cloudflare Access session lives on: a
 //      console tab restored after a browser restart still shows the form,
 //      still passes the auth gate, and loses the query on the first Run.
 //      Worth noting because this is the one page where the discarded input

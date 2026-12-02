@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { adminOrderGroupDetail, adminOrderGroupForm, adminOrderGroupsList, managedDonationUrl } from "./orderGroup";
 import { hmacSha256Hex } from "../../lib/hmac";
 import { requireAdminAuth } from "../../middleware/adminAuth";
+import { ACCESS_JWT_HEADER, ADMIN_ACCESS_JWT, TEST_ADMIN_EMAIL, accessEnv, signAccessJwt } from "../../lib/adminAccess.testkit";
 import type { AppEnv } from "../../types";
 
 // The three Order Group admin pages, driven end to end: real Hono router, real
@@ -210,7 +211,11 @@ function get(path: string): Promise<Result> {
   return request(path);
 }
 
-function post(path: string, fields: Record<string, string>, overrides?: { token?: string | null; origin?: string; cookie?: string }): Promise<Result> {
+function post(
+  path: string,
+  fields: Record<string, string>,
+  overrides?: { token?: string | null; origin?: string; cookie?: string; accessJwt?: string },
+): Promise<Result> {
   const body: Record<string, string> = { ...fields };
   const token = overrides?.token === undefined ? CSRF_RAW : overrides.token;
   if (token !== null) body.csrf_token = token;
@@ -220,6 +225,7 @@ function post(path: string, fields: Record<string, string>, overrides?: { token?
     "Sec-Fetch-Site": "same-origin",
   };
   if (overrides?.cookie !== undefined) headers.Cookie = overrides.cookie;
+  if (overrides?.accessJwt !== undefined) headers[ACCESS_JWT_HEADER] = overrides.accessJwt;
   return request(path, { method: "POST", headers, body: new URLSearchParams(body).toString() });
 }
 
@@ -317,6 +323,7 @@ beforeEach(async () => {
 
   env = {
     DB: { withSession: () => d1Session(db) },
+    ...accessEnv,
     CSRF_SECRET,
     GMAP_STATIC_KEY: "",
     GMAP_GEOCODE_KEY: "",
@@ -327,7 +334,7 @@ beforeEach(async () => {
   app = new Hono<AppEnv>();
   app.use("*", async (c, next) => {
     c.set("requestStartTime", performance.now());
-    c.set("adminUser", { email: "someone@givefood.org.uk", name: "Some One", givenName: "Some", picture: "" });
+    c.set("adminUser", { email: TEST_ADMIN_EMAIL, name: TEST_ADMIN_EMAIL, givenName: "Jason", picture: "" });
     await next();
   });
   // The production registrations, verbatim from routes/admin/index.ts:249-254
@@ -1369,10 +1376,11 @@ describe("adminOrderGroupForm -- CSRF", () => {
 // ---------------------------------------------------------------------------
 describe("adminOrderGroupForm -- authentication", () => {
   // The real middleware from routes/admin/index.ts:85 (`adminApp.use("*",
-  // requireAdminAuth)`), mounted the way production mounts it. Without a
-  // __Host-gfsession cookie getAdminSession returns null before it ever
-  // reaches KV, so this needs no SESSIONS binding -- and that is the shape a
-  // drive-by request actually has.
+  // requireAdminAuth)`), mounted the way production mounts it, with the
+  // Access settings bound so a refusal is about the request and not about a
+  // misconfigured Worker. With no Cf-Access-Jwt-Assertion header
+  // getAdminSession returns null -- and that is the shape a drive-by request
+  // that bypassed Access actually has. A refusal is a 403, never a redirect.
   function signedOutApp(): Hono<AppEnv> {
     const signedOut = new Hono<AppEnv>();
     signedOut.use("*", async (c, next) => {
@@ -1398,9 +1406,30 @@ describe("adminOrderGroupForm -- authentication", () => {
   it("never lets a signed-out POST reach the create handler", async () => {
     const { res } = await post("/admin/order-groups/new/", { name: "Sneaky Group", public: "1" });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Forder-groups%2Fnew%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(allGroups()).toHaveLength(1);
+  });
+
+  // Signed in to Access, but as someone who is not the admin: a valid token
+  // for the wrong address must be refused exactly like no token at all.
+  it("never lets another address's Access token reach the create handler", async () => {
+    const accessJwt = await signAccessJwt({ email: "someone@givefood.org.uk" });
+
+    const { res } = await post("/admin/order-groups/new/", { name: "Sneaky Group", public: "1" }, { accessJwt });
+
+    expect(res.status).toBe(403);
+    expect(allGroups()).toHaveLength(1);
+  });
+
+  // The control for the refusals above: the same gate, the same app, the
+  // admin's token -- and the write goes through. Without it, a gate that
+  // refused everyone would pass every test in this block.
+  it("lets the admin's Access token through the gate to the handler", async () => {
+    const { res } = await post("/admin/order-groups/new/", { name: "Sneaky Group", public: "1" }, { accessJwt: ADMIN_ACCESS_JWT });
+
+    expect(res.status).toBe(302);
+    expect(allGroups()).toHaveLength(2);
   });
 
   it("never lets a signed-out POST reach the edit handler", async () => {
@@ -1408,16 +1437,18 @@ describe("adminOrderGroupForm -- authentication", () => {
 
     const { res } = await post("/admin/order-group/ocado-bulk/edit/", { name: "Renamed", key: "stolen12" });
 
-    expect(res.status).toBe(302);
+    expect(res.status).toBe(403);
     expect(allGroups()).toEqual(before);
   });
 
   // The list page is not merely dull to leak: its Public? column carries the
   // live donor URLs, key and all, for every published group.
   it("does not serve the list to a signed-out visitor", async () => {
-    const { res } = await get("/admin/order-groups/");
+    const { res, html } = await get("/admin/order-groups/");
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Forder-groups%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
+    expect(html).not.toContain("Order Groups (");
+    expect(html).not.toContain("k7mfp2xq");
   });
 });

@@ -6,6 +6,7 @@ import { adminFoodbankForceCheck, adminFoodbankForceArticleCrawl, adminFoodbankF
 import { requireAdminAuth } from "../../middleware/adminAuth";
 import { hmacSha256Hex } from "../../lib/hmac";
 import type { AppEnv } from "../../types";
+import { accessEnv, adminAccessHeaders, ACCESS_JWT_HEADER, signAccessJwt } from "../../lib/adminAccess.testkit";
 
 // The three "Force ..." buttons on admin/foodbank_detail.njk -- Force Check
 // (line 155), Force Article Crawl (166) and Force Charity Crawl (91). Each is
@@ -23,7 +24,8 @@ import type { AppEnv } from "../../types";
 //
 // REAL EVERYTHING except the five queues. The router is a real Hono app
 // registered at the production paths (routes/admin/index.ts:135-137), the
-// auth gate is the real requireAdminAuth, the CSRF check is the real
+// auth gate is the real requireAdminAuth verifying a real RS256 Cloudflare
+// Access token (lib/adminAccess.testkit.ts), the CSRF check is the real
 // verifyCsrf over a real HMAC-signed __Host-csrf cookie, and
 // getFoodbankBySlug / insertCrawlSet / setCrawlSetExpected are the shipped
 // implementations running their real SQL against a real in-memory SQLite.
@@ -154,7 +156,6 @@ function d1Session(db: DatabaseSync): D1DatabaseSession {
 const ORIGIN = "https://www.givefood.org.uk";
 const CSRF_SECRET = "test-csrf-secret-not-a-real-one";
 const CSRF_RAW = "b".repeat(64);
-const SESSION_ID = "test-admin-session-id";
 
 const execCtx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnException: () => {} } as unknown as ExecutionContext;
 
@@ -238,7 +239,6 @@ interface SentMessage {
 let db: DatabaseSync;
 let sent: SentMessage[];
 let queues: Record<QueueName, { send: ReturnType<typeof vi.fn> }>;
-let sessions: Map<string, string>;
 
 function crawlSets(): CrawlSetRow[] {
   return db.prepare("SELECT id, crawl_type, run_id, start, finish, expected, remaining FROM crawlset ORDER BY id").all() as never;
@@ -276,27 +276,12 @@ beforeEach(() => {
       { send: vi.fn(async (body: unknown) => void sent.push({ queue: name, body, crawlSetsAtSendTime: crawlSets() })) },
     ]),
   ) as Record<QueueName, { send: ReturnType<typeof vi.fn> }>;
-
-  // getAdminSession reads the session id out of __Host-gfsession and looks it
-  // up in KV; a Map is enough for both. expiresAt is a full window away so the
-  // sliding-refresh put() (adminAuth.ts:287-293) never fires and cannot be
-  // mistaken for one of the writes under test.
-  sessions = new Map([
-    [
-      `admin-session:${SESSION_ID}`,
-      JSON.stringify({ email: "someone@givefood.org.uk", name: "Some One", givenName: "Some", picture: "", expiresAt: Date.now() + 12 * 60 * 60 * 1000 }),
-    ],
-  ]);
 });
 
 function buildEnv(overrides: Partial<Record<string, unknown>> = {}): AppEnv["Bindings"] {
   return {
     DB: { withSession: () => d1Session(db) },
-    SESSIONS: {
-      get: async (key: string) => sessions.get(key) ?? null,
-      put: async (key: string, value: string) => void sessions.set(key, value),
-      delete: async (key: string) => void sessions.delete(key),
-    },
+    ...accessEnv,
     CSRF_SECRET,
     ...queues,
     ...overrides,
@@ -327,8 +312,10 @@ interface CallOptions {
   method?: string;
   /** The `csrf_token` form field. null omits it entirely. */
   formToken?: string | null;
-  /** Full Cookie header. Defaults to a valid signed CSRF cookie + a live session. */
+  /** Full Cookie header. Defaults to a valid signed CSRF cookie. */
   cookies?: string[] | null;
+  /** The Cf-Access-Jwt-Assertion token. Defaults to the admin's; null omits it (signed out). */
+  accessToken?: string | null;
   origin?: string | null;
   secFetchSite?: string | null;
   env?: AppEnv["Bindings"];
@@ -337,9 +324,10 @@ interface CallOptions {
 async function call(path: string, options: CallOptions = {}): Promise<Response> {
   const { method = "POST", formToken = CSRF_RAW } = options;
   const signature = await hmacSha256Hex(CSRF_SECRET, CSRF_RAW);
-  const cookies = options.cookies === undefined ? [`__Host-csrf=${CSRF_RAW}.${signature}`, `__Host-gfsession=${SESSION_ID}`] : (options.cookies ?? []);
+  const cookies = options.cookies === undefined ? [`__Host-csrf=${CSRF_RAW}.${signature}`] : (options.cookies ?? []);
 
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> =
+    options.accessToken === undefined ? adminAccessHeaders() : options.accessToken === null ? {} : { [ACCESS_JWT_HEADER]: options.accessToken };
   if (cookies.length > 0) headers.Cookie = cookies.join("; ");
   if (options.origin !== null) headers.Origin = options.origin ?? ORIGIN;
   if (options.secFetchSite !== null) headers["Sec-Fetch-Site"] = options.secFetchSite ?? "same-origin";
@@ -884,7 +872,7 @@ describe("CSRF", () => {
       });
 
       it("refuses a request with no CSRF cookie at all", async () => {
-        const res = await call(path, { cookies: [`__Host-gfsession=${SESSION_ID}`] });
+        const res = await call(path, { cookies: [] });
 
         expect(res.status).toBe(403);
         expectNothingHappened();
@@ -916,29 +904,35 @@ describe("CSRF", () => {
 
 describe("auth", () => {
   for (const [label, path] of ROUTES) {
-    // requireAdminAuth redirects rather than 403s, and it redirects with a
-    // 302 -- the SAME status a successful press returns. Only the Location
-    // tells the two apart, so both are asserted: a regression that let an
-    // anonymous POST through would otherwise look identical to a success in
-    // a status-only test.
-    it(`sends an unauthenticated ${label} to sign-in without reaching the handler`, async () => {
-      const res = await call(path, { cookies: [`__Host-csrf=${CSRF_RAW}.${await hmacSha256Hex(CSRF_SECRET, CSRF_RAW)}`] });
+    // requireAdminAuth refuses with a 403 (the same status as a CSRF refusal)
+    // and never runs the handler. Each request below carries a valid CSRF
+    // cookie and token, so the only thing missing is the admin's Access
+    // token -- and the database and queues are asserted untouched, because a
+    // 403 answered after the work was done would look the same by status.
+    it(`refuses an unauthenticated ${label} without reaching the handler`, async () => {
+      const res = await call(path, { accessToken: null });
 
-      expect(res.status).toBe(302);
-      expect(res.headers.get("Location")).toBe(`/auth/?next=${encodeURIComponent(path)}`);
+      expect(res.status).toBe(403);
+      expect(res.headers.get("Location")).toBeNull();
       expectNothingHappened();
     });
 
-    // A cookie whose session KV entry is gone -- an expired or signed-out
-    // admin, which is the common case rather than the exotic one. Reaching
-    // the handler here would mean a stale cookie was as good as a session.
-    it(`sends a ${label} with a revoked session to sign-in`, async () => {
-      sessions.clear();
+    // A valid Access token for someone who is not on ADMIN_EMAILS: signed in
+    // to Access, but not the admin. Reaching the handler here would mean any
+    // Access identity was as good as the admin's.
+    it(`refuses a ${label} signed in as someone other than the admin`, async () => {
+      const res = await call(path, { accessToken: await signAccessJwt({ email: "someone@givefood.org.uk" }) });
 
-      const res = await call(path);
+      expect(res.status).toBe(403);
+      expectNothingHappened();
+    });
 
-      expect(res.status).toBe(302);
-      expect(res.headers.get("Location")).toBe(`/auth/?next=${encodeURIComponent(path)}`);
+    // An expired token -- the stale-credential case, which is the common one
+    // rather than the exotic one.
+    it(`refuses a ${label} with an expired Access token`, async () => {
+      const res = await call(path, { accessToken: await signAccessJwt({ exp: Math.floor(Date.now() / 1000) - 60 }) });
+
+      expect(res.status).toBe(403);
       expectNothingHappened();
     });
   }
@@ -966,7 +960,7 @@ describe("GET", () => {
     // browser prefetching this link, or anything replaying a URL out of a log,
     // would trigger a real crawl if the handler ever accepted the token from
     // anywhere but the form body -- the request carries the admin's own
-    // session and CSRF cookies, so nothing else stands in the way. Kills
+    // Access token and CSRF cookie, so nothing else stands in the way. Kills
     // csrf-token-also-accepted-from-query-string on the GET path, where
     // MUTANT csrf-skipped-on-GET's cousin would otherwise hide.
     it(`refuses a GET to ${label} even when the URL carries the real token`, async () => {

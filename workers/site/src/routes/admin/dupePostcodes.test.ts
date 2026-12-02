@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { serverTiming } from "../../middleware/serverTiming";
 import type { AppEnv } from "../../types";
+import { ACCESS_JWT_HEADER, accessEnv, adminAccessHeaders, signAccessJwt, strangerKeyPair } from "../../lib/adminAccess.testkit";
 
 // /admin/foodbanks/dupe_postcodes/ -- gfadmin/views.py:340-358
 // foodbanks_dupe_postcodes, registered gfadmin/urls/foodbanks.py:8.
@@ -37,8 +38,8 @@ import type { AppEnv } from "../../types";
 //
 // REAL EVERYTHING except the one thing that would import a 1.2MB build
 // artifact: real SQLite (node:sqlite, seeded from the migrations), the real
-// getDuplicatePostcodes, the real dbSession, the real requireAdminAuth over a
-// real KV-shaped store, the real issueCsrfToken, the real adminPageContext,
+// getDuplicatePostcodes, the real dbSession, the real requireAdminAuth
+// verifying a real RS256 Access token, the real issueCsrfToken, the real adminPageContext,
 // and the real adminApp router with its real route table. Only
 // @givefood/templates is stubbed -- `render` so the context handed to the
 // template is inspectable, and because loading it for real would pull in
@@ -51,7 +52,7 @@ import type { AppEnv } from "../../types";
 // worth naming, because each is a plausible edit rather than a contrived one:
 // the route path retyped with a hyphen, the registration deleted, registered
 // as .post, registered as BOTH get and post, adminApp's requireAdminAuth line
-// removed, the /auth/ redirect losing its ?next=, `groups` renamed to Django's
+// removed, the (since removed) /auth/ redirect losing its ?next=, `groups` renamed to Django's
 // own `dupes`, `truncated` hard-coded false, `limit` hard-coded, an explicit
 // limit passed, the section changed to "foodbanks", the page context no longer
 // spread in, the template name changed, c.html("") instead of the rendered
@@ -83,7 +84,9 @@ import type { AppEnv } from "../../types";
 //     deleted from either UNION branch (and TRIM relaxed within it),
 //     `render_time_ms` left unwired, the per-visitor flag moved onto the CSRF
 //     mint path, the CSRF cookie reuse branch dropped, and lib/adminAuth.ts's
-//     JSON.parse try/catch removed.
+//     JSON.parse try/catch removed (that was the KV session record's parse,
+//     since replaced by Cloudflare Access -- the auth tests below say what
+//     stands in for it now).
 //
 // The two left standing are EQUIVALENT mutants, not gaps: moving this route's
 // registration to the end of index.ts (nothing on /foodbanks/ shadows it, and
@@ -221,30 +224,18 @@ function d1Session(db: DatabaseSync) {
   return { prepare: (sql: string) => statement(sql, []), getBookmark: () => null };
 }
 
-// KV, in memory. Not a mock of logic: getAdminSession's contract is "the
-// session id from the __Host-gfsession cookie names a JSON blob in SESSIONS",
-// and this is that store, so lib/adminAuth.ts's cookie parsing, key naming,
-// JSON handling and expiry maths all run for real.
-function kvStore(entries: Record<string, string> = {}) {
-  const store = new Map<string, string>(Object.entries(entries));
-  return {
-    get: async (key: string) => store.get(key) ?? null,
-    put: async (key: string, value: string) => void store.set(key, value),
-    delete: async (key: string) => void store.delete(key),
-  };
-}
-
-// lib/adminAuth.ts:61,250 -- the cookie name and key prefix, spelled out here
-// so a change to either shows up as this file failing rather than as an admin
-// page that silently stops authenticating.
-const SESSION_COOKIE = "__Host-gfsession";
-const SESSION_ID = "test-session-id";
+// The signed-in admin as lib/adminAuth.ts derives it from a verified
+// Cloudflare Access token (Cf-Access-Jwt-Assertion, signed by the testkit's
+// key, so the signature, issuer, audience and allowlist checks all run for
+// real).
 const ADMIN = {
-  email: "me@jasoncartwright.com",
-  name: "Jason Cartwright",
+  email: "jason@givefood.org.uk",
+  name: "jason@givefood.org.uk",
   givenName: "Jason",
-  picture: "https://example.org/avatar.png",
+  picture: "",
 };
+
+const b64url = (text: string): string => btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
 const DUPE_PATH = "/admin/foodbanks/dupe_postcodes/";
 const STAMP = "2026-09-05 19:28:08.853000";
@@ -348,7 +339,7 @@ function seedDuplicatedPostcodes(count: number): void {
 // types app.request() as `Response | Promise<Response>`, which is not
 // assignable to Promise<Response> on its own.
 async function get(path = DUPE_PATH, headers: Record<string, string> = {}): Promise<Response> {
-  return app.request(path, { headers: { Cookie: `${SESSION_COOKIE}=${SESSION_ID}`, ...headers } }, env, execCtx);
+  return app.request(`https://www.givefood.org.uk${path}`, { headers: { ...adminAccessHeaders(), ...headers } }, env, execCtx);
 }
 
 // The context the handler handed the template -- what the admin's browser is
@@ -398,9 +389,7 @@ beforeEach(() => {
         return session;
       },
     },
-    SESSIONS: kvStore({
-      [`admin-session:${SESSION_ID}`]: JSON.stringify({ ...ADMIN, expiresAt: Date.now() + 12 * 60 * 60 * 1000 }),
-    }),
+    ...accessEnv,
     CSRF_SECRET: "test-secret",
     GMAP_STATIC_KEY: "static-key",
     GMAP_GEOCODE_KEY: "geocode-key",
@@ -454,7 +443,7 @@ describe("the route registration", () => {
   // to a POST is a refusal rather than a write. No CSRF token is involved
   // because there is no accepted mutating method to protect.
   it("refuses a POST, and runs no query on the way to refusing it", async () => {
-    const res = await app.request(DUPE_PATH, { method: "POST", headers: { Cookie: `${SESSION_COOKIE}=${SESSION_ID}` } }, env, execCtx);
+    const res = await app.request(`https://www.givefood.org.uk${DUPE_PATH}`, { method: "POST", headers: adminAccessHeaders() }, env, execCtx);
 
     expect(res.status).toBe(404);
     expect(mocks.renderCalls).toEqual([]);
@@ -473,47 +462,49 @@ describe("auth", () => {
   // ~6k rows (its comment refuses an index on the grounds that the page is
   // reached rarely), so a handler that ran before the auth check would let
   // anyone on the internet spend that scan at will.
-  it("redirects a request with no session cookie, and never touches the database", async () => {
-    const res = await app.request(DUPE_PATH, {}, env, execCtx);
+  it("refuses a request with no Access token, and never touches the database", async () => {
+    const res = await app.request(`https://www.givefood.org.uk${DUPE_PATH}`, {}, env, execCtx);
 
-    expect(res.status).toBe(302);
-    // Django stashed next_url in its session; the port carries it as a query
-    // param (middleware/adminAuth.ts:21-22), so the maintainer lands back on
-    // this page after signing in rather than on the admin index.
-    expect(res.headers.get("location")).toBe("/auth/?next=%2Fadmin%2Ffoodbanks%2Fdupe_postcodes%2F");
-    expect(mocks.renderCalls).toEqual([]);
+    expect(res.status).toBe(403);
+    expect(res.headers.get("location")).toBeNull();
+    // Only the site's 403 page is rendered -- never the dupe postcodes page.
+    expect(mocks.renderCalls.map((call) => call.template)).toEqual(["403.njk"]);
     expect(statements).toEqual([]);
   });
 
-  // The other half: a cookie is not a session. An expired or evicted KV entry
-  // (or a forged cookie value) must fail the same way, not fall through to a
-  // rendered page -- getAdminSession returns null on a KV miss and the
-  // middleware cannot tell the two cases apart, which is the intended shape.
-  it("redirects a cookie whose session is not in KV", async () => {
-    const res = await app.request(DUPE_PATH, { headers: { Cookie: `${SESSION_COOKIE}=not-a-real-session` } }, env, execCtx);
+  // The other half: a header is not a sign-in. A forged, expired or
+  // someone-else's token must fail the same way, not fall through to a
+  // rendered page -- getAdminSession returns null for all of them and the
+  // middleware cannot tell them apart, which is the intended shape.
+  it.each([
+    ["signed by a key Access never published", () => signAccessJwt({}, { privateKey: strangerKeyPair.privateKey })],
+    ["that has expired", () => signAccessJwt({ exp: 946684800 + 60 })],
+    ["for an address that is not the admin's", () => signAccessJwt({ email: "someone@givefood.org.uk" })],
+  ])("refuses a token %s", async (_label, token) => {
+    const res = await app.request(`https://www.givefood.org.uk${DUPE_PATH}`, { headers: { [ACCESS_JWT_HEADER]: await token() } }, env, execCtx);
 
-    expect(res.status).toBe(302);
-    expect(mocks.renderCalls).toEqual([]);
+    expect(res.status).toBe(403);
+    expect(mocks.renderCalls.map((call) => call.template)).toEqual(["403.njk"]);
     expect(statements).toEqual([]);
   });
 
-  // A session record KV holds but cannot be read: a truncated write, a
-  // half-migrated blob, anything that makes JSON.parse throw. It has to read
-  // as signed out, not as a 500 -- MUTANT lib/adminAuth.ts's try/catch
-  // removed survived the two tests above, since neither of them ever gets as
-  // far as parsing. routes/admin/auth.test.ts:459 owns the general claim;
-  // the reason to also make it here is the D1 one: an exception thrown after
-  // the auth gate but before the handler is the one failure mode that could
-  // still cost this page's two full scans, so the empty statement log is the
-  // assertion that matters again.
-  it("redirects a session record KV cannot parse, rather than 500ing", async () => {
-    env.SESSIONS = kvStore({ [`admin-session:${SESSION_ID}`]: "{not-json" }) as unknown as AppEnv["Bindings"]["SESSIONS"];
+  // A token whose payload is not JSON: anything that makes JSON.parse throw.
+  // It has to read as signed out, not as a 500. None of the tests above
+  // carries an unparseable token, so none of them reaches the parse at all.
+  // Two catches stand between it and a 500 -- verifyAccessJwt's own try/catch
+  // round the parse, and getAdminSession's catch round verifyAccessJwt -- so
+  // removing either ONE is an equivalent mutant; removing both is what this
+  // kills. The reason to make the claim here is the D1 one: an exception
+  // thrown after the auth gate but before the handler is the one failure mode
+  // that could still cost this page's two full scans, so the empty statement
+  // log is the assertion that matters again.
+  it("refuses a token it cannot parse, rather than 500ing", async () => {
+    const garbled = `${b64url(JSON.stringify({ alg: "RS256", kid: "test-access-kid", typ: "JWT" }))}.${b64url("{not-json")}.${b64url("not-a-signature")}`;
 
-    const res = await get();
+    const res = await get(DUPE_PATH, { [ACCESS_JWT_HEADER]: garbled });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe("/auth/?next=%2Fadmin%2Ffoodbanks%2Fdupe_postcodes%2F");
-    expect(mocks.renderCalls).toEqual([]);
+    expect(res.status).toBe(403);
+    expect(mocks.renderCalls.map((call) => call.template)).toEqual(["403.njk"]);
     expect(statements).toEqual([]);
   });
 });
@@ -676,7 +667,7 @@ describe("what reaches the template", () => {
   // canonical path and no Google keys, and admin.js throws ReferenceError on
   // the first button click (pageContext.ts:30-37 documents that failure).
   //
-  // admin_user in particular travels from the KV session through
+  // admin_user in particular travels from the verified Access token through
   // requireAdminAuth's c.set("adminUser") into the render context -- three
   // hops that only a request driven through the real middleware can exercise.
   it("spreads the shared admin page context in, including the signed-in user", async () => {
@@ -748,7 +739,7 @@ describe("what reaches the template", () => {
     expect(csrfCookie).toMatch(/^__Host-csrf=/);
     csrfIssued = undefined;
 
-    const second = await get(DUPE_PATH, { Cookie: `${SESSION_COOKIE}=${SESSION_ID}; ${csrfCookie}` });
+    const second = await get(DUPE_PATH, { Cookie: csrfCookie });
 
     expect(second.status).toBe(200);
     expect(second.headers.get("set-cookie") ?? "").not.toContain("__Host-csrf=");
@@ -874,7 +865,7 @@ describe("the ceiling is the module's, not the caller's", () => {
   // deliberately adds no index on either postcode column (dupePostcodes.ts
   // :24-27) on the grounds that this is a rarely-visited page doing two scans
   // over ~6k rows; a limit anyone can set turns that into a scan-and-render
-  // of unbounded size behind nothing but a session cookie, and D1 meters rows
+  // of unbounded size behind nothing but the admin's sign-in, and D1 meters rows
   // scanned.
   //
   // The bind parameter is asserted, not just the rendered `limit`: those are

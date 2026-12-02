@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { adminFoodbankUseAiDetail } from "./useAi";
 import { adminApp } from "./index";
 import { requireAdminAuth } from "../../middleware/adminAuth";
+import { ACCESS_JWT_HEADER, ADMIN_ACCESS_JWT, accessEnv, signAccessJwt } from "../../lib/adminAccess.testkit";
 import { hmacSha256Hex } from "../../lib/hmac";
 import type { AppEnv } from "../../types";
 
@@ -31,8 +32,9 @@ import type { AppEnv } from "../../types";
 // despite the name it calls no AI, it commits a value workers/jobs' check job
 // already found (the module's own header says so). The stubs are PURGE_Q.send
 // -- the one thing in reach that leaves the Worker, and stubbing it turns "the
-// public page was never purged" into a direct assertion -- and SESSIONS, a KV
-// namespace faked as a Map for the real-router block at the end.
+// public page was never purged" into a direct assertion. Sign-in is not faked:
+// the real-router block at the end sends a real Cloudflare Access token signed
+// with lib/adminAccess.testkit.ts's key.
 //
 // TWO ROUTERS, on purpose. Most tests go through the mirror built in
 // beforeEach, which registers this one handler with `app.all` so the GET tests
@@ -216,7 +218,6 @@ const ORIGIN = "https://www.givefood.org.uk";
 const CSRF_SECRET = "test-csrf-secret-not-a-real-one";
 const CSRF_RAW = "b".repeat(64);
 const SLUG = "salisbury";
-const SESSION_ID = "test-session-id";
 const NOT_FOUND_BODY = "the app's own 404 page";
 
 const execCtx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnException: () => {} } as unknown as ExecutionContext;
@@ -311,7 +312,6 @@ let db: DatabaseSync;
 let app: Hono<AppEnv>;
 let env: AppEnv["Bindings"];
 let purgeSend: ReturnType<typeof vi.fn>;
-let sessions: Map<string, string>;
 
 type FoodbankRowShape = Record<string, unknown> & { id: number; slug: string; name: string; modified: string; edited: string | null };
 
@@ -442,26 +442,11 @@ beforeEach(() => {
   seed(1, SLUG, "Salisbury", STORED);
   seed(2, NEIGHBOUR_SLUG, "Andover", NEIGHBOUR_STORED);
   purgeSend = vi.fn(async () => {});
-  // Keyed exactly as lib/adminAuth.ts:250's sessionKvKey() spells it -- a test
-  // that invented its own key would "prove" the gate rejects everything. Only
-  // the real-router block below reads this; the mirror app short-circuits the
-  // gate. expiresAt a full TTL ahead so getAdminSession()'s sliding refresh
-  // never fires and no test depends on the stub's put().
-  sessions = new Map([
-    [
-      `admin-session:${SESSION_ID}`,
-      JSON.stringify({ email: "someone@givefood.org.uk", name: "Some One", givenName: "Some", picture: "", expiresAt: Date.now() + 12 * 60 * 60 * 1000 }),
-    ],
-  ]);
-
   env = {
     DB: { withSession: () => d1Session(db) },
     CSRF_SECRET,
     PURGE_Q: { send: purgeSend },
-    SESSIONS: {
-      get: async (key: string) => sessions.get(key) ?? null,
-      put: async (key: string, value: string) => void sessions.set(key, value),
-    },
+    ...accessEnv,
   } as unknown as AppEnv["Bindings"];
 
   app = new Hono<AppEnv>();
@@ -471,12 +456,12 @@ beforeEach(() => {
   });
   // The real gate, mounted where routes/admin/index.ts:85 mounts it
   // (`adminApp.use("*", requireAdminAuth)`). Signed-in requests are handed the
-  // session the middleware would have resolved from KV; the auth block below
+  // session the middleware would have resolved from the Access token; the auth block below
   // routes through requireAdminAuth itself instead, which is the only way to
   // prove an anonymous POST never reaches the handler.
   app.use("*", async (c, next) => {
     if ((c.env as unknown as { __authenticated: boolean }).__authenticated) {
-      c.set("adminUser", { email: "someone@givefood.org.uk", name: "Some One", givenName: "Some", picture: "" });
+      c.set("adminUser", { email: "jason@givefood.org.uk", name: "jason@givefood.org.uk", givenName: "Jason", picture: "" });
       return next();
     }
     return requireAdminAuth(c, next);
@@ -1204,29 +1189,31 @@ describe("CSRF", () => {
 describe("auth", () => {
   const PATH = pathFor(SLUG, "phone_number");
 
-  // requireAdminAuth redirects rather than 403s, and it redirects with a 302 --
-  // the SAME status a successful press returns. Only the Location tells them
-  // apart, so both are asserted: a regression that let an anonymous POST
-  // through would otherwise look identical to a success in a status-only test.
-  it("sends an unauthenticated press to sign-in without reaching the handler", async () => {
+  // requireAdminAuth refuses with a 403 and no Location. The status alone is
+  // not the claim: the row read back unchanged and the purge never queued are
+  // what prove the handler did not run before the refusal.
+  it("refuses an unauthenticated press with a 403 without reaching the handler", async () => {
     const before = row();
 
     const res = await call({ authenticated: false });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe(`/auth/?next=${encodeURIComponent(PATH)}`);
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(row()).toEqual(before);
+    expect(purgeSend).not.toHaveBeenCalled();
   });
 
-  // A valid CSRF token is not a substitute for a session. Both gates, in the
+  // A valid CSRF token is not a substitute for the Access token. Both gates, in the
   // order production mounts them.
   it("refuses an anonymous press even when it carries a valid token", async () => {
     const before = row();
 
     const res = await call({ authenticated: false, formToken: CSRF_RAW });
 
-    expect(res.headers.get("Location")).toBe(`/auth/?next=${encodeURIComponent(PATH)}`);
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(row()).toEqual(before);
+    expect(purgeSend).not.toHaveBeenCalled();
   });
 });
 
@@ -1358,17 +1345,16 @@ function makeRealApp(): Hono<AppEnv> {
   return real;
 }
 
-/** A press through the real router, carrying a real KV-backed session rather than the mirror's short-circuit. */
-async function sendReal(path: string, opts: { method?: "GET" | "POST"; signedIn?: boolean } = {}): Promise<Response> {
+/** A press through the real router, carrying a real Cloudflare Access token rather than the mirror's short-circuit. */
+async function sendReal(path: string, opts: { method?: "GET" | "POST"; signedIn?: boolean; accessToken?: string } = {}): Promise<Response> {
   const { method = "POST", signedIn = true } = opts;
 
-  const cookies = [await csrfCookie()];
-  if (signedIn) cookies.push(`__Host-gfsession=${SESSION_ID}`);
   const headers: Record<string, string> = {
-    Cookie: cookies.join("; "),
+    Cookie: await csrfCookie(),
     Origin: ORIGIN,
     "Sec-Fetch-Site": "same-origin",
   };
+  if (signedIn) headers[ACCESS_JWT_HEADER] = opts.accessToken ?? ADMIN_ACCESS_JWT;
   let body: string | undefined;
   if (method === "POST") {
     headers["Content-Type"] = "application/x-www-form-urlencoded";
@@ -1382,8 +1368,8 @@ describe("the production route registration", () => {
   const REAL_PATH = pathFor(SLUG, "phone_number");
 
   // Path, method and BOTH param names at once, verified by the column rather
-  // than by the status: a 302 is what this route returns when it works and also
-  // what requireAdminAuth returns when it does not, and a 400 is what a renamed
+  // than by the status: a 302 is what this route returns when it works, a 403
+  // is what requireAdminAuth returns when it does not, and a 400 is what a renamed
   // `:field` produces. Only the stored value separates all three.
   it("answers a POST at the path foodbank_check.njk posts to, and stores the value", async () => {
     const res = await sendReal(REAL_PATH);
@@ -1418,32 +1404,30 @@ describe("the production route registration", () => {
 
   // THE GATE, on the real sub-app rather than on a copy of it. The token here
   // is perfectly valid, so the only thing that can stop the write is the
-  // session -- which makes this a test of `adminApp.use("*", requireAdminAuth)`
+  // missing Access token -- which makes this a test of `adminApp.use("*", requireAdminAuth)`
   // and not of verifyCsrf. Deleting that one line is a plausible edit (it looks
   // redundant next to the per-route checks) and it silently publishes every
   // write route in the admin.
-  it("never reaches the handler without a session, even with a valid token", async () => {
+  it("never reaches the handler without an Access token, even with a valid CSRF token", async () => {
     const before = row();
 
     const res = await sendReal(REAL_PATH, { signedIn: false });
 
-    expect(res.status).toBe(302);
-    // The full /admin/... path has to survive the sub-app's rebasing, or the
-    // admin comes back from Google to the wrong page.
-    expect(res.headers.get("Location")).toBe(`/auth/?next=${encodeURIComponent(REAL_PATH)}`);
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(row()).toEqual(before);
+    expect(purgeSend).not.toHaveBeenCalled();
   });
 
-  // A cookie is not a session: an expired or revoked id is simply absent from
-  // KV, which getAdminSession treats exactly as it treats no cookie at all.
-  it("never reaches the handler for a session id KV does not know", async () => {
+  // A token is not the admin: a genuine one Access issued for an address not
+  // on ADMIN_EMAILS is treated exactly as no token at all.
+  it("never reaches the handler with a valid Access token for a non-admin address", async () => {
     const before = row();
-    sessions.clear();
 
-    const res = await sendReal(REAL_PATH);
+    const res = await sendReal(REAL_PATH, { accessToken: await signAccessJwt({ email: "someone@givefood.org.uk" }) });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe(`/auth/?next=${encodeURIComponent(REAL_PATH)}`);
+    expect(res.status).toBe(403);
     expect(row()).toEqual(before);
+    expect(purgeSend).not.toHaveBeenCalled();
   });
 });

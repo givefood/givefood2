@@ -20,8 +20,8 @@ import type { AppEnv } from "../types";
 // middleware. The only fix is to keep these responses out of the cache.
 //
 // Applied to responses, not requests -- the header has to be on the way out,
-// including on the 302 that requireAdminAuth itself returns (a cached redirect
-// would be its own, milder bug).
+// including on the 403 that requireAdminAuth itself returns (a cached refusal
+// would lock the admin out of their own pages).
 //
 // The same reasoning covers two PUBLIC routes, which are not an access-control
 // problem but are the same root cause. GET /needs/at/<slug>/updates/confirm/

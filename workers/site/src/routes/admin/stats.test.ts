@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppEnv } from "../../types";
+import { ACCESS_JWT_HEADER, ADMIN_ACCESS_JWT, accessEnv, signAccessJwt, strangerKeyPair } from "../../lib/adminAccess.testkit";
 
 // routes/admin/stats.ts -- the six Settings-page stats reports
 // (gfadmin/views.py:2339-2535). Every one of them is a page whose entire
@@ -26,9 +27,7 @@ import type { AppEnv } from "../../types";
 // renaming /stats/editing/ to /stats/edits/, and adding a .post() beside the
 // graph page's .get() all survived the whole suite. All three fail now.
 //
-// TWO THINGS ARE FAKED, BOTH BECAUSE THEY LEAVE THE MACHINE:
-//   - the SESSIONS KV namespace requireAdminAuth reads, so "signed out" is a
-//     reachable state that can be asserted rather than assumed;
+// ONE THING IS FAKED, BECAUSE IT LEAVES THE MACHINE:
 //   - `render`, which is captured rather than executed. The context handed to
 //     admin/stats.njk IS the handler's output -- an ordered array of
 //     {label, value, raw} -- so asserting it directly says "this row, this
@@ -38,6 +37,11 @@ import type { AppEnv } from "../../types";
 //     by the template: "£1,234.57", "1,234.57 kg" and "Sept. 5, 2026,
 //     12:30 p.m." are this module's output, and a test that recomputed them
 //     with the same helpers would assert nothing.
+//
+// Sign-in is NOT faked: requireAdminAuth verifies a real Cloudflare Access
+// token signed with lib/adminAccess.testkit.ts's key, so "signed out" (no
+// token, or one Access would not have issued for the admin) is a reachable
+// state that can be asserted rather than assumed.
 //
 // WHAT THIS FILE IS NOT. packages/db/src/adminStats.test.ts already runs all
 // six queries against a real engine and asserts the raw counts, grams and
@@ -256,10 +260,10 @@ function d1Session(database: DatabaseSync): D1DatabaseSession {
 
 const ORIGIN = "https://www.givefood.org.uk";
 const CSRF_SECRET = "test-csrf-secret-not-a-real-one";
-const SESSION_COOKIE = "__Host-gfsession=test-session-id";
 
 let db: DatabaseSync;
-let signedIn: boolean;
+// The Cloudflare Access token the next request carries; null sends none.
+let accessToken: string | null;
 // Every `DB.withSession(mode)` the request made. Two separate claims read
 // this: that the 400 short-circuit in adminQuarterStats happens BEFORE any
 // database work (an empty array), and that every view opens its session
@@ -439,9 +443,9 @@ function seedWhatsapp(created: string): void {
 // is no POST route and no CSRF check here") and neither is checkable from a
 // router the test built for itself.
 //
-// Signed-in-ness is decided per REQUEST (the SESSIONS fake below reads the
-// `signedIn` flag when the middleware asks it), so one app instance is enough
-// and a test can still flip the flag between calls.
+// Signed-in-ness is decided per REQUEST (fetchPath sends whatever
+// `accessToken` holds at the time), so one app instance is enough and a test
+// can still change it between calls.
 // ---------------------------------------------------------------------------
 const app = new Hono<AppEnv>();
 app.use("*", async (c, next) => {
@@ -478,16 +482,7 @@ function env(): AppEnv["Bindings"] {
     CSRF_SECRET,
     GMAP_STATIC_KEY: "static-key",
     GMAP_GEOCODE_KEY: "geocode-key",
-    // getAdminSession hashes the cookie's session id into the KV key; this
-    // fake answers on ANY key, so no test has to reproduce that derivation --
-    // there is only ever one session in play. `signedIn` is the switch the
-    // auth tests flip. expiresAt is a full TTL ahead of now so the sliding
-    // refresh (adminAuth.ts:286-293) never fires.
-    SESSIONS: {
-      get: async () => (signedIn ? JSON.stringify({ email: "someone@givefood.org.uk", name: "Some One", givenName: "Some", picture: "", expiresAt: Date.now() + 12 * 60 * 60 * 1000 }) : null),
-      put: async () => {},
-      delete: async () => {},
-    },
+    ...accessEnv,
   } as unknown as AppEnv["Bindings"];
 }
 
@@ -495,7 +490,7 @@ const execCtx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnExcep
 
 async function fetchPath(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
-  if (signedIn) headers.set("Cookie", SESSION_COOKIE);
+  if (accessToken !== null) headers.set(ACCESS_JWT_HEADER, accessToken);
   return app.fetch(new Request(`${ORIGIN}${path}`, { ...init, headers }), env(), execCtx);
 }
 
@@ -564,7 +559,7 @@ beforeEach(() => {
   captured.length = 0;
   withSessionModes = [];
   nextId = 0;
-  signedIn = true;
+  accessToken = ADMIN_ACCESS_JWT;
 });
 
 // ===========================================================================
@@ -572,32 +567,51 @@ beforeEach(() => {
 // ===========================================================================
 // Six pages that count everything the charity holds, mounted behind one
 // middleware. The claim worth checking is not the status code but that the
-// handler never ran: a gate that redirected AFTER querying would still bill
+// handler never ran: a gate that refused AFTER querying would still bill
 // the read and still leak the shape of the data through timing.
+//
+// A refusal renders the site's 403 page through the same (captured) render(),
+// so "the handler never ran" is asserted as "403.njk is the ONLY template
+// rendered", never admin/stats.njk.
+function expectRefusedByGate(res: Response, body: string): void {
+  expect(res.status).toBe(403);
+  expect(res.headers.get("Location")).toBeNull();
+  expect(captured.map((call) => call.template)).toEqual(["403.njk"]);
+  expect(body).toBe(renderedBody("403.njk"));
+  expect(withSessionModes).toEqual([]);
+}
+
 describe("the admin auth gate", () => {
   const PATHS = [
-    // Second column is the whole `next` value, query string included:
-    // requireAdminAuth captures c.req.path + the query, matching what Django's
-    // LoginRequiredAccess stashed (request.get_full_path()), so a lapsed
-    // session returns the maintainer to this exact date range rather than to a
-    // reset one.
-    ["/admin/stats/quarter/?start=2026-07-01&end=2026-09-30", "%2Fadmin%2Fstats%2Fquarter%2F%3Fstart%3D2026-07-01%26end%3D2026-09-30"],
-    ["/admin/stats/orders/", "%2Fadmin%2Fstats%2Forders%2F"],
-    ["/admin/stats/editing/", "%2Fadmin%2Fstats%2Fediting%2F"],
-    ["/admin/stats/subscribers/", "%2Fadmin%2Fstats%2Fsubscribers%2F"],
-    ["/admin/stats/subscribers/graph/", "%2Fadmin%2Fstats%2Fsubscribers%2Fgraph%2F"],
-    ["/admin/stats/needs/", "%2Fadmin%2Fstats%2Fneeds%2F"],
+    "/admin/stats/quarter/?start=2026-07-01&end=2026-09-30",
+    "/admin/stats/orders/",
+    "/admin/stats/editing/",
+    "/admin/stats/subscribers/",
+    "/admin/stats/subscribers/graph/",
+    "/admin/stats/needs/",
   ] as const;
 
-  it.each(PATHS)("redirects %s to sign-in without touching the database", async (path, encoded) => {
-    signedIn = false;
+  it.each(PATHS)("refuses %s with a 403 without touching the database", async (path) => {
+    accessToken = null;
 
     const res = await fetchPath(path);
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe(`/auth/?next=${encoded}`);
-    expect(captured).toHaveLength(0);
-    expect(withSessionModes).toEqual([]);
+    expectRefusedByGate(res, await res.text());
+  });
+
+  // Signed out is not only "no token": a genuine Access token for somebody
+  // else, an expired one, and one signed by a key Access never published are
+  // all refusals that must stop at the gate the same way.
+  it.each([
+    ["another address's valid token", () => signAccessJwt({ email: "someone@givefood.org.uk" })],
+    ["an expired admin token", () => signAccessJwt({ exp: Math.floor(Date.now() / 1000) - 3600 })],
+    ["a forged admin token", () => signAccessJwt({}, { privateKey: strangerKeyPair.privateKey })],
+  ])("refuses %s without touching the database", async (_label, mint) => {
+    accessToken = await mint();
+
+    const res = await fetchPath("/admin/stats/orders/");
+
+    expectRefusedByGate(res, await res.text());
   });
 
   // The quarter report's 400 is raised before the auth-protected work, so it
@@ -605,12 +619,11 @@ describe("the admin auth gate", () => {
   // anonymous caller learns nothing about the shape of the query string,
   // including whether it was well formed.
   it("gates the quarter report's own 400 behind sign-in too", async () => {
-    signedIn = false;
+    accessToken = null;
 
     const res = await fetchPath("/admin/stats/quarter/");
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fstats%2Fquarter%2F");
+    expectRefusedByGate(res, await res.text());
   });
 });
 
@@ -673,19 +686,20 @@ describe("the read-only contract", () => {
   });
 
   // And signed OUT, the same POST is turned away by the gate BEFORE Hono gets
-  // as far as deciding there is no route -- 302, not 404. Worth pinning
+  // as far as deciding there is no route -- 403, not 404. Worth pinning
   // separately because it is the ordering that would matter on the day a POST
   // IS added here: an anonymous caller must not be able to tell a registered
   // admin route from an unregistered one, and adminApp.use("*", ...) running
   // ahead of routing is what guarantees that.
   it("turns an anonymous POST away at the gate rather than at the router", async () => {
-    signedIn = false;
+    accessToken = null;
 
     for (const path of STATS_PATHS) {
       const res = await fetchPath(path, { method: "POST", body: "start=2026-07-01" });
-      expect(res.status).toBe(302);
-      expect(res.headers.get("Location")).toContain("/auth/?next=");
+      expect(res.status).toBe(403);
+      expect(res.headers.get("Location")).toBeNull();
     }
+    expect(captured.map((call) => call.template)).toEqual(STATS_PATHS.map(() => "403.njk"));
     expect(withSessionModes).toEqual([]);
   });
 

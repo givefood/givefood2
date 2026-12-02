@@ -6,6 +6,7 @@ import type { AdminJobRow, AdminJobStatus } from "@givefood/db";
 import type { AppEnv } from "../../types";
 import { hmacSha256Hex } from "../../lib/hmac";
 import { requireAdminAuth } from "../../middleware/adminAuth";
+import { ACCESS_JWT_HEADER, TEST_ADMIN_EMAIL, accessEnv, adminAccessHeaders, signAccessJwt } from "../../lib/adminAccess.testkit";
 
 // WP 6.8's check page, which is the one admin screen whose GET is pure and
 // whose POST writes exactly one row -- so the failures it can have are all
@@ -222,7 +223,8 @@ function d1Session(db: DatabaseSync): D1DatabaseSession {
 const ORIGIN = "https://www.givefood.org.uk";
 const CSRF_SECRET = "test-csrf-secret-not-a-real-one";
 const CSRF_RAW = "b".repeat(64);
-const ADMIN_USER = { email: "someone@givefood.org.uk", name: "Some One", givenName: "Some", picture: "" };
+// What getAdminSession derives from the admin's Cloudflare Access token.
+const ADMIN_USER = { email: TEST_ADMIN_EMAIL, name: TEST_ADMIN_EMAIL, givenName: "Jason", picture: "" };
 
 // Frozen clock, so `created` is an exact string rather than "something near
 // now" -- the format is load-bearing (see the pyNow test below) and an
@@ -509,9 +511,12 @@ async function post(
     origin?: string | null;
     secFetchSite?: string | null;
     extra?: Record<string, string>;
+    /** sent as Cf-Access-Jwt-Assertion; only the auth tests' real gate reads it */
+    accessJwt?: string;
   } = {},
 ): Promise<Response> {
   const headers: Record<string, string> = { "Content-Type": "application/x-www-form-urlencoded" };
+  if (opts.accessJwt !== undefined) headers[ACCESS_JWT_HEADER] = opts.accessJwt;
   const cookie = opts.cookie === undefined ? await csrfCookie() : opts.cookie;
   if (cookie !== null) headers.Cookie = cookie;
   const origin = opts.origin === undefined ? ORIGIN : opts.origin;
@@ -555,9 +560,9 @@ beforeEach(() => {
   vi.stubGlobal("HTMLRewriter", CrudeHTMLRewriter);
   env = {
     DB: { withSession: () => d1Session(db) },
-    // Never reached unless a request carries an admin session cookie, which
-    // only the unauthenticated tests care about -- and those send none.
-    SESSIONS: { get: async () => null, put: async () => {} },
+    // Read only by the real requireAdminAuth in the auth tests; bound so a
+    // refusal there is about the request, not a Worker missing its settings.
+    ...accessEnv,
     JOBS_Q: { send: queueSend },
     CSRF_SECRET,
     GMAP_STATIC_KEY: "",
@@ -726,38 +731,70 @@ describe("auth", () => {
     app = buildApp({ auth: true });
   });
 
+  // The gate's refusal is the site's 403 page, which goes through the same
+  // (mocked) `render` -- so "the handler rendered nothing" is: every render
+  // call there was is the 403 page's.
+  function handlerRenders(): string[] {
+    return mocks.render.mock.calls.map(([template]) => template).filter((template) => template !== "403.njk");
+  }
+
   // A valid CSRF token is deliberately included: the point is that the
   // request never reaches the handler, not that it fails some later check.
-  it("bounces an unauthenticated POST to sign-in without writing anything", async () => {
+  it("refuses an unauthenticated POST with a 403 without writing anything", async () => {
     const res = await post("/admin/foodbank/salisbury/check/");
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Ffoodbank%2Fsalisbury%2Fcheck%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(jobRows()).toHaveLength(0);
     expect(queueSend).not.toHaveBeenCalled();
-    expect(mocks.render).not.toHaveBeenCalled();
+    expect(handlerRenders()).toEqual([]);
   });
 
-  it("bounces an unauthenticated GET before it renders anything", async () => {
+  // Signed in to Access, but not as the admin, or with a token that has run
+  // out (an hour past, well outside verifyAccessJwt's 60s clock-skew
+  // allowance): each is refused exactly like no token at all.
+  it.each([
+    ["another address's valid token", { email: "someone@givefood.org.uk" }],
+    ["the admin's expired token", { exp: Math.floor(NOW.getTime() / 1000) - 3600 }],
+  ] as const)("refuses a POST carrying %s without writing anything", async (_label, claims) => {
+    const res = await post("/admin/foodbank/salisbury/check/", { accessJwt: await signAccessJwt(claims) });
+
+    expect(res.status).toBe(403);
+    expect(jobRows()).toHaveLength(0);
+    expect(queueSend).not.toHaveBeenCalled();
+    expect(handlerRenders()).toEqual([]);
+  });
+
+  it("refuses an unauthenticated GET before it renders anything", async () => {
     seedJob({ id: "job-done", result: CHECK_RESULT });
 
     const res = await get("/admin/foodbank/salisbury/check/");
 
-    expect(res.status).toBe(302);
-    expect(mocks.render).not.toHaveBeenCalled();
+    expect(res.status).toBe(403);
+    expect(handlerRenders()).toEqual([]);
   });
 
   // The poll target is under the same gate. It leaks less than the page, but
-  // a job's status, kind, target and error are still admin data, and htmx
-  // following an unauthenticated redirect would replace the fragment with a
-  // sign-in page.
-  it("bounces an unauthenticated poll of the job status endpoint", async () => {
+  // a job's status, kind, target and error are still admin data.
+  it("refuses an unauthenticated poll of the job status endpoint", async () => {
     seedJob({ id: "job-queued", status: "queued" });
 
     const res = await get("/admin/job/job-queued/");
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fjob%2Fjob-queued%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
+    expect(handlerRenders()).toEqual([]);
+  });
+
+  // The control for the refusals above: the same real gate with the admin's
+  // token lets the poll through, so a gate that refused everyone would fail.
+  it("lets the admin's Access token through to the job status endpoint", async () => {
+    seedJob({ id: "job-queued", status: "queued" });
+
+    const res = await get("/admin/job/job-queued/", adminAccessHeaders());
+
+    expect(res.status).toBe(200);
+    expect((lastRender().context.job as AdminJobRow).id).toBe("job-queued");
   });
 });
 

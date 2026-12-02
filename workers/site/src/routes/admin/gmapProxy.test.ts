@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adminApp } from "./index";
 import type { AppEnv } from "../../types";
+import { ACCESS_JWT_HEADER, ADMIN_ACCESS_JWT, accessEnv, signAccessJwt, strangerKeyPair } from "../../lib/adminAccess.testkit";
 
 // routes/admin/gmapProxy.ts -- the CORS shim behind admin.js's "Lookup
 // Location" and "Lookup Donation Point" buttons, driven here through its
@@ -40,10 +41,11 @@ import type { AppEnv } from "../../types";
 // the secret is on the upstream URL, a client-supplied `key` is not, and an
 // injected `fields=` / `pagetoken=` / `location=` never leaves the machine.
 //
-// MOCKED: `fetch` (the only thing that leaves the machine) and the SESSIONS
-// KV the auth gate reads. The router, requireAdminAuth and the handler are
-// the shipped implementations. D1 is a REAL in-memory SQLite behind a real
-// binding -- not because this handler queries it (it must not), but so that
+// MOCKED: `fetch` (the only thing that leaves the machine) and the DATA KV
+// namespace (a Map). The admin is signed in with a real Cloudflare Access
+// token (lib/adminAccess.testkit.ts); the router, requireAdminAuth, the token
+// verification and the handler are the shipped implementations. D1 is a REAL
+// in-memory SQLite behind a real binding -- not because this handler queries it (it must not), but so that
 // "this route touches no database" is a measurement instead of an
 // assumption: if a future edit adds a query it will really run, against real
 // rows, and the counts below will move.
@@ -53,7 +55,6 @@ import type { AppEnv } from "../../types";
 // ---------------------------------------------------------------------------
 
 const ORIGIN = "https://www.givefood.org.uk";
-const SESSION_ID = "test-admin-session-id";
 
 // Shaped like a Google key so a leak into a response body or an error string
 // is recognisable in a diff, but not one -- the point of the whole module is
@@ -157,7 +158,7 @@ function d1Session(db: DatabaseSync): D1DatabaseSession {
   return { prepare: (sql: string) => statement(sql, []), getBookmark: () => null } as unknown as D1DatabaseSession;
 }
 
-/** The one KV namespace the auth gate reads. */
+/** The DATA KV namespace -- the store nearest to hand for a lookup cache. */
 function fakeKv() {
   const store = new Map<string, string>();
   return {
@@ -189,7 +190,7 @@ app.onError((err, c) => c.text(`five hundred: ${(err as Error).message}`, 500));
 const execCtx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnException: () => {} } as unknown as ExecutionContext;
 
 let db: DatabaseSync;
-let sessions: ReturnType<typeof fakeKv>;
+let dataKv: ReturnType<typeof fakeKv>;
 let withSession: ReturnType<typeof vi.fn>;
 let fetchMock: ReturnType<typeof vi.fn>;
 let upstreamCalls: { url: URL; init: RequestInit | undefined }[];
@@ -198,7 +199,8 @@ let reply: (url: URL) => Response | Promise<Response>;
 function env(overrides: Record<string, unknown> = {}): AppEnv["Bindings"] {
   return {
     DB: { withSession },
-    SESSIONS: sessions,
+    DATA: dataKv,
+    ...accessEnv,
     GMAP_PLACES_KEY: PLACES_KEY,
     GMAP_STATIC_KEY: "",
     GMAP_GEOCODE_KEY: "",
@@ -219,20 +221,7 @@ beforeEach(() => {
   db.prepare("INSERT INTO foodbank (id, name, slug, modified) VALUES (?, ?, ?, ?)").run(2, "Sid Valley", "sid-valley", "2026-01-02T00:00:00");
   withSession = vi.fn(() => d1Session(db));
 
-  sessions = fakeKv();
-  // A live admin session exactly as lib/adminAuth.ts createSession() writes
-  // one. expiresAt a full TTL out so getAdminSession's sliding refresh does
-  // not fire and add an incidental SESSIONS.put to every request.
-  sessions.store.set(
-    `admin-session:${SESSION_ID}`,
-    JSON.stringify({
-      email: "someone@givefood.org.uk",
-      name: "Some One",
-      givenName: "Some",
-      picture: "",
-      expiresAt: Date.now() + 12 * 60 * 60 * 1000,
-    }),
-  );
+  dataKv = fakeKv();
 
   upstreamCalls = [];
   // Default: any outbound call is a test bug. Individual tests install a
@@ -254,14 +243,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** Signed in, unless `cookie` says otherwise. */
+/** Signed in as the admin, unless `signedIn` is false or `token` names another
+ *  Access token to send instead. */
 async function get(
   path: string,
-  options: { cookie?: string; env?: Record<string, unknown>; headers?: Record<string, string> } = {},
+  options: { signedIn?: boolean; token?: string; env?: Record<string, unknown>; headers?: Record<string, string> } = {},
 ): Promise<Response> {
-  const cookie = options.cookie ?? `__Host-gfsession=${SESSION_ID}`;
+  const auth: Record<string, string> = options.signedIn === false ? {} : { [ACCESS_JWT_HEADER]: options.token ?? ADMIN_ACCESS_JWT };
   return app.fetch(
-    new Request(`${ORIGIN}${path}`, { method: "GET", headers: { Cookie: cookie, ...options.headers } }),
+    new Request(`${ORIGIN}${path}`, { method: "GET", headers: { ...auth, ...options.headers } }),
     env(options.env),
     execCtx,
   );
@@ -290,36 +280,45 @@ describe("adminGmapProxy -- reaching the handler", () => {
   // for free by the Worker. Django's version has exactly that property, and
   // only its own login middleware stands in front of it.
   it("never reaches Google without a session", async () => {
-    const res = await get("/admin/proxy/gmaps/textsearch/?query=Tesco", { cookie: "" });
+    const res = await get("/admin/proxy/gmaps/textsearch/?query=Tesco", { signedIn: false });
 
-    expect(res.status).toBe(302);
-    // ?query= rides along in `next`: requireAdminAuth captures c.req.path plus
-    // the query string, as Django's request.get_full_path() did.
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fproxy%2Fgmaps%2Ftextsearch%2F%3Fquery%3DTesco");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(withSession).not.toHaveBeenCalled();
   });
 
   // The gate runs before the :type union is checked, so an unauthenticated
   // caller cannot even use the 404-vs-503 difference to learn which types
   // exist or whether the key is configured.
   it("answers a signed-out request the same way whatever the type", async () => {
-    const bad = await get("/admin/proxy/gmaps/nearbysearch/?query=Tesco", { cookie: "" });
-    expect(bad.status).toBe(302);
-    expect(bad.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fproxy%2Fgmaps%2Fnearbysearch%2F%3Fquery%3DTesco");
+    const bad = await get("/admin/proxy/gmaps/nearbysearch/?query=Tesco", { signedIn: false });
+    const good = await get("/admin/proxy/gmaps/textsearch/?query=Tesco", { signedIn: false });
+    expect(bad.status).toBe(403);
+    expect(good.status).toBe(403);
+    expect(bad.headers.get("Content-Type")).toBe(good.headers.get("Content-Type"));
+    // The 403 page names the request path (its canonical link), so the bodies
+    // are compared with the one differing path segment normalised.
+    expect((await bad.text()).replaceAll("nearbysearch", ":type")).toBe((await good.text()).replaceAll("textsearch", ":type"));
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  // A cookie is not a session. Sign-out and expiry both work by dropping the
-  // KV entry (lib/adminAuth.ts revokeAdminSession), leaving the browser
-  // holding a cookie that still looks valid -- and a stale tab retrying a
-  // lookup is exactly how a revoked admin would keep spending the key.
-  it("never reaches Google for a session cookie KV no longer knows", async () => {
-    sessions.store.clear();
-    const res = await get("/admin/proxy/gmaps/textsearch/?query=Tesco");
-
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fproxy%2Fgmaps%2Ftextsearch%2F%3Fquery%3DTesco");
+  // A token is not a session. A stale tab retrying a lookup with an expired
+  // Access token, a validly signed token for someone who is not the admin,
+  // and one signed with a key Access never published are each how the key
+  // could be spent by someone it was not meant for.
+  it("never reaches Google for an expired, wrong-identity or forged Access token", async () => {
+    for (const token of [
+      await signAccessJwt({ exp: Math.floor(Date.now() / 1000) - 3600 }),
+      await signAccessJwt({ email: "someone@givefood.org.uk" }),
+      await signAccessJwt({}, { privateKey: strangerKeyPair.privateKey }),
+    ]) {
+      const res = await get("/admin/proxy/gmaps/textsearch/?query=Tesco", { token });
+      expect(res.status).toBe(403);
+      expect(res.headers.get("Location")).toBeNull();
+    }
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(withSession).not.toHaveBeenCalled();
   });
 
   // Django's re_path (gfadmin/urls/core.py:20) restricts the type in the URL
@@ -361,7 +360,7 @@ describe("adminGmapProxy -- reaching the handler", () => {
     const res = await app.fetch(
       new Request(`${ORIGIN}/admin/proxy/gmaps/textsearch/?query=Tesco`, {
         method: "POST",
-        headers: { Cookie: `__Host-gfsession=${SESSION_ID}`, "Content-Type": "application/x-www-form-urlencoded" },
+        headers: { [ACCESS_JWT_HEADER]: ADMIN_ACCESS_JWT, "Content-Type": "application/x-www-form-urlencoded" },
         body: "query=Tesco",
       }),
       env(),
@@ -668,25 +667,32 @@ describe("adminGmapProxy -- the parameter allowlist", () => {
   // Forwarding the inbound headers is the reflex move when a proxy misbehaves
   // ("pass the User-Agent through"), it looks harmless, and the original file
   // asserted only that `init.signal` existed -- so it survived all 40 tests.
-  // What it actually does is hand Google the admin's `__Host-gfsession`
-  // cookie, i.e. a live admin session credential for givefood.org.uk, on
-  // every lookup button press. The session cookie is HttpOnly and SameSite,
-  // so this is the one route by which it could ever reach a third party.
+  // What it actually does is hand Google the admin's Cf-Access-Jwt-Assertion
+  // header (and Access's cookie with it), i.e. a live admin credential for
+  // givefood.org.uk, on every lookup button press. Access attaches that
+  // header only on the way into this Worker, so this is the one route by
+  // which it could ever reach a third party.
   //
   // The recorded init is asserted whole rather than header by header, because
   // the danger is not a specific header but the habit of forwarding: a body,
   // a method, or `credentials` appearing here would each be their own version
   // of the same mistake.
-  it("sends Google nothing of the admin's own request -- no cookie, no headers at all", async () => {
+  it("sends Google nothing of the admin's own request -- no token, no cookie, no headers at all", async () => {
     reply = () => googleJson(TEXTSEARCH_BODY);
     await get("/admin/proxy/gmaps/textsearch/?query=Tesco", {
-      headers: { Authorization: "Bearer an-admin-token", "X-Forwarded-For": "203.0.113.7", "User-Agent": "Mozilla/5.0 (admin's laptop)" },
+      headers: {
+        Cookie: "CF_Authorization=not-a-real-access-cookie",
+        Authorization: "Bearer an-admin-token",
+        "X-Forwarded-For": "203.0.113.7",
+        "User-Agent": "Mozilla/5.0 (admin's laptop)",
+      },
     });
 
     const init = upstreamCalls[0]!.init;
     expect(Object.keys(init ?? {})).toEqual(["signal"]);
     // Named explicitly so a failure says what leaked, not just "extra key".
     const forwarded = new Headers((init?.headers as HeadersInit | undefined) ?? {});
+    expect(forwarded.get(ACCESS_JWT_HEADER)).toBeNull();
     expect(forwarded.get("cookie")).toBeNull();
     expect(forwarded.get("authorization")).toBeNull();
   });
@@ -793,11 +799,11 @@ describe("adminGmapProxy -- passing Google's response through", () => {
   // module's own name invites it. This endpoint is same-origin by
   // construction: admin.js fetches it from a givefood.org.uk admin page, so
   // it has never needed a CORS header, and adding one advertises an
-  // authenticated, Google-billing endpoint to every other origin. The session
-  // cookie is SameSite=Lax (lib/adminAuth.ts:305), so a cross-origin caller
-  // would not carry it today -- which makes this a widening to refuse now
-  // rather than a live hole, and exactly the kind that gets added by
-  // accident and never noticed.
+  // authenticated, Google-billing endpoint to every other origin. Cloudflare
+  // Access stands in front of /admin/* and a cross-origin caller has to get
+  // past it first -- which makes this a widening to refuse now rather than a
+  // known live hole, and exactly the kind that gets added by accident and
+  // never noticed.
   it("advertises no CORS access to any other origin", async () => {
     reply = () => googleJson(TEXTSEARCH_BODY);
     const res = await get("/admin/proxy/gmaps/textsearch/?query=Tesco", { headers: { Origin: "https://evil.example" } });
@@ -941,28 +947,24 @@ describe("adminGmapProxy -- no side-channel writes", () => {
   });
 
   // D1 is not the only store a "let's not pay Google twice for the same
-  // lookup" edit could reach for, and KV is the nearer one -- the SESSIONS
-  // binding is already in scope here because the auth gate reads it.
+  // lookup" edit could reach for, and KV is the nearer one -- the DATA
+  // binding is in scope on every request.
   //
-  // MUTANT KILLED: `await c.env.SESSIONS.put("gmap:" + upstream, body)` on the
-  // success path. It survived the original file, and it is worse than a
-  // wasted write: `upstream` has the Places secret on it, so a cache keyed by
-  // the outbound URL persists the secret into a KV namespace whose entries
-  // are listable and dumpable with `wrangler kv key list` -- the one place
-  // this module's whole design says the key must never end up. The assertion
-  // is on `put` (and `delete`) only, because `get` is the auth gate doing its
-  // job on every request.
-  //
-  // The fixture session is written with a full TTL left precisely so
-  // getAdminSession()'s sliding refresh does not fire and put a write here
-  // that this test would then have to tolerate.
+  // MUTANT KILLED (originally against the since-removed SESSIONS binding):
+  // `await c.env.DATA.put("gmap:" + upstream, body)` on the success path. It
+  // is worse than a wasted write: `upstream` has the Places secret on it, so a
+  // cache keyed by the outbound URL persists the secret into a KV namespace
+  // whose entries are listable and dumpable with `wrangler kv key list` --
+  // the one place this module's whole design says the key must never end up.
+  // The auth gate no longer reads KV at all, so `get` is asserted too.
   it("writes nothing to KV -- no lookup cache keyed by a URL carrying the secret", async () => {
     reply = () => googleJson(TEXTSEARCH_BODY);
     const res = await get("/admin/proxy/gmaps/textsearch/?query=Tesco");
 
     expect(res.status).toBe(200);
-    expect(sessions.put).not.toHaveBeenCalled();
-    expect(sessions.delete).not.toHaveBeenCalled();
-    expect([...sessions.store.keys()]).toEqual([`admin-session:${SESSION_ID}`]);
+    expect(dataKv.put).not.toHaveBeenCalled();
+    expect(dataKv.delete).not.toHaveBeenCalled();
+    expect(dataKv.get).not.toHaveBeenCalled();
+    expect([...dataKv.store.keys()]).toEqual([]);
   });
 });

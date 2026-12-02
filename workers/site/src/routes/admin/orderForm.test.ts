@@ -6,6 +6,7 @@ import { adminOrderForm } from "./orderForm";
 import { requireAdminAuth } from "../../middleware/adminAuth";
 import { hmacSha256Hex } from "../../lib/hmac";
 import type { AppEnv } from "../../types";
+import { ACCESS_JWT_HEADER, accessEnv, adminAccessHeaders, signAccessJwt } from "../../lib/adminAccess.testkit";
 
 // gfadmin/views.py:455-491 order_form + givefood/forms.py:189-210 OrderForm,
 // as ported to routes/admin/orderForm.ts.
@@ -433,13 +434,9 @@ function env(): AppEnv["Bindings"] {
     DB: { withSession: () => d1Session(db) },
     CSRF_SECRET,
     GEMINI_API_KEY: "test-gemini-key",
-    SESSIONS: {
-      get: async () => null,
-      put: async () => {},
-      delete: async () => {},
-    },
     GMAP_STATIC_KEY: "",
     GMAP_GEOCODE_KEY: "",
+    ...accessEnv,
   } as unknown as AppEnv["Bindings"];
 }
 
@@ -451,7 +448,7 @@ function buildApp(): Hono<AppEnv> {
   const app = new Hono<AppEnv>();
   app.use("*", async (c, next) => {
     c.set("requestStartTime", performance.now());
-    c.set("adminUser", { email: "someone@givefood.org.uk", name: "Some One", givenName: "Some", picture: "" });
+    c.set("adminUser", { email: "jason@givefood.org.uk", name: "jason@givefood.org.uk", givenName: "Jason", picture: "" });
     await next();
   });
   app.get("/admin/order/new/", adminOrderForm);
@@ -1998,10 +1995,12 @@ describe("adminOrderForm POST -- CSRF", () => {
 
 // The gate is routes/admin/index.ts:83's `adminApp.use("*", requireAdminAuth)`,
 // not anything inside this handler -- so the real middleware is mounted here
-// rather than trusted. givefood/middleware.py's LoginRequiredAccess is what it
-// ports.
+// rather than trusted. It verifies the Cloudflare Access token in the
+// Cf-Access-Jwt-Assertion header (signed here by the testkit's key) and
+// answers anything else with a 403 -- never a redirect -- without running the
+// handler.
 describe("adminOrderForm -- authentication", () => {
-  function unauthenticatedApp(): Hono<AppEnv> {
+  function gatedApp(): Hono<AppEnv> {
     const app = new Hono<AppEnv>();
     app.use("*", async (c, next) => {
       c.set("requestStartTime", performance.now());
@@ -2014,21 +2013,24 @@ describe("adminOrderForm -- authentication", () => {
     return app;
   }
 
-  it("bounces an unauthenticated GET to the sign-in flow", async () => {
-    const res = await unauthenticatedApp().fetch(new Request(`${ORIGIN}/admin/order/new/`), env(), execCtx);
+  it("lets the admin's Access token through to the form", async () => {
+    const res = await gatedApp().fetch(new Request(`${ORIGIN}/admin/order/new/`, { headers: adminAccessHeaders() }), env(), execCtx);
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Forder%2Fnew%2F");
+    expect(res.status).toBe(200);
   });
 
-  // The assertion that matters: a valid CSRF pair is not a substitute for a
-  // session, and the request must not reach the handler at all.
-  it("bounces an unauthenticated POST without writing anything", async () => {
-    seedOrder({ id: 55, order_id: "gf-salisbury-tesco-2026-02-10" });
-    const before = onlyOrder();
-    const signature = await hmacSha256Hex(CSRF_SECRET, CSRF_RAW);
+  it("refuses an unauthenticated GET with a 403, not a redirect", async () => {
+    const res = await gatedApp().fetch(new Request(`${ORIGIN}/admin/order/new/`), env(), execCtx);
 
-    const res = await unauthenticatedApp().fetch(
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
+  });
+
+  // A valid CSRF pair travels with each of these, and every one must still be
+  // stopped before the handler.
+  async function postEdit(accessHeaders: Record<string, string>): Promise<Response> {
+    const signature = await hmacSha256Hex(CSRF_SECRET, CSRF_RAW);
+    return gatedApp().fetch(
       new Request(`${ORIGIN}/admin/order/gf-salisbury-tesco-2026-02-10/edit/`, {
         method: "POST",
         headers: {
@@ -2036,15 +2038,48 @@ describe("adminOrderForm -- authentication", () => {
           Cookie: `__Host-csrf=${CSRF_RAW}.${signature}`,
           Origin: ORIGIN,
           "Sec-Fetch-Site": "same-origin",
+          ...accessHeaders,
         },
         body: new URLSearchParams({ ...TYPED, csrf_token: CSRF_RAW }).toString(),
       }),
       env(),
       execCtx,
     );
+  }
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Forder%2Fgf-salisbury-tesco-2026-02-10%2Fedit%2F");
+  // The assertion that matters: a valid CSRF pair is not a substitute for
+  // being signed in, and the request must not reach the handler at all.
+  it("refuses an unauthenticated POST without writing anything", async () => {
+    seedOrder({ id: 55, order_id: "gf-salisbury-tesco-2026-02-10" });
+    const before = onlyOrder();
+
+    const res = await postEdit({});
+
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
+    expect(onlyOrder()).toEqual(before);
+    expect(adminJobs()).toHaveLength(0);
+    expect(geminiFetch).not.toHaveBeenCalled();
+  });
+
+  it("refuses a POST carrying a valid Access token for an address that is not the admin's, without writing anything", async () => {
+    seedOrder({ id: 55, order_id: "gf-salisbury-tesco-2026-02-10" });
+    const before = onlyOrder();
+
+    const res = await postEdit({ [ACCESS_JWT_HEADER]: await signAccessJwt({ email: "someone@givefood.org.uk" }) });
+
+    expect(res.status).toBe(403);
+    expect(onlyOrder()).toEqual(before);
+    expect(adminJobs()).toHaveLength(0);
+  });
+
+  it("refuses a POST carrying an expired admin Access token, without writing anything", async () => {
+    seedOrder({ id: 55, order_id: "gf-salisbury-tesco-2026-02-10" });
+    const before = onlyOrder();
+
+    const res = await postEdit({ [ACCESS_JWT_HEADER]: await signAccessJwt({ exp: Math.floor(Date.now() / 1000) - 3600 }) });
+
+    expect(res.status).toBe(403);
     expect(onlyOrder()).toEqual(before);
     expect(adminJobs()).toHaveLength(0);
   });

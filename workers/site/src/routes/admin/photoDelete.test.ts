@@ -7,6 +7,7 @@ import { adminApp } from "./index";
 import { requireAdminAuth } from "../../middleware/adminAuth";
 import { hmacSha256Hex } from "../../lib/hmac";
 import type { AppEnv } from "../../types";
+import { ACCESS_JWT_HEADER, ADMIN_ACCESS_JWT, accessEnv, signAccessJwt } from "../../lib/adminAccess.testkit";
 
 // gfadmin/views.py:1877-1913 photo_delete, as ported. One button on the
 // photos tab, and it is the only destructive control on that tab -- it takes
@@ -36,9 +37,9 @@ import type { AppEnv } from "../../types";
 //      invisible from this end, so the fixture seeds a SECOND food bank with
 //      its own photos and flags and every delete test asserts they are
 //      untouched.
-//   3. THE REFUSALS DON'T REFUSE. A 403, a 404 or a sign-in redirect that
-//      still deleted the R2 object would be strictly worse than no check at
-//      all, because the photo is gone and the metadata says it is not. Every
+//   3. THE REFUSALS DON'T REFUSE. A 403 or a 404 that still deleted the R2
+//      object would be strictly worse than no check at all, because the
+//      photo is gone and the metadata says it is not. Every
 //      rejection test therefore asserts the surviving row and the empty R2
 //      delete log as well as the status.
 //
@@ -58,11 +59,11 @@ import type { AppEnv } from "../../types";
 // the internet). The `production route registration` block at the end sends
 // through `adminApp` itself and is what kills them. getFoodbankBySlug,
 // getOwnedPhoto, deletePlacePhoto, clearPlaceHasPhoto and verifyCsrf are all
-// the shipped implementations running their real SQL and real HMAC. The only
-// stubs are the three bindings that would otherwise leave the machine:
-// SESSIONS (a KV namespace, a Map), DB (SQLite behind D1's async statement
-// surface) and MEDIA (an R2 bucket, a list of the keys it was asked to
-// delete).
+// the shipped implementations running their real SQL and real HMAC, and the
+// gate verifies a real RS256 Cloudflare Access token
+// (lib/adminAccess.testkit.ts). The only stubs are the two bindings that would
+// otherwise leave the machine: DB (SQLite behind D1's async statement surface)
+// and MEDIA (an R2 bucket, a list of the keys it was asked to delete).
 //
 // WHAT THIS BUTTON MEANS is documented at photoDelete.ts:13-27 and not
 // re-argued here: in Django it is a cache bust, because photo.delete() leaves
@@ -186,16 +187,10 @@ function d1Session(db: DatabaseSync): D1DatabaseSession {
 const ORIGIN = "https://www.givefood.org.uk";
 const CSRF_SECRET = "test-csrf-secret-not-a-real-one";
 const CSRF_RAW = "d".repeat(64);
-// Keyed exactly as lib/adminAuth.ts:250 sessionKvKey() spells it, and read
-// from the cookie lib/adminAuth.ts:61 names. A test that invented either would
-// "prove" the auth gate rejects everything.
-const SESSION_ID = "test-session-id";
-const SESSION_COOKIE = "__Host-gfsession";
 
 const execCtx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnException: () => {} } as unknown as ExecutionContext;
 
 let db: DatabaseSync;
-let sessions: Map<string, string>;
 // Every key MEDIA.delete() was called with, in order. The R2 object is the
 // half of this delete that cannot be undone -- placephoto can be re-inserted
 // from Google, an admin's mistaken press cannot un-bill it -- so "which keys,
@@ -364,14 +359,6 @@ beforeEach(() => {
   seedPlaces();
   seedPhotos();
   r2Deletes = [];
-  sessions = new Map([
-    [
-      `admin-session:${SESSION_ID}`,
-      // expiresAt a full TTL ahead keeps getAdminSession()'s sliding-window
-      // refresh from firing, so nothing here depends on the KV stub's put().
-      JSON.stringify({ email: "someone@givefood.org.uk", name: "Some One", givenName: "Some", picture: "", expiresAt: Date.now() + 12 * 60 * 60 * 1000 }),
-    ],
-  ]);
 });
 
 interface RequestOptions {
@@ -382,8 +369,8 @@ interface RequestOptions {
   csrfCookieRaw?: string | null;
   /** Overrides the cookie's signature, to forge one that will not verify. */
   csrfCookieSignature?: string;
-  /** `null` omits `__Host-gfsession`, i.e. an anonymous visitor. */
-  sessionId?: string | null;
+  /** The Cf-Access-Jwt-Assertion token; defaults to the admin's. `null` omits it, i.e. a signed-out visitor. */
+  accessToken?: string | null;
   origin?: string | null;
   secFetchSite?: string | null;
   /** `true` sends the `HX-Request: true` htmx sends; a string sends that value. */
@@ -445,7 +432,7 @@ async function send(path: string, options: RequestOptions = {}): Promise<Respons
     csrfField = CSRF_RAW,
     csrfCookieRaw = CSRF_RAW,
     csrfCookieSignature,
-    sessionId = SESSION_ID,
+    accessToken = ADMIN_ACCESS_JWT,
     origin = ORIGIN,
     secFetchSite = "same-origin",
     hx = false,
@@ -455,13 +442,13 @@ async function send(path: string, options: RequestOptions = {}): Promise<Respons
   } = options;
 
   const cookies: string[] = [];
-  if (sessionId !== null) cookies.push(`${SESSION_COOKIE}=${sessionId}`);
   if (csrfCookieRaw !== null) {
     const signature = csrfCookieSignature ?? (await hmacSha256Hex(CSRF_SECRET, csrfCookieRaw));
     cookies.push(`__Host-csrf=${csrfCookieRaw}.${signature}`);
   }
 
   const headers: Record<string, string> = { "Content-Type": "application/x-www-form-urlencoded" };
+  if (accessToken !== null) headers[ACCESS_JWT_HEADER] = accessToken;
   if (cookies.length) headers.Cookie = cookies.join("; ");
   if (origin !== null) headers.Origin = origin;
   if (secFetchSite !== null) headers["Sec-Fetch-Site"] = secFetchSite;
@@ -471,10 +458,7 @@ async function send(path: string, options: RequestOptions = {}): Promise<Respons
 
   const env = {
     DB: { withSession: () => d1Session(db) },
-    SESSIONS: {
-      get: async (key: string) => sessions.get(key) ?? null,
-      put: async (key: string, value: string) => void sessions.set(key, value),
-    },
+    ...accessEnv,
     MEDIA: {
       delete: async (key: string) => {
         if (r2Fails) throw new Error("R2 unavailable");
@@ -1011,25 +995,32 @@ describe("adminPhotoDelete -- the gate in front of it", () => {
   // The CSRF token here is perfectly valid, so the auth gate is the only thing
   // that can stop the delete -- which makes this a test of the gate rather
   // than of the token.
-  it("never reaches the handler without a session", async () => {
-    const res = await send(deleteUrl(PHOTO.wilton), { sessionId: null });
+  it("never reaches the handler without an Access token", async () => {
+    const res = await send(deleteUrl(PHOTO.wilton), { accessToken: null });
 
-    expect(res.status).toBe(302);
-    // The full /admin/... path has to survive the sub-app's rebasing, or the
-    // admin is sent to the wrong page after signing in.
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Ffoodbank%2Fsalisbury%2Fphoto%2F9002%2Fdelete%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(photoIds()).toEqual(EVERY_PHOTO_ID);
     expect(r2Deletes).toEqual([]);
   });
 
-  // A cookie is not a session. An expired or revoked session id is simply
-  // absent from KV and getAdminSession returns null for it -- the same outcome
-  // as no cookie, asserted separately because "we found a cookie" is exactly
-  // the shortcut a future refactor might take.
-  it("never reaches the handler for a session id KV does not know", async () => {
-    const res = await send(deleteUrl(PHOTO.wilton), { sessionId: "not-a-real-session" });
+  // A header is not a session. A token for someone other than the admin, an
+  // expired one, or one signed by a key Access never published all make
+  // getAdminSession return null -- the same outcome as no header, asserted
+  // separately because "we found a header" is exactly the shortcut a future
+  // refactor might take.
+  it("never reaches the handler for a valid Access token belonging to someone else", async () => {
+    const res = await send(deleteUrl(PHOTO.wilton), { accessToken: await signAccessJwt({ email: "someone@givefood.org.uk" }) });
 
-    expect(res.status).toBe(302);
+    expect(res.status).toBe(403);
+    expect(photoIds()).toEqual(EVERY_PHOTO_ID);
+    expect(r2Deletes).toEqual([]);
+  });
+
+  it("never reaches the handler for an expired Access token", async () => {
+    const res = await send(deleteUrl(PHOTO.wilton), { accessToken: await signAccessJwt({ exp: Math.floor(Date.now() / 1000) - 60 }) });
+
+    expect(res.status).toBe(403);
     expect(photoIds()).toEqual(EVERY_PHOTO_ID);
     expect(r2Deletes).toEqual([]);
   });
@@ -1263,13 +1254,13 @@ describe("adminPhotoDelete -- the production route registration", () => {
 
   // The real `use("*", requireAdminAuth)`, not a re-declared one. The CSRF
   // token is entirely valid here, so the gate is the only thing that can stop
-  // the delete, and the row is read back because a 302 that had already
+  // the delete, and the row is read back because a refusal that had already
   // dropped the R2 object is precisely the failure this exists to catch.
   it("puts the real admin gate in front of it", async () => {
-    const res = await send(deleteUrl(PHOTO.wilton), { sessionId: null, router: "real" });
+    const res = await send(deleteUrl(PHOTO.wilton), { accessToken: null, router: "real" });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Ffoodbank%2Fsalisbury%2Fphoto%2F9002%2Fdelete%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(photoIds()).toEqual(EVERY_PHOTO_ID);
     expect(r2Deletes).toEqual([]);
   });

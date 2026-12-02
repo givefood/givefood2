@@ -8,6 +8,7 @@ import * as templates from "@givefood/templates";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../../index";
 import type { AppEnv } from "../../types";
+import { ACCESS_JWT_HEADER, TEST_ADMIN_EMAIL, accessEnv, adminAccessHeaders, signAccessJwt } from "../../lib/adminAccess.testkit";
 
 // routes/admin/settings.ts -- /admin/settings/, ported from gfadmin/views.py's
 // settings() (2747-2764).
@@ -38,8 +39,10 @@ import type { AppEnv } from "../../types";
 // APPEND_SLASH fallback and the real no-store middleware are all in the path;
 // real Nunjucks templates; real in-memory SQLite built from the real
 // migrations. Mocked: only what leaves the machine or has no local
-// implementation -- the SESSIONS/DATA KV namespaces (Maps) and global fetch,
-// which is stubbed to THROW because this page must make no outbound call.
+// implementation -- the DATA KV namespace (a Map) and global fetch, which is
+// stubbed to THROW because this page must make no outbound call. The admin is
+// signed in with a real Cloudflare Access token (lib/adminAccess.testkit.ts),
+// verified by the real lib/adminAuth.ts.
 //
 // NOT REPEATED HERE: clearCache.test.ts already drives each of the four
 // ?cache= outcomes out of adminClearCache and follows the redirect into this
@@ -85,9 +88,7 @@ import type { AppEnv } from "../../types";
 //     missing, wrong, or from another origin"
 
 const ORIGIN = "https://www.givefood.org.uk";
-const SESSION_ID = "test-admin-session-id";
-const ADMIN_EMAIL = "someone@givefood.org.uk";
-const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const ADMIN_EMAIL = TEST_ADMIN_EMAIL;
 
 type Bindable = null | number | bigint | string | Uint8Array;
 
@@ -136,7 +137,6 @@ let statements: string[];
 let withSessionCalls: number;
 let kv: Map<string, string>;
 let kvWrites: string[];
-let sessionKv: Map<string, string>;
 let fetchMock: ReturnType<typeof vi.fn>;
 
 function env(overrides: Record<string, unknown> = {}): AppEnv["Bindings"] {
@@ -146,11 +146,6 @@ function env(overrides: Record<string, unknown> = {}): AppEnv["Bindings"] {
         withSessionCalls++;
         return d1Session(db, statements);
       },
-    },
-    SESSIONS: {
-      get: async (key: string) => sessionKv.get(key) ?? null,
-      put: async (key: string, value: string) => void sessionKv.set(key, value),
-      delete: async (key: string) => void sessionKv.delete(key),
     },
     DATA: {
       get: async (key: string) => kv.get(key) ?? null,
@@ -167,20 +162,9 @@ function env(overrides: Record<string, unknown> = {}): AppEnv["Bindings"] {
     GMAP_STATIC_KEY: "gmap-static-key-not-a-real-one",
     GMAP_GEOCODE_KEY: "gmap-geocode-key-not-a-real-one",
     SITE_DOMAIN: ORIGIN,
+    ...accessEnv,
     ...overrides,
   } as unknown as AppEnv["Bindings"];
-}
-
-/** A live admin session, exactly as lib/adminAuth.ts createSession() writes
- *  one. `expiresAt` is a full TTL from whatever "now" currently is -- which
- *  matters because half this file runs under a faked clock: seeded from the
- *  real clock and then read from 2027, getAdminSession's sliding refresh would
- *  fire and add an incidental SESSIONS.put to every request. */
-function seedSession(): void {
-  sessionKv.set(
-    `admin-session:${SESSION_ID}`,
-    JSON.stringify({ email: ADMIN_EMAIL, name: "Some One", givenName: "Some", picture: "", expiresAt: Date.now() + SESSION_TTL_MS }),
-  );
 }
 
 beforeEach(() => {
@@ -190,8 +174,6 @@ beforeEach(() => {
   withSessionCalls = 0;
   kv = new Map();
   kvWrites = [];
-  sessionKv = new Map();
-  seedSession();
   // Nothing on this page may leave the machine. An outbound call added here
   // fails loudly rather than silently costing a subrequest on every visit to
   // the admin's most-used page.
@@ -214,6 +196,9 @@ interface Fetched {
 interface RequestOptions {
   method?: string;
   signedIn?: boolean;
+  /** The Cf-Access-Jwt-Assertion value to send in place of the admin's own
+   *  token, for the refusal cases. Ignored when `signedIn` is false. */
+  accessToken?: string;
   /** The signed `__Host-csrf` value a browser would already be holding from an
    *  earlier admin page -- the returning-visitor path, which lib/csrf.ts
    *  treats completely differently from a first visit. */
@@ -235,7 +220,10 @@ interface RequestOptions {
 async function request(path: string, opts: RequestOptions = {}): Promise<Fetched> {
   const headers: Record<string, string> = {};
   const cookies: string[] = [];
-  if (opts.signedIn !== false) cookies.push(`__Host-gfsession=${SESSION_ID}`);
+  if (opts.signedIn !== false) {
+    Object.assign(headers, adminAccessHeaders());
+    if (opts.accessToken !== undefined) headers[ACCESS_JWT_HEADER] = opts.accessToken;
+  }
   if (opts.csrfCookie) cookies.push(`__Host-csrf=${opts.csrfCookie}`);
   if (cookies.length) headers.Cookie = cookies.join("; ");
   if (opts.body !== undefined) {
@@ -315,7 +303,6 @@ function hubLinks(html: string): string[] {
 async function atDate(isoDate: string, fn: () => Promise<void>): Promise<void> {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(`${isoDate}T12:00:00.000Z`));
-  seedSession(); // re-stamped against the faked clock -- see seedSession's note
   try {
     await fn();
   } finally {
@@ -341,19 +328,41 @@ describe("adminSettings -- reaching the page", () => {
   // particular page is the admin's index of everything dangerous -- the Clear
   // Cache button, the Query Console, the subscriber list -- and the nav it
   // renders leaks the signed-in admin's email address.
-  it("sends an unauthenticated visitor to sign in, and renders nothing", async () => {
+  it("refuses an unauthenticated visitor with a 403, and renders nothing", async () => {
     const { res, body } = await request("/admin/settings/", { signedIn: false });
 
-    expect(res.status).toBe(302);
-    // The path travels as a query param, so the admin lands back on Settings
-    // after Google rather than on /admin/.
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fsettings%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(body).not.toContain("DANGER ZONE");
     expect(body).not.toContain(ADMIN_EMAIL);
     // adminPageContext mints a CSRF token for every page it builds, and that
     // token is what the Clear Cache button submits. A gate that ran AFTER the
     // handler would show up here as a token issued to an anonymous request.
     expect(res.headers.get("Set-Cookie")).toBeNull();
+    // Refused before the handler: no database session opened, nothing written.
+    expect(withSessionCalls).toBe(0);
+    expect(statements).toEqual([]);
+    expect(kvWrites).toEqual([]);
+  });
+
+  // The same refusal for a token that is present but not good enough: one
+  // validly signed for another address, and the admin's own once expired.
+  it("refuses a valid Access token for another address, or an expired one, and renders nothing", async () => {
+    for (const accessToken of [
+      await signAccessJwt({ email: "someone@givefood.org.uk" }),
+      await signAccessJwt({ exp: Math.floor(Date.now() / 1000) - 3600 }),
+    ]) {
+      const { res, body } = await request("/admin/settings/", { accessToken });
+
+      expect(res.status).toBe(403);
+      expect(res.headers.get("Location")).toBeNull();
+      expect(body).not.toContain("DANGER ZONE");
+      expect(body).not.toContain(ADMIN_EMAIL);
+      expect(res.headers.get("Set-Cookie")).toBeNull();
+    }
+    expect(withSessionCalls).toBe(0);
+    expect(statements).toEqual([]);
+    expect(kvWrites).toEqual([]);
   });
 
   // A DELIBERATE NARROWING, not parity. routes/admin/index.ts:91 is

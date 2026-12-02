@@ -5,6 +5,7 @@ import { getSlugRedirectMap } from "@givefood/db";
 import { adminSlugRedirectForm, adminSlugRedirectsList } from "./slugRedirect";
 import { requireAdminAuth } from "../../middleware/adminAuth";
 import { hmacSha256Hex } from "../../lib/hmac";
+import { ACCESS_JWT_HEADER, ADMIN_ACCESS_JWT, accessEnv, signAccessJwt, strangerKeyPair } from "../../lib/adminAccess.testkit";
 import type { AppEnv } from "../../types";
 
 // The two handlers behind gfadmin/views.py:2276-2308, driven the way a
@@ -12,10 +13,11 @@ import type { AppEnv } from "../../types";
 // 225-229 (including the requireAdminAuth the whole sub-app is gated by), the
 // real handlers, the real parseAdminFields, the real lib/csrf, the real
 // Nunjucks templates and a real in-memory SQLite built from
-// migrations/0016_slugredirect.sql. Nothing is faked except the two bindings
-// that genuinely leave the machine -- D1 (node:sqlite behind the same
-// Sessions-API shim donationPoint.test.ts uses) and the SESSIONS KV namespace
-// (a Map that stores what it is given).
+// migrations/0016_slugredirect.sql. Nothing is faked except D1, the binding
+// that genuinely leaves the machine (node:sqlite behind the same Sessions-API
+// shim donationPoint.test.ts uses). Signed-in requests carry a real RS256
+// Cloudflare Access token from lib/adminAccess.testkit.ts, verified by the
+// production code path.
 //
 // WHY A ROUTE-LEVEL FILE WHEN packages/db/src/slugRedirects.test.ts EXISTS.
 // That file proves the five statements do what they say against a real
@@ -93,14 +95,6 @@ function d1Session(db: DatabaseSync): D1DatabaseSession {
 const ORIGIN = "https://www.givefood.org.uk";
 const CSRF_SECRET = "test-csrf-secret-not-a-real-one";
 const CSRF_RAW = "a".repeat(64);
-// lib/adminAuth.ts:61 and :250-252 -- the cookie the session id travels in
-// and the key it is stored under. Spelled out rather than imported because
-// both are private to that module; if either changes, the sign-in tests in
-// auth.test.ts fail first and this file's constants follow.
-const SESSION_COOKIE = "__Host-gfsession";
-const SESSION_ID = "test-session-id";
-const SESSION_TTL_SECONDS = 12 * 60 * 60;
-
 const execCtx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnException: () => {} } as unknown as ExecutionContext;
 
 // Django's `str(datetime)` -- "YYYY-MM-DD HH:MM:SS.ffffff", which is what the
@@ -118,7 +112,6 @@ const T = {
 };
 
 let db: DatabaseSync;
-let sessions: Map<string, string>;
 let app: Hono<AppEnv>;
 let env: AppEnv["Bindings"];
 // Every message routes/admin/slugRedirect.ts enqueued, in order. A save has
@@ -164,32 +157,10 @@ beforeEach(() => {
   db.exec(SCHEMA);
   preparedSql.length = 0;
 
-  // A real (in-memory) KV namespace rather than a vi.fn(), for the same
-  // reason auth.test.ts uses one: requireAdminAuth's answer is a claim about
-  // storage, and "the unauthenticated request never reached the handler" is
-  // only worth asserting if the authenticated one demonstrably did.
-  sessions = new Map<string, string>();
-  sessions.set(
-    `admin-session:${SESSION_ID}`,
-    // expiresAt a full TTL out, so getAdminSession's sliding-refresh branch
-    // (lib/adminAuth.ts:286-293) does not fire and rewrite KV mid-test.
-    JSON.stringify({
-      email: "someone@givefood.org.uk",
-      name: "Some One",
-      givenName: "Some",
-      picture: "",
-      expiresAt: Date.now() + SESSION_TTL_SECONDS * 1000,
-    }),
-  );
-
   purged = [];
   env = {
     DB: { withSession: () => d1Session(db) },
-    SESSIONS: {
-      get: async (key: string) => sessions.get(key) ?? null,
-      put: async (key: string, value: string) => void sessions.set(key, value),
-      delete: async (key: string) => void sessions.delete(key),
-    },
+    ...accessEnv,
     CSRF_SECRET,
     GMAP_STATIC_KEY: "",
     GMAP_GEOCODE_KEY: "",
@@ -211,8 +182,10 @@ interface Sent {
 }
 
 interface Options {
-  /** Omit the session cookie entirely -- an anonymous request. */
+  /** Send no Access token at all -- an anonymous request. */
   anonymous?: boolean;
+  /** Send this Access token instead of the admin's. */
+  accessToken?: string;
   /** The value of the hidden csrf_token field; omit the field with null. */
   csrfToken?: string | null;
   /** Send no __Host-csrf cookie at all. */
@@ -230,7 +203,6 @@ interface Options {
 
 function cookieHeader(signedCsrf: string, options: Options): string | undefined {
   const parts: string[] = [];
-  if (!options.anonymous) parts.push(`${SESSION_COOKIE}=${SESSION_ID}`);
   if (!options.noCsrfCookie) parts.push(`__Host-csrf=${options.csrfCookie ?? signedCsrf}`);
   return parts.length ? parts.join("; ") : undefined;
 }
@@ -242,6 +214,7 @@ async function send(method: "GET" | "POST", path: string, fields: Record<string,
   if (secFetchSite) headers["Sec-Fetch-Site"] = secFetchSite;
   const cookie = cookieHeader(signedCsrf, options);
   if (cookie) headers["Cookie"] = cookie;
+  if (!options.anonymous) headers[ACCESS_JWT_HEADER] = options.accessToken ?? ADMIN_ACCESS_JWT;
 
   let body: string | undefined;
   if (method === "POST") {
@@ -1406,22 +1379,22 @@ describe("authentication", () => {
   // two handlers carry no auth check of their own, so the gate is the mount,
   // and a route registered outside adminApp would be world-writable with
   // nothing failing.
-  it("bounces an anonymous GET to sign-in without rendering the list", async () => {
+  it("refuses an anonymous GET with a 403 without rendering the list", async () => {
     seedFiveRenames();
 
     const { res, html } = await get("/admin/slug-redirects/", { anonymous: true });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fslug-redirects%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(html).not.toContain("durham");
   });
 
-  it("bounces an anonymous GET of the edit form, which would otherwise leak the row", async () => {
+  it("refuses an anonymous GET of the edit form, which would otherwise leak the row", async () => {
     seedFiveRenames();
 
     const { res, html } = await get("/admin/slug-redirect/4/edit/", { anonymous: true });
 
-    expect(res.status).toBe(302);
+    expect(res.status).toBe(403);
     expect(html).not.toContain("epsom");
   });
 
@@ -1434,8 +1407,8 @@ describe("authentication", () => {
 
     const { res } = await post("/admin/slug-redirect/new/", { old_slug: "wolverhampton", new_slug: "wolves" }, { anonymous: true });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toBe("/auth/?next=%2Fadmin%2Fslug-redirect%2Fnew%2F");
+    expect(res.status).toBe(403);
+    expect(res.headers.get("Location")).toBeNull();
     expect(wholeTable()).toEqual(before);
   });
 
@@ -1443,20 +1416,34 @@ describe("authentication", () => {
     seedFiveRenames();
     const before = wholeTable();
 
-    await post("/admin/slug-redirect/4/edit/", { old_slug: "epsom", new_slug: "hijacked" }, { anonymous: true });
+    const { res } = await post("/admin/slug-redirect/4/edit/", { old_slug: "epsom", new_slug: "hijacked" }, { anonymous: true });
 
+    expect(res.status).toBe(403);
     expect(wholeTable()).toEqual(before);
   });
 
-  // A session cookie whose id is not in KV is not a session. Pinned because
-  // "the cookie exists" is the check a shortcut would make.
-  it("refuses a session cookie KV has never heard of", async () => {
-    sessions.clear();
+  // A token in the header is not a session unless it verifies and names the
+  // admin. Pinned because "the header exists" is the check a shortcut would
+  // make.
+  it.each([
+    ["a valid token for another address", () => signAccessJwt({ email: "someone@givefood.org.uk" })],
+    ["an expired admin token", () => signAccessJwt({ exp: 946684801 })],
+    ["an admin token signed with a key Access never published", () => signAccessJwt({}, { privateKey: strangerKeyPair.privateKey })],
+  ])("refuses %s, and writes nothing", async (_label, mint) => {
+    seedFiveRenames();
+    const before = wholeTable();
+    const accessToken = await mint();
+    preparedSql.length = 0;
 
-    const { res } = await get("/admin/slug-redirects/");
+    const list = await get("/admin/slug-redirects/", { accessToken });
+    const save = await post("/admin/slug-redirect/new/", { old_slug: "wolverhampton", new_slug: "wolves" }, { accessToken });
 
-    expect(res.status).toBe(302);
-    expect(res.headers.get("Location")).toContain("/auth/");
+    expect(list.res.status).toBe(403);
+    expect(list.html).not.toContain("durham");
+    expect(save.res.status).toBe(403);
+    // Neither handler ran: not one statement against the table was prepared.
+    expect(preparedSql.filter((sql) => sql.includes("slugredirect"))).toEqual([]);
+    expect(wholeTable()).toEqual(before);
   });
 });
 
