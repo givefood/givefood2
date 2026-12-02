@@ -25,6 +25,9 @@ export async function deleteFoodbankCascade(session: Session, foodbankId: number
     session.prepare("DELETE FROM foodbankdiscrepancy WHERE foodbank_id = ?").bind(foodbankId),
     session.prepare("DELETE FROM charityyear WHERE foodbank_id = ?").bind(foodbankId),
     session.prepare("DELETE FROM crawlitem WHERE foodbank_id = ?").bind(foodbankId),
+    // The review queue's proposals go with it: foodbank.id is reused (no
+    // AUTOINCREMENT), and a new food bank must not inherit them.
+    session.prepare("DELETE FROM review_item WHERE foodbank_id = ?").bind(foodbankId),
     session.prepare("UPDATE orders SET foodbank_id = NULL WHERE foodbank_id = ?").bind(foodbankId),
     session.prepare("DELETE FROM foodbank WHERE id = ?").bind(foodbankId),
   ]);

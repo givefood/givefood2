@@ -36,7 +36,7 @@ export interface AdminFieldSpec {
 // givefood/const/general.py:4-13.
 const COUNTRIES = ["England", "Wales", "Scotland", "Northern Ireland", "Isle of Man", "Jersey", "Guernsey"] as const;
 // givefood/const/general.py:37-42.
-const FOODBANK_NETWORKS = ["Trussell", "IFAN", "Independent"] as const;
+export const FOODBANK_NETWORKS = ["Trussell", "IFAN", "Independent"] as const;
 // givefood/const/general.py:73-99 DONATION_POINT_COMPANIES, in the source
 // order -- general.py:100 builds DONATION_POINT_COMPANIES_CHOICES straight
 // from this list, so it is also the dropdown's order. Not free text:
