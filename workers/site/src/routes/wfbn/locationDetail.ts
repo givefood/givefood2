@@ -254,5 +254,21 @@ export async function wfbnFoodbankDonationpointOpeninghours(c: Context<AppEnv>):
     locale,
   );
   c.header("X-Robots-Tag", "noindex");
+  // A SHORT TTL OF ITS OWN, because this body depends on the clock. The
+  // Open/Closed tag flips at the store's opening and closing times and the
+  // seven rows start at today, so this is the one response under
+  // /needs/at/<slug>/ that goes stale without anyone editing anything.
+  // Without these headers pageCacheControl gave it the food bank pages' edge
+  // week plus a week of stale-while-revalidate, which a fb-<slug> purge
+  // cannot help with because nothing about the food bank changed. In a
+  // colo where the fragment is requested rarely, the next visitor got
+  // whatever was rendered last time, up to a fortnight old: Tesco Caterham
+  // showed "Closed" with Thursday at the top on a Wednesday at 11:36
+  // (2 Dec 2026), a copy rendered between midnight and 6 AM on a Thursday.
+  // No stale-while-revalidate either, since a stale copy is the bug. A
+  // minute keeps the tag close to the real clock; the fragment is one
+  // indexed query, so the extra renders cost little.
+  c.header("Cache-Control", "public, max-age=60");
+  c.header("CDN-Cache-Control", "public, max-age=60");
   return c.html(html);
 }

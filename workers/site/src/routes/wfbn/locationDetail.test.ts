@@ -1689,18 +1689,21 @@ describe("wfbnFoodbankDonationpointOpeninghours", () => {
     expect(html).toContain('<span class="tag is-success is-pulled-right">Open</span>');
   });
 
-  // SUSPECT, PINNED. Django gave this fragment @cache_page(SECONDS_IN_HOUR);
-  // middleware/pageCacheControl.ts has no rule for it, so it falls through to
-  // the day-long default -- 24x Django's shared TTL on the one response whose
-  // contents change at midnight, when its first row stops being today. The page
-  // that embeds it re-fetches every 3600s (data-update), which is the number
-  // that was chosen to match. Not this module's decision (the TTL table lives
-  // in that middleware), recorded here because this is the response it is
-  // wrong for.
-  it("is cached for a day rather than Django's hour (suspect, pinned)", async () => {
+  // THE FRAGMENT SETS ITS OWN TTL: a minute, browser and edge, with no
+  // stale-while-revalidate. Django gave it @cache_page(SECONDS_IN_HOUR); this
+  // used to fall through pageCacheControl to the food bank pages' day (and a
+  // week plus a week's stale window at the edge), on the one response whose
+  // contents change with the clock -- the Open/Closed tag at opening and
+  // closing time, the first row at midnight. A rarely requested copy was
+  // served days old: Tesco Caterham showed a Thursday-night "Closed" on a
+  // Wednesday morning (2 Dec 2026). Shorter than Django's hour on purpose,
+  // so the tag is never an hour wrong either side of opening time. The
+  // fb-<slug> Cache-Tag is still applied by middleware/cacheTag.ts.
+  it("is cached for a minute, with no stale window", async () => {
     const res = await get("/needs/at/salisbury/donationpoint/tesco-extra/openinghours/");
 
-    expect(res.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=86400");
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=60");
+    expect(res.headers.get("CDN-Cache-Control")).toBe("public, max-age=60");
     expect(res.headers.get("Cache-Tag")).toBe("fb-salisbury");
   });
 
