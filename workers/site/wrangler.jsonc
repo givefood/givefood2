@@ -203,8 +203,10 @@
     // so a deploy without them locks the admin rather than opening it. From
     // Zero Trust -> Settings -> Team name, and the application's Overview ->
     // Application Audience (AUD) Tag.
-    "ACCESS_TEAM_DOMAIN": "",
-    "ACCESS_AUD": "",
+    // Application: "Give Food admin" (id 17ea8e4a-1cc3-4d43-a6dd-71f4859c65e9),
+    // covering www and beta /admin, one-time PIN only, allow jason@givefood.org.uk.
+    "ACCESS_TEAM_DOMAIN": "jasoncartwright.cloudflareaccess.com",
+    "ACCESS_AUD": "8b115cad380260ea72b484a5928c046cf9c749b8c474667e4e9ef9a8509d2ad1",
     "TURNSTILE_SITEKEY": "0x4AAAAAAABxtIRWlPcEGwhj",
     // /admin/jobs/'s queue-depth panel (lib/queueBacklog.ts). A plain var,
     // not a secret -- it is an account identifier, it is already in plain
