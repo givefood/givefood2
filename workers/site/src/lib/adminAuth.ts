@@ -35,10 +35,6 @@ export const ADMIN_EMAILS: readonly string[] = ["jason@givefood.org.uk"];
 
 export const ACCESS_JWT_HEADER = "Cf-Access-Jwt-Assertion";
 
-// Access's own sign-out path, served by Access on every protected hostname.
-// It clears the CF_Authorization cookie for the application.
-export const ACCESS_LOGOUT_PATH = "/cdn-cgi/access/logout";
-
 export interface AdminSessionData {
   email: string;
   name: string;

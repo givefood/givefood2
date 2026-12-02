@@ -921,7 +921,7 @@ describe("adminMap -- the admin chrome", () => {
     const { body } = await getMap();
 
     expect(body).toContain(ADMIN_EMAIL);
-    expect(body).toContain('<a href="/auth/sign-out/">Sign out</a>');
+    expect(body).toContain('<a href="/cdn-cgi/access/logout">Sign out</a>');
   });
 
   // In Django this URL is an orphan: `grep -rn "admin:map"` across the Django

@@ -85,7 +85,6 @@ import { gfdashHeatmap } from "./routes/dashboards/heatmap";
 import { gfdashPricePerCalorie } from "./routes/dashboards/pricePerCalorie";
 import { gfdashPricePerItemCategory } from "./routes/dashboards/pricePerItemCategory";
 import { writeIndex, writeConstituency, writeConstituencyByCode, writeEmail, writeSend, writeDone } from "./routes/write";
-import { adminSignIn, adminSignOut } from "./routes/admin/auth";
 import { adminApp, adminIndex } from "./routes/admin";
 import { gone } from "./routes/notPortedYet";
 import { tryAppendSlashRedirect } from "./lib/appendSlash";
@@ -130,8 +129,8 @@ app.use("*", geoJsonPreload); // was GeoJSONPreload (runs after routing)
 // what its "never override" guard needs. See middleware/pageCacheControl.ts.
 app.use("*", pageCacheControl);
 
-// SECURITY, registered before any /admin or /auth route so it wraps every one
-// of them (including the auth redirects and 404s): mark the whole admin
+// SECURITY, registered before any /admin route so it wraps every one of them
+// (including 404s): mark the whole admin
 // uncacheable. See middleware/noStore.ts -- Cloudflare was caching
 // authenticated admin pages and serving them anonymously, and because
 // wrangler.jsonc enables the Workers Cache a HIT never executes the Worker,
@@ -142,6 +141,8 @@ app.use("*", pageCacheControl);
 // dashboard itself goes uncovered.
 app.use("/admin", noStore);
 app.use("/admin/*", noStore);
+// /auth was gfauth's old sign-in. It has no routes since Cloudflare Access
+// replaced it, but keeps the guard so a 404 for an old bookmark is never cached.
 app.use("/auth", noStore);
 app.use("/auth/*", noStore);
 // Same root cause, public routes: two GET endpoints that mutate and one that
@@ -682,12 +683,6 @@ for (const path of OUT_OF_SCOPE) app.all(path, (c) => c.notFound());
 // than a path list, because the whole subtree is gone, not named parts
 // of it -- notPortedSubtree()'s shape, returning 404 instead of 501.
 app.route("/dumps", gone());
-// gfauth's old URLs, now redirects: sign-in is Cloudflare Access. See
-// routes/admin/auth.ts.
-app.get("/auth/", adminSignIn);
-app.get("/auth/start/", adminSignIn);
-app.get("/auth/receiver/", adminSignIn);
-app.get("/auth/sign-out/", adminSignOut);
 app.get("/admin/", adminIndex); // same bare-mount-point quirk as api2Index/api2Docs above -- see routes/admin/index.ts's own comment
 app.route("/admin", adminApp);
 // No `app.route("/", ...)` catch-all any more -- that single line was what

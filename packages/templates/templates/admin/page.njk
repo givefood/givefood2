@@ -61,7 +61,7 @@
         {% if admin_user %}
           {% if admin_user.picture %}<img src="{{ admin_user.picture }}" alt="{{ admin_user.givenName }}">{% endif %}
           {{ admin_user.email }}
-          <a href="/auth/sign-out/">Sign out</a>
+          <a href="/cdn-cgi/access/logout">Sign out</a>
         {% endif %}
       </div>
     </div>
