@@ -107,7 +107,7 @@ export async function adminProxy(c: Context<AppEnv>): Promise<Response> {
     return c.text(`${targetUrl} could not be reached. You should check the URL`, 502);
   }
   if (res.status !== 200) return c.text(previewFailureMessage(targetUrl, res.status), 502);
-  if (!(res.headers.get("Content-Type") ?? "").includes("html")) return res; // e.g. a PDF shopping list -- nothing to rewrite
+  if (!(res.headers.get("Content-Type") ?? "").includes("html")) return sandboxed(res); // e.g. a PDF shopping list -- nothing to rewrite
 
   const proxyOrigin = new URL(c.req.url).origin;
   const rewriter = new HTMLRewriter().on("a[href]", {
@@ -133,5 +133,47 @@ export async function adminProxy(c: Context<AppEnv>): Promise<Response> {
       }
     },
   });
-  return rewriter.transform(res);
+  return sandboxed(rewriter.transform(res));
+}
+
+// THE PREVIEW IS SOMEONE ELSE'S PAGE SERVED FROM THE ADMIN'S OWN ORIGIN, so
+// without this any script on a food bank's site -- its own, an ad tag, or a
+// compromised plugin -- would run as www.givefood.org.uk inside the admin:
+// able to read admin pages and their CSRF tokens, post to admin forms, and
+// call /admin/mcp with a same-origin Origin. A CSP sandbox without
+// allow-same-origin gives the document an opaque origin instead, so it can
+// still run its scripts and lay itself out, but it is no longer the admin to
+// anything it talks to. Links that open a new tab still work.
+//
+// The one exception is a PDF or a raster image (a PDF shopping list is
+// common): neither can run script as the page's origin, and Chrome will not
+// show a PDF in a sandboxed document at all. Those go out with nosniff, so a
+// page labelled as a PDF is never sniffed into HTML and run unsandboxed.
+// Everything else, SVG and XML included, is sandboxed.
+export const PROXY_SANDBOX = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox";
+//
+// The upstream Content-Type is never passed through on that path: a browser
+// splits the header on commas and takes the last type, so
+// "application/pdf;x=1,text/html" (or two Content-Type headers, which
+// Headers.get joins with a comma) would be HTML to the browser. Any comma
+// refuses the exemption, and the response goes out labelled with the one
+// type matched here and nothing else.
+const INERT_TYPE = /^\s*(application\/pdf|image\/(?:png|jpeg|gif|webp|avif))\s*(;|$)/i;
+
+export function inertPreviewType(contentType: string | null): string | null {
+  if (!contentType || contentType.includes(",")) return null;
+  return INERT_TYPE.exec(contentType)?.[1]?.toLowerCase() ?? null;
+}
+
+function sandboxed(res: Response): Response {
+  const out = new Response(res.body, res);
+  const inert = inertPreviewType(res.headers.get("Content-Type"));
+  if (inert) {
+    out.headers.set("Content-Type", inert);
+    out.headers.delete("Content-Security-Policy");
+    out.headers.set("X-Content-Type-Options", "nosniff");
+  } else {
+    out.headers.set("Content-Security-Policy", PROXY_SANDBOX);
+  }
+  return out;
 }

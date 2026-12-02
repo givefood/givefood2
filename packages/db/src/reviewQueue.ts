@@ -183,3 +183,67 @@ export async function setFoodbankFieldIfUnchanged(session: Session, foodbankId: 
     .run();
   return (result.meta?.changes ?? 0) > 0;
 }
+
+export interface FoodbankToCheck {
+  id: number;
+  slug: string;
+  name: string;
+  edited: string | null;
+}
+
+// The next food banks to check: open, least recently edited first -- the
+// order the maintainer has always worked /admin/foodbanks/ in -- leaving out
+// any already waiting in the queue, so a second batch never re-checks the
+// first. `skip` pages past ones Claude has already looked at this session but
+// found nothing to file for.
+export async function getFoodbanksToCheck(session: Session, limit: number, skip = 0): Promise<FoodbankToCheck[]> {
+  const { results } = await session
+    .prepare(
+      `SELECT f.id AS id, f.slug AS slug, f.name AS name, f.edited AS edited FROM foodbank f
+        WHERE f.is_closed = 0
+          AND NOT EXISTS (SELECT 1 FROM review_item r WHERE r.foodbank_id = f.id AND r.status = 'pending')
+        ORDER BY f.edited ASC, f.id ASC
+        LIMIT ? OFFSET ?`,
+    )
+    .bind(limit, skip)
+    .all<FoodbankToCheck>();
+  return results;
+}
+
+export interface ReviewDecisionCounts {
+  status: ReviewStatus;
+  kind: ReviewKind;
+  field: string | null;
+  n: number;
+}
+
+// How the maintainer has decided Claude's proposals since `since`, by kind and
+// field: what Claude reads to learn which kinds of proposal get rejected.
+export async function getReviewDecisionCounts(session: Session, since: string): Promise<ReviewDecisionCounts[]> {
+  const { results } = await session
+    .prepare(
+      `SELECT status, kind, field, COUNT(*) AS n FROM review_item
+        WHERE status != 'pending' AND decided >= ?
+        GROUP BY status, kind, field
+        ORDER BY n DESC`,
+    )
+    .bind(since)
+    .all<ReviewDecisionCounts>();
+  return results;
+}
+
+// The proposals the maintainer rejected most recently, with what Claude said,
+// so the next batch can avoid repeating them.
+export async function getRecentRejections(session: Session, limit = 20): Promise<(ReviewItem & { slug: string })[]> {
+  const { results } = await session
+    .prepare(
+      `SELECT ${COLUMNS.split(", ").map((c) => `r.${c}`).join(", ")}, f.slug AS slug
+         FROM review_item r JOIN foodbank f ON f.id = r.foodbank_id
+        WHERE r.status IN ('rejected', 'undone')
+        ORDER BY r.decided DESC, r.id DESC
+        LIMIT ?`,
+    )
+    .bind(limit)
+    .all<ReviewItem & { slug: string }>();
+  return results;
+}

@@ -257,6 +257,9 @@
           {# check.html:309 -- pop the real page out of the iframe. #}
           <a href="{{ page.url }}" target="_blank" rel="noopener" class="newwindow is-pulled-right"><img src="/static/img/newwindow.svg" alt="New window"></a>
           {% if page.found %}
+            {# No sandbox attribute: it would stop a PDF shopping list showing.
+               The proxy sandboxes every response that could run script with a
+               CSP header instead (PROXY_SANDBOX in routes/admin/proxy.ts). #}
             <iframe class="preview-frame" src="/admin/proxy/?foodbank={{ foodbank.slug }}&amp;field={{ page.proxyField }}" style="width:100%;height:800px;border:none;" loading="lazy"></iframe>
           {% else %}
             <p>Could not fetch {{ page.url }}</p>

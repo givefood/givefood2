@@ -28,6 +28,7 @@ import { adminCrawlSetsList, adminCrawlSetDetail } from "./crawlSets";
 import { adminJobsList } from "./jobs";
 import { adminFoodbankCheck, adminJobStatus } from "./foodbankCheck";
 import { adminFoodbankUseAiDetail } from "./useAi";
+import { adminMcp } from "./mcp";
 import { adminReviewAcceptAll, adminReviewFoodbank, adminReviewItemAction, adminReviewQueue } from "./review";
 import { adminQueryConsole } from "./query";
 import { adminFoodbankForceCheck, adminFoodbankForceArticleCrawl, adminFoodbankForceCharityCrawl } from "./foodbankForceCrawl";
@@ -159,6 +160,12 @@ adminApp.get("/review/", adminReviewQueue);
 adminApp.post("/review/item/:id/:action/", adminReviewItemAction);
 adminApp.get("/review/:slug/", adminReviewFoodbank);
 adminApp.post("/review/:slug/accept-all/", adminReviewAcceptAll);
+
+// The admin MCP (routes/admin/mcp.ts): Claude's way into the checks above,
+// behind the same Access sign-in as every admin page. app.all, as the public
+// /mcp is, so GET/DELETE get the protocol's 405 rather than the site's 404.
+adminApp.all("/mcp", adminMcp);
+adminApp.all("/mcp/", adminMcp);
 
 adminApp.get("/foodbank/:slug/location/new/", adminFoodbankLocationForm);
 adminApp.post("/foodbank/:slug/location/new/", adminFoodbankLocationForm);
