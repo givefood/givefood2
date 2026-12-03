@@ -200,8 +200,9 @@ del {
 .apps .app-badges img {
     height:45px;
 }
-/* The /apps/ page (public/apps.njk). The light blue and dark blue are the
-   store screenshots' own (givefood/apps tools/store/frame-screenshots.mjs). */
+/* The /apps/ page (public/apps.njk). The light blue is the
+   store screenshots' own (givefood/apps tools/store/frame-screenshots.mjs).
+   Headings stay the text colour: blue ones look like links. */
 .apps-page {
     margin:1.5rem 0 0 0;
 }
@@ -214,7 +215,7 @@ del {
     font-family:"Soehne Dreiviertelfett","Helvetica Neue",Helvetica,Arial,sans-serif;
     font-size:24px;
     line-height:1.25;
-    color:#00629F;
+    color:inherit;
     border:0;
     padding:0;
     margin:0 0 .5rem 0;
@@ -295,7 +296,7 @@ del {
     order:2;
 }
 .apps-kicker {
-    color:#00629F;
+    color:#5f5f66;
     font-family:"Soehne Kraftig","Helvetica Neue",Helvetica,Arial,sans-serif;
     margin-bottom:.3rem;
 }
@@ -351,6 +352,10 @@ del {
 }
 .apps-end .app-badges {
     justify-content:center;
+}
+/* The last blue band runs straight into the footer. */
+body:has(.apps-page) .footer {
+    margin-top:0;
 }
 @media screen and (max-width:768px) {
     .apps-page h1 {
