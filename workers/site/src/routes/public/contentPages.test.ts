@@ -398,7 +398,7 @@ describe("publicApps -- GET /apps/", () => {
     expect(res.headers.get("Content-Type")).toBe("text/html; charset=UTF-8");
 
     const html = await res.text();
-    expect(html).toContain("<title>Give Food apps</title>");
+    expect(html).toContain("<title>Give Food Apps</title>");
     expect(html).toContain("<h1>Help your local food bank, right from your phone</h1>");
     expect(html).toContain('<p class="apps-lead">Join the tens of thousands of people using our unique database of UK food banks each week. Free for iPhone &amp; Android</p>');
     expect(html).toContain("<p>More than 3,000 food banks across the UK,");
