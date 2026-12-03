@@ -200,15 +200,188 @@ del {
 .apps .app-badges img {
     height:45px;
 }
-.appscreenshots {
-    margin:1rem 0 2rem 0;
-    overflow:hidden;
-    zoom:0;
+/* The /apps/ page (public/apps.njk). The light blue and dark blue are the
+   store screenshots' own (givefood/apps tools/store/frame-screenshots.mjs). */
+.apps-page {
+    margin:1.5rem 0 0 0;
 }
-.appscreenshots img {
-    width:150px;
-    float:left;
-    padding:0 10px 10px 0;
+.apps-page h1 {
+    font-size:34px !important;
+    line-height:1.15;
+    margin-bottom:1rem;
+}
+.apps-page h2 {
+    font-family:"Soehne Dreiviertelfett","Helvetica Neue",Helvetica,Arial,sans-serif;
+    font-size:24px;
+    line-height:1.25;
+    color:#00629F;
+    border:0;
+    padding:0;
+    margin:0 0 .5rem 0;
+}
+.apps-page p {
+    font-size:1.1rem;
+    line-height:1.55;
+}
+.apps-page p.apps-lead {
+    font-size:1.25rem;
+    line-height:1.5;
+    max-width:34em;
+}
+.apps-page .app-badges {
+    display:flex;
+    flex-wrap:wrap;
+    gap:10px;
+    margin:1.5rem 0;
+}
+.apps-page .app-badges img {
+    height:48px;
+}
+/* Full width blue bands without a horizontal scrollbar: the shadow paints
+   the blue out to the window's edges and clip-path keeps it from adding
+   width to the page. */
+.apps-band {
+    background:#D2F1FF;
+    box-shadow:0 0 0 100vmax #D2F1FF;
+    clip-path:inset(0 -100vmax);
+}
+.apps-hero {
+    display:grid;
+    grid-template-columns:1.1fr 1fr;
+    gap:2rem;
+    align-items:center;
+    padding:2.5rem 0;
+}
+.apps-hero-phones {
+    position:relative;
+    height:520px;
+}
+.apps-hero-phones .apps-phone {
+    position:absolute;
+    width:230px;
+}
+.apps-hero-phones .apps-phone:first-child {
+    left:6%;
+    top:30px;
+    transform:rotate(-4deg);
+}
+.apps-hero-phones .apps-phone:last-child {
+    left:44%;
+    top:0;
+    transform:rotate(3deg);
+}
+.apps-phone {
+    display:block;
+    overflow:hidden;
+    background:#000;
+    border:7px solid #1d1d1f;
+    border-radius:34px;
+    box-shadow:0 12px 30px rgba(0,60,100,.25);
+}
+.apps-phone img {
+    display:block;
+    width:100%;
+    height:auto;
+}
+.apps-feature {
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:3rem;
+    align-items:center;
+    max-width:960px;
+    margin:2.5rem auto;
+}
+.apps-feature:nth-child(odd) > div:first-child {
+    order:2;
+}
+.apps-kicker {
+    color:#00629F;
+    font-family:"Soehne Kraftig","Helvetica Neue",Helvetica,Arial,sans-serif;
+    margin-bottom:.3rem;
+}
+.apps-page p.apps-kicker {
+    font-size:1rem;
+}
+.apps-shot {
+    position:relative;
+    width:230px;
+    margin:0 auto;
+}
+.apps-notification {
+    position:absolute;
+    top:40%;
+    left:-40px;
+    right:-40px;
+    padding:10px 14px 12px 46px;
+    background:rgba(255,255,255,.97);
+    border-radius:18px;
+    box-shadow:0 8px 24px rgba(0,40,80,.3);
+    font-size:14px;
+    line-height:1.35;
+}
+.apps-notification::before {
+    content:"";
+    position:absolute;
+    left:12px;
+    top:12px;
+    width:24px;
+    height:24px;
+    border-radius:6px;
+    background:#F2DECB url(/static/img/favicon.svg) center/18px no-repeat;
+}
+.apps-notification small {
+    display:block;
+    color:#5f5f66;
+    font-size:12px;
+}
+.apps-notification strong {
+    display:block;
+    color:#111;
+}
+.apps-notification span {
+    display:-webkit-box;
+    -webkit-line-clamp:2;
+    -webkit-box-orient:vertical;
+    overflow:hidden;
+    color:#333;
+}
+.apps-end {
+    text-align:center;
+    padding:2.5rem 0;
+}
+.apps-end .app-badges {
+    justify-content:center;
+}
+@media screen and (max-width:768px) {
+    .apps-page h1 {
+        font-size:28px !important;
+    }
+    .apps-hero, .apps-feature {
+        grid-template-columns:1fr;
+        gap:1.5rem;
+    }
+    .apps-feature:nth-child(odd) > div:first-child {
+        order:0;
+    }
+    .apps-hero-phones {
+        height:400px;
+    }
+    .apps-hero-phones .apps-phone {
+        width:180px;
+    }
+    .apps-hero-phones .apps-phone:first-child {
+        left:2%;
+    }
+    .apps-hero-phones .apps-phone:last-child {
+        left:42%;
+    }
+    .apps-shot {
+        width:220px;
+    }
+    .apps-notification {
+        left:-30px;
+        right:-30px;
+    }
 }
 .arproducts img {
     width:100px;
