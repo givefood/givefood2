@@ -1,5 +1,5 @@
 import type { Context } from "hono";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Session } from "@givefood/db";
 import type { AppEnv } from "../../types";
 
@@ -27,6 +27,8 @@ interface SeedRow {
   name: string;
   slug: string;
   place_id?: string | null;
+  delivery_address?: string | null;
+  delivery_lat_lng?: string | null;
 }
 
 // The rows the check queries see. Kept module-level because vi.mock factories
@@ -461,6 +463,95 @@ describe("adminFoodbankPartialEdit", () => {
     expect(res.status).toBe(302);
     expect(updateCalls).toHaveLength(1);
     expect(queries).toHaveLength(0);
+  });
+});
+
+// Widnes, 2 Dec 2026: the form saved a delivery address with no
+// delivery_lat_lng, because this port's write dropped Foodbank.save()'s
+// geocode, and every reader that plots delivery points 500'd on it.
+describe("the delivery address's lat_lng", () => {
+  const geocoded: string[] = [];
+  let googleAnswer: { lat: number; lng: number } | null = { lat: 53.3716, lng: -2.7304 };
+
+  beforeEach(() => {
+    geocoded.length = 0;
+    googleAnswer = { lat: 53.3716, lng: -2.7304 };
+    vi.stubGlobal("fetch", async (url: string) => {
+      geocoded.push(new URL(url).searchParams.get("address") ?? "");
+      return Response.json({ results: googleAnswer ? [{ geometry: { location: googleAnswer } }] : [] });
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("geocodes a newly entered delivery address and saves the point with it", async () => {
+    seed("Widnes");
+    const res = await adminFoodbankEdit(
+      makeContext({ method: "POST", params: { slug: "widnes" }, form: body({ name: "Widnes", delivery_address: "St Bede's Club\r\nWA8 6EL" }) }),
+    );
+
+    expect(res.status).toBe(302);
+    expect(geocoded).toEqual(["St Bede's Club\r\nWA8 6EL,UK"]);
+    expect(updateCalls[0]!.fields).toMatchObject({ delivery_address: "St Bede's Club\r\nWA8 6EL", delivery_lat_lng: "53.3716,-2.7304" });
+  });
+
+  it("fills in a missing point even when the address itself is unchanged", async () => {
+    // The state Widnes is in now: resaving the form is enough to repair it.
+    seed("Widnes");
+    Object.assign(rows[0]!, { delivery_address: "St Bede's Club\nWA8 6EL", delivery_lat_lng: null });
+    await adminFoodbankEdit(makeContext({ method: "POST", params: { slug: "widnes" }, form: body({ name: "Widnes", delivery_address: "St Bede's Club\r\nWA8 6EL" }) }));
+
+    expect(geocoded).toHaveLength(1);
+    expect(updateCalls[0]!.fields.delivery_lat_lng).toBe("53.3716,-2.7304");
+  });
+
+  it("doesn't call Google when the address and its point are unchanged", async () => {
+    seed("Widnes");
+    Object.assign(rows[0]!, { delivery_address: "St Bede's Club\nWA8 6EL", delivery_lat_lng: "53.1,-2.1" });
+    await adminFoodbankEdit(makeContext({ method: "POST", params: { slug: "widnes" }, form: body({ name: "Widnes", delivery_address: "St Bede's Club\r\nWA8 6EL" }) }));
+
+    expect(geocoded).toHaveLength(0);
+    expect(updateCalls[0]!.fields).not.toHaveProperty("delivery_lat_lng");
+  });
+
+  it("clears the point when the delivery address is removed", async () => {
+    seed("Widnes");
+    Object.assign(rows[0]!, { delivery_address: "St Bede's Club\nWA8 6EL", delivery_lat_lng: "53.1,-2.1" });
+    await adminFoodbankEdit(makeContext({ method: "POST", params: { slug: "widnes" }, form: body({ name: "Widnes" }) }));
+
+    expect(geocoded).toHaveLength(0);
+    expect(updateCalls[0]!.fields).toMatchObject({ delivery_address: null, delivery_lat_lng: null });
+  });
+
+  it("refuses the save, keeping the typed values, when Google can't place the address", async () => {
+    googleAnswer = null; // geocode() falls back to "0,0", which isUk() rejects
+    seed("Widnes");
+    const res = await adminFoodbankEdit(
+      makeContext({ method: "POST", params: { slug: "widnes" }, form: body({ name: "Widnes", delivery_address: "Nowhere at all" }) }),
+    );
+
+    expect(res.status).toBe(400);
+    expect(updateCalls).toHaveLength(0);
+    expect(lastRender().error).toContain("Couldn't find the delivery address on the map");
+    expect(lastRender().foodbank.delivery_address).toBe("Nowhere at all");
+  });
+
+  it("geocodes the delivery address on a new food bank too", async () => {
+    const res = await adminFoodbankNew(makeContext({ method: "POST", form: body({ name: "Widnes", delivery_address: "St Bede's Club" }) }));
+
+    expect(res.status).toBe(302);
+    expect(insertCalls[0]).toMatchObject({ delivery_lat_lng: "53.3716,-2.7304" });
+  });
+
+  it("leaves the point alone on a partial form, which has no delivery address", async () => {
+    seed("Widnes");
+    await adminFoodbankPartialEdit(
+      makeContext({ method: "POST", params: { slug: "widnes", form: "phone" }, form: { csrf_token: "test-token", phone_number: "0151 000 0000" } }),
+    );
+
+    expect(geocoded).toHaveLength(0);
+    expect(updateCalls[0]!.fields).not.toHaveProperty("delivery_lat_lng");
   });
 });
 

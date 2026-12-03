@@ -11,11 +11,13 @@ import {
   foodbankSlugForName,
 } from "@givefood/db";
 import { render } from "@givefood/templates";
+import { isUk } from "@givefood/geo";
 import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
 import { AGGREGATE_TAG, constituencyTag, foodbankTag, mediaTag, url } from "@givefood/urls";
 import { clearNoPhotoMarker } from "../../lib/noPhotoMarker";
 import { verifyCsrf } from "../../lib/csrf";
+import { geocode } from "../../lib/geocode";
 import type { AdminFieldSpec, AdminFieldValue } from "../../lib/adminFormFields";
 import { FOODBANK_FIELDS, FOODBANK_PARTIAL_FORMS, fieldsByName, parseAdminFields } from "../../lib/adminFormFields";
 import { adminPageContext } from "./pageContext";
@@ -89,6 +91,41 @@ async function nameClashError(db: Session, name: AdminFieldValue | undefined, ex
   return null;
 }
 
+// Foodbank.save() geocodes the delivery address (givefood/models/
+// foodbank.py), and every reader of delivery_lat_lng -- the geo.json map
+// feeds, /api/2/donationpoints/, the Directions button -- treats "has a
+// delivery address" as "has a delivery point". This port's form write
+// dropped that step, so a delivery address typed into the admin was saved
+// with delivery_lat_lng NULL (Widnes, 2 Dec 2026) and /needs/geo.json,
+// /england/geo.json and /api/2/donationpoints/ all 500'd on it.
+//
+// Returns the delivery_lat_lng to write alongside the form's values,
+// `undefined` when this form doesn't carry delivery_address (the partial
+// forms) or the address is unchanged and already has a point, or an error
+// for the form when Google can't place the address. Refusing the save
+// there, rather than writing NULL or Google's "0,0" failure value, keeps
+// the invariant the readers rely on.
+async function deliveryLatLngFor(
+  c: Context<AppEnv>,
+  values: Record<string, AdminFieldValue>,
+  stored?: { delivery_address: string | null; delivery_lat_lng: string | null },
+): Promise<{ value?: string | null; error?: string }> {
+  if (!("delivery_address" in values)) return {};
+  const address = values.delivery_address;
+  if (typeof address !== "string" || !address) return { value: null };
+  // Line endings normalised: a textarea posts CRLF, and rows edited through
+  // other paths may hold bare LF for the same address.
+  const sameAddress = (a: string | null) => (a ?? "").replace(/\r\n/g, "\n") === address.replace(/\r\n/g, "\n");
+  if (stored && stored.delivery_lat_lng && sameAddress(stored.delivery_address)) return {};
+
+  const latLng = await geocode(c, address);
+  const [lat = NaN, lng = NaN] = latLng.split(",").map(Number);
+  if (!isUk(lat, lng)) {
+    return { error: `Couldn't find the delivery address on the map, so nothing was saved. Check it reads as a full UK address: "${address}"` };
+  }
+  return { value: latLng };
+}
+
 async function renderFoodbankForm(
   c: Context<AppEnv>,
   opts: { title: string; fieldSpecs: typeof FOODBANK_FIELDS; slug: string; stampEdited: boolean },
@@ -127,6 +164,10 @@ async function renderFoodbankForm(
       (await nameClashError(db, parsed.values.name, foodbank.id));
     if (error) return renderForm({ ...foodbank, ...parsed.values }, error);
 
+    const delivery = await deliveryLatLngFor(c, parsed.values, foodbank);
+    if (delivery.error) return renderForm({ ...foodbank, ...parsed.values }, delivery.error);
+    const values = delivery.value === undefined ? parsed.values : { ...parsed.values, delivery_lat_lng: delivery.value };
+
     // Backstop, not the guard -- nameClashError above is the guard, and this
     // is the same backstop adminFoodbankNew keeps around its INSERT. What is
     // left for this to catch is the race (a second admin taking the name
@@ -137,7 +178,7 @@ async function renderFoodbankForm(
     // has fixed the report, not the class.
     let newSlug: string | null;
     try {
-      newSlug = await updateFoodbankFields(db, foodbank.id, parsed.values, opts.stampEdited);
+      newSlug = await updateFoodbankFields(db, foodbank.id, values, opts.stampEdited);
     } catch (err) {
       // The raw SQLite text goes to the log, not into the admin's page.
       console.error("foodbank save: update failed", err);
@@ -251,9 +292,13 @@ export async function adminFoodbankNew(c: Context<AppEnv>): Promise<Response> {
       (await nameClashError(db, parsed.values.name, undefined));
     if (error) return renderForm({ ...parsed.values }, error);
 
+    const delivery = await deliveryLatLngFor(c, parsed.values);
+    if (delivery.error) return renderForm({ ...parsed.values }, delivery.error);
+    const values = delivery.value === undefined ? parsed.values : { ...parsed.values, delivery_lat_lng: delivery.value };
+
     let created: { id: number; slug: string };
     try {
-      created = await insertFoodbank(db, parsed.values);
+      created = await insertFoodbank(db, values);
     } catch (err) {
       // Backstop, not the guard -- the check above is the guard. What is
       // left for this to catch is the race (two admins creating the same

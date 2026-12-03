@@ -374,6 +374,19 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/", () => {
     expect(orphan!.properties.foodbank_url).toBe(`${ORIGIN}/needs/at/null/`);
   });
 
+  // Widnes, 2 Dec 2026: an admin save wrote a delivery address with no
+  // point, and parseLatLng(null) 500'd the whole endpoint. One food bank's
+  // bad row now costs only its own delivery feature.
+  it("skips a delivery address that has no lat_lng instead of 500ing", async () => {
+    seedFoodbank({ id: 3, slug: "widnes", name: "Widnes", deliveryAddress: "St Bede's Club\r\nWA8 6EL", deliveryLatLng: null });
+    const res = await get("/api/2/donationpoints/");
+
+    expect(res.status).toBe(200);
+    const names = (JSON.parse(await res.text()) as { features: { properties: { name: string } }[] }).features.map((f) => f.properties.name);
+    expect(names).toContain("Westbury delivery address");
+    expect(names).not.toContain("Widnes delivery address");
+  });
+
   it("sets the week-long public cache headers and the CORS header", async () => {
     const res = await get("/api/2/donationpoints/");
 
