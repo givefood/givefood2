@@ -19,6 +19,37 @@
 html {
     hanging-punctuation: first allow-end last;
 }
+/* Cross-document view transitions: a short cross-fade between pages, for
+   people who haven't asked for reduced motion. Kept quick so navigation
+   never feels slower. */
+@media (prefers-reduced-motion: no-preference) {
+    @view-transition {
+        navigation: auto;
+    }
+    ::view-transition-group(root) {
+        animation-duration: 0.15s;
+    }
+}
+/* Söhne's x-height is 0.523 of its size. Scaling fallback fonts to match
+   keeps text the same visual size before and after the web font swaps in. */
+body, input, textarea, select, button {
+    font-size-adjust: 0.523;
+}
+h1, h2, h3, h4, .title, .subtitle {
+    text-wrap: balance;
+}
+p, li, dd {
+    text-wrap: pretty;
+}
+/* Mark a field invalid only once someone has interacted with it or tried to
+   submit, not while the form is still empty. */
+.input:user-invalid, .textarea:user-invalid, .select select:user-invalid {
+    border-color:#cc0f35;
+}
+.input:user-invalid:focus, .textarea:user-invalid:focus, .select select:user-invalid:focus {
+    border-color:#cc0f35;
+    box-shadow:0 0 0 0.125em rgba(204, 15, 53, 0.25);
+}
 body {
     background:#fff;
     color:rgb(53, 55, 64);
@@ -114,13 +145,13 @@ label, strong, b, h3 {
     opacity:0.7;
 }
 h1 {
-    font-size: 26px !important;
+    font-size: 1.625rem !important;
     font-family:"Soehne Dreiviertelfett","Helvetica Neue",Helvetica,Arial,sans-serif;
     font-weight: 700 !important;
     margin-bottom: 1.3rem;
 }
 h2, .content h2 {
-    font-size: 18px;
+    font-size: 1.125rem;
     font-weight:normal;
     margin:0 0 10px 0;
     padding:0 0 2px 0;
@@ -207,13 +238,13 @@ del {
     margin:1.5rem 0 0 0;
 }
 .apps-page h1 {
-    font-size:34px !important;
+    font-size:2.125rem !important;
     line-height:1.15;
     margin-bottom:1rem;
 }
 .apps-page h2 {
     font-family:"Soehne Dreiviertelfett","Helvetica Neue",Helvetica,Arial,sans-serif;
-    font-size:24px;
+    font-size:1.5rem;
     line-height:1.25;
     color:inherit;
     border:0;
@@ -317,7 +348,7 @@ del {
     background:rgba(255,255,255,.97);
     border-radius:18px;
     box-shadow:0 8px 24px rgba(0,40,80,.3);
-    font-size:14px;
+    font-size:0.875rem;
     line-height:1.35;
 }
 .apps-notification::before {
@@ -333,7 +364,7 @@ del {
 .apps-notification small {
     display:block;
     color:#5f5f66;
-    font-size:12px;
+    font-size:0.75rem;
 }
 .apps-notification strong {
     display:block;
@@ -359,7 +390,7 @@ body:has(.apps-page) .footer {
 }
 @media screen and (max-width:768px) {
     .apps-page h1 {
-        font-size:28px !important;
+        font-size:1.75rem !important;
     }
     .apps-hero, .apps-feature {
         grid-template-columns:1fr;
@@ -454,7 +485,7 @@ body:has(.apps-page) .footer {
     border-radius:0;
 }
 .help {
-    font-size:14px;
+    font-size:0.875rem;
 }
 #langswitcher {
     opacity: 0;
@@ -524,7 +555,7 @@ body:has(.apps-page) .footer {
 }
 .maplibregl-popup-content {
     font-family:"Soehne Buch","Helvetica Neue",Helvetica,Arial,sans-serif;
-    font-size:16px;
+    font-size:1rem;
     font-weight: 400;
     color:rgb(53, 55, 64);
     padding:10px;
@@ -551,7 +582,7 @@ body:has(.apps-page) .footer {
     width: auto !important;
     height: auto !important;
     left: 0 !important;
-    font-size: 16px !important;
+    font-size: 1rem !important;
     font-weight: 400 !important;
     top: 0 !important;
     overflow: hidden !important;

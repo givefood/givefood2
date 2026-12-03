@@ -6,7 +6,7 @@ import type { AppEnv } from "../../types";
 import type { Env } from "../../../worker-configuration";
 
 // routes/wfbn/getLocation.ts -- the "Use my location" link on the wfbn index
-// (gfwfbn/templates/wfbn/index.html:60, an <a> with data-no-instant, so this
+// (gfwfbn/templates/wfbn/index.html:60, an <a> with data-no-prefetch (was data-no-instant), so this
 // is the NO-JAVASCRIPT path to a nearest-food-bank search). Django's
 // gfwfbn/views.py:192-204 `@never_cache def get_location`, read at
 // /Users/jasoncartwright/Sites/foodcharity.

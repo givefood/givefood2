@@ -1,25 +1,38 @@
 document.addEventListener("DOMContentLoaded", (event) => {
     document.querySelectorAll("*[data-include]").forEach((element) => {
         const url = element.getAttribute("data-include");
-        const updateInterval = element.getAttribute("data-update");
-        
+        const updateInterval = parseInt(element.getAttribute("data-update"), 10);
+        let lastLoaded = 0;
+
+        // Low priority: these are small footer fragments, so they shouldn't
+        // compete with anything the page needs to render.
         const loadContent = () => {
-            fetch(url, {cache: 'default', priority: 'auto', credentials: 'same-origin'}).then((response) => {
+            lastLoaded = Date.now();
+            fetch(url, {cache: 'default', priority: 'low', credentials: 'same-origin'}).then((response) => {
                 response.text().then((text) => {
                     element.innerHTML = text;
                 });
             });
         };
-        
+
         // Load content initially
         loadContent();
-        
-        // Set up auto-update if data-update attribute is present
-        if (updateInterval) {
-            const intervalSeconds = parseInt(updateInterval, 10);
-            if (intervalSeconds > 0) {
-                setInterval(loadContent, intervalSeconds * 1000);
-            }
+
+        // Refresh every data-update seconds, but only while the tab is
+        // visible. A tab left open in the background doesn't poll; when it
+        // comes back into view it catches up straight away if it's due.
+        if (updateInterval > 0) {
+            const intervalMs = updateInterval * 1000;
+            setInterval(() => {
+                if (!document.hidden) {
+                    loadContent();
+                }
+            }, intervalMs);
+            document.addEventListener("visibilitychange", () => {
+                if (!document.hidden && Date.now() - lastLoaded >= intervalMs) {
+                    loadContent();
+                }
+            });
         }
     });
 });

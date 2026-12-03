@@ -43,7 +43,7 @@
 /* --- ALIGNMENT & DOT STYLING --- */
 
 .timeline dt {
-    line-height: 30px; 
+    line-height: 1.875; /* 30px at the default text size, but scales with it */
 }
 
 /* The Connector Line */
@@ -83,5 +83,5 @@
 
 .timeline dd {
     line-height: 1.5;
-    font-size: 12px;
+    font-size: 0.75rem;
 }

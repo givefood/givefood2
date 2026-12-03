@@ -644,8 +644,24 @@ describe("publicIndex -- statistics, logos and the map", () => {
   it("leaves the address box empty even when the url carries an address", async () => {
     const body = await getBody("/?address=Sheffield&lat_lng=51,-1");
 
-    expect(body).toContain('<input id="address_field" type="text" name="address" class="input" placeholder="e.g. EX4 6PX or Sheffield" value="" required>');
+    expect(body).toContain('<input id="address_field" type="text" name="address" class="input" autocomplete="off" enterkeyhint="search" placeholder="e.g. EX4 6PX or Sheffield" value="" required>');
     expect(body).not.toContain("Sheffield&");
+  });
+
+  // page.njk's speculation rules replaced instant.page. The block is JSON
+  // inside a template, so a stray brace or a Nunjucks tag would break it
+  // silently: browsers just ignore rules that don't parse.
+  it("ships parseable prefetch-only speculation rules instead of instant.page", async () => {
+    const body = await getBody("/");
+
+    const match = body.match(/<script type="speculationrules">([\s\S]*?)<\/script>/);
+    expect(match).not.toBeNull();
+    const rules = JSON.parse(match![1]);
+    expect(Object.keys(rules)).toEqual(["prefetch"]);
+    expect(rules.prefetch[0].eagerness).toBe("moderate");
+    expect(JSON.stringify(rules)).toContain("/admin/*");
+    expect(body).not.toContain("instantpage");
+    expect(body).toContain('<meta name="text-scale" content="scale">');
   });
 
   // elapsedMs() reports WHOLE milliseconds, deliberately unlike Django's
