@@ -123,8 +123,8 @@ interface DonationPointSeed {
   companySlug?: string | null;
 }
 
-// Every column the ETL writes, including the ones this endpoint must NOT
-// publish: opening_hours, notes, plus_code_*, place_id, county/ward/district,
+// Every column the ETL writes, including the ones the geojson feed must NOT
+// publish: opening_hours (which the search does publish, givefood/apps#19), notes, plus_code_*, place_id, county/ward/district,
 // store_id and the three flag columns are all filled with recognisable
 // values, so a projection that widened back to `SELECT *` and a handler that
 // started spreading the row would both show up in the body assertions below.
@@ -578,6 +578,37 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/search/ url", () => {
     for (const row of body) {
       const keys = Object.keys(row);
       expect(keys.slice(-2), String(row.slug)).toEqual(["url", "urls"]);
+    }
+  });
+
+  it("gives donation points their opening hours, and null when they have none or are a location (givefood/apps#19)", async () => {
+    db.exec(`
+      INSERT INTO foodbankchange (id, need_id, foodbank_id, change_text, input_method, published, created, modified)
+        VALUES (700, '00000000000000000000000000000700', 1, 'Pasta', 'manual', 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000'),
+               (701, '00000000000000000000000000000701', 2, 'Rice',  'manual', 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
+      UPDATE foodbank SET latest_need_id = 700 WHERE id = 1;
+      UPDATE foodbank SET latest_need_id = 701 WHERE id = 2;
+      INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng,
+          latitude, longitude, is_closed, is_donation_point, parliamentary_constituency_slug, modified, edited)
+        VALUES (40, '${"4".repeat(32)}', 1, 'Church Hall', 'church-hall', '10 Church Lane', 'SP2 7RB', 'England',
+          '51.025,-1.79', 51.025, -1.79, 0, 1, 'salisbury', '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
+    `);
+    seedDonationPoint({ id: 15, foodbankId: 1, slug: "blank", name: "No Hours", latitude: 51.02 });
+    db.exec(`UPDATE foodbankdonationpoint SET opening_hours = '' WHERE id = 15`);
+
+    const res = await get("/api/2/donationpoints/search/?lat_lng=51.03,-1.79");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Array<Record<string, unknown>>;
+    const bySlug = Object.fromEntries(body.map((r) => [r.slug, r]));
+
+    expect(bySlug["tesco-extra"]!.opening_hours).toBe("Mon-Sat 08:00-20:00");
+    expect(bySlug["blank"]!.opening_hours).toBeNull();
+    expect(bySlug["church-hall"]!.opening_hours).toBeNull();
+    // Every result has the key, between `phone` (or a location's `email`)
+    // and `url`.
+    for (const row of body) {
+      const keys = Object.keys(row);
+      expect(keys.slice(-3), String(row.slug)).toEqual(["opening_hours", "url", "urls"]);
     }
   });
 

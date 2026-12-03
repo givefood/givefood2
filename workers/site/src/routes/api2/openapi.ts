@@ -916,6 +916,10 @@ export const API2_OPENAPI = {
           email: str("Email address: the location's own, or else its food bank's. Only present when `type` is `location`.", {
             format: "email",
           }),
+          opening_hours: nullable(
+            "string",
+            "The donation point's opening hours, one day per line, the same as in /foodbank/{slug}/. Null when there are none, and always null for a location.",
+          ),
           url: {
             type: ["string", "null"],
             format: "uri",
@@ -929,7 +933,7 @@ export const API2_OPENAPI = {
             ["html"],
           ),
         },
-        ["id", "type", "slug", "name", "company", "company_slug", "lat_lng", "distance_m", "distance_mi", "address", "postcode", "politics", "needs", "foodbank", "phone", "url", "urls"],
+        ["id", "type", "slug", "name", "company", "company_slug", "lat_lng", "distance_m", "distance_mi", "address", "postcode", "politics", "needs", "foodbank", "phone", "opening_hours", "url", "urls"],
         { description: "A place found by /donationpoints/search/." },
       ),
 
