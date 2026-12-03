@@ -234,8 +234,20 @@ del {
 /* The /apps/ page (public/apps.njk). The light blue is the
    store screenshots' own (givefood/apps tools/store/frame-screenshots.mjs).
    Headings stay the text colour: blue ones look like links. */
+/* The blue band sits 20px below the logo, the same as the logo's 20px from
+   the top of the page. Top-aligning the logo drops the gap an inline image
+   leaves under itself for descenders. */
+.apps-logo.columns {
+    margin-bottom:0;
+}
+.apps-logo .column {
+    padding-bottom:0;
+}
+.apps-logo .logo img {
+    vertical-align:top;
+}
 .apps-page {
-    margin:1.5rem 0 0 0;
+    margin:20px 0 0 0;
 }
 .apps-page h1 {
     font-size:2.125rem !important;
