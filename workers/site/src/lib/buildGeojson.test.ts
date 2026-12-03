@@ -519,19 +519,18 @@ describe("buildGeojsonResponse: the food bank feed (/needs/at/<slug>/geo.json)",
     }
   });
 
-  it("throws if delivery_address is set while delivery_lat_lng is null", async () => {
-    // Deliberate parity, called out in the module comment: Django checks
-    // only `delivery_address` and then dereferences `delivery_lat_lng`
-    // unguarded, so `.split(",")` raises there too. The pairing is an
-    // application-level invariant; this test exists so that a future
-    // "defensive" null-guard is a conscious divergence, not a silent one.
+  it("skips the delivery feature, rather than throwing, when delivery_lat_lng is null", async () => {
+    // Django checks only `delivery_address` and dereferences the point
+    // unguarded; this used to reproduce that, until an admin save left
+    // Widnes with an address and a NULL point (2 Dec 2026) and that one row
+    // 500'd /needs/geo.json and /england/geo.json for everyone. Now it
+    // matches country_geojson's own `delivery_address and delivery_lat_lng`.
     vi.mocked(getFoodbankBySlug).mockResolvedValue(
       makeFoodbank({ delivery_address: "Depot Road", delivery_lat_lng: null }) as never,
     );
 
-    await expect(buildGeojsonResponse(session, "en", { kind: "foodbank", slug: "testville" })).rejects.toThrow(
-      TypeError,
-    );
+    const body = (await buildGeojsonResponse(session, "en", { kind: "foodbank", slug: "testville" })) as string;
+    expect(featureNames(body)).toEqual(["Testville Foodbank"]);
   });
 });
 

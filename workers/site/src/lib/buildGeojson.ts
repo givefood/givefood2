@@ -111,21 +111,19 @@ function foodbankFeatures(foodbank: FoodbankRow, locale: string, includeAddress:
   mainEntries.push(["url", url]);
   out.push(pointFeature("f", mainEntries, foodbank.lat_lng, decimalPlaces));
 
-  // `if foodbank.delivery_address:` -- Django checks ONLY this, then
-  // dereferences `delivery_lat_lng` unguarded (`.split(",")` on it would
-  // raise if it were ever null while delivery_address wasn't -- that
-  // pairing is an application-level invariant, not something this view
-  // checks). Reproduced the same way: no extra null-guard added here.
-  // (country_geojson's OWN foodbank loop -- givefood/views.py:343 -- checks
-  // `foodbank.delivery_address and foodbank.delivery_lat_lng` explicitly,
-  // unlike this shared view; under the same invariant the two conditions
-  // are equivalent in practice, so this one helper still covers both
-  // call sites without a second, near-duplicate branch.)
-  if (foodbank.delivery_address) {
+  // Both checked, as country_geojson's own loop does (givefood/views.py:343:
+  // `foodbank.delivery_address and foodbank.delivery_lat_lng`). The shared
+  // Django view checks only delivery_address and dereferences the point
+  // unguarded, which this used to reproduce -- until an admin save left
+  // Widnes with an address and a NULL point (2 Dec 2026) and one row took
+  // down /needs/geo.json and /england/geo.json for everyone. The admin form
+  // now geocodes on save; this guard keeps any other bad row to a missing
+  // marker rather than a 500.
+  if (foodbank.delivery_address && foodbank.delivery_lat_lng) {
     const deliveryEntries: Array<[string, string]> = [["name", `${fullName} Delivery Address`]];
     if (includeAddress) deliveryEntries.push(["address", foodbank.delivery_address]);
     deliveryEntries.push(["url", url]);
-    out.push(pointFeature("f", deliveryEntries, foodbank.delivery_lat_lng as string, decimalPlaces));
+    out.push(pointFeature("f", deliveryEntries, foodbank.delivery_lat_lng, decimalPlaces));
   }
 
   return out;

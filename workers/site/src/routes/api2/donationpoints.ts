@@ -130,12 +130,13 @@ api2DonationpointsApp.get("/donationpoints/", async (c) => {
 
   for (const fb of deliveryAddresses) {
     // getOpenFoodbanksWithDeliveryAddress only filters on
-    // delivery_address != '' -- delivery_lat_lng itself is still nullable
-    // at the schema level. Django's Foodbank.delivery_long()/
-    // delivery_latt() dereference it unguarded too, so a genuinely-null
-    // value here crashes exactly like the source does; not a case this
-    // handler adds a guard for.
-    const [lat, lng] = parseLatLng(fb.delivery_lat_lng!);
+    // delivery_address != '' -- delivery_lat_lng itself is still nullable.
+    // Django dereferences it unguarded, which this used to reproduce, until
+    // an admin save left Widnes with an address and no point (2 Dec 2026)
+    // and the whole endpoint 500'd. A row without a point is skipped now:
+    // one missing feature, not a dead API.
+    if (!fb.delivery_lat_lng) continue;
+    const [lat, lng] = parseLatLng(fb.delivery_lat_lng);
     features.push({
       type: "Feature",
       geometry: { type: "Point", coordinates: [lng, lat] },
