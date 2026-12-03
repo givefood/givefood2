@@ -1,6 +1,6 @@
 {% extends "page.njk" %}
 
-{% block title %}Give Food Apps{% endblock %}
+{% block title %}Give Food apps{% endblock %}
 
 {% block body %}
 
@@ -10,29 +10,69 @@
     </div>
   </div>
 
+  {# The screenshots are the plain captures behind the store screenshots
+     (givefood/apps store/screenshots/raw/ios/iphone-6.9/), scaled to 560px
+     wide. The drawn notifications are worded like the real ones. #}
+  <div class="apps-page">
 
-  <div class="columns is-centered">
-    <div class="column is-two-thirds content apps">
-        <h1>Give Food Apps</h1>
-
-        <p>Join the tens of thousands of people using our unique nationwide database to find food banks to help each week.</p>
-
-        <p>Our quick and easy to use mobile apps are the easiest way to connect with local food banks and contribute to your community.</p>
-
-        <p>Download Give Food on your iPhone or Android device to find what local food banks need and how you can help by donating or volunteering. Receive useful notifications when a food bank requests items or when you are at a donation point such as a supermarket or church.</p>
-
+    <div class="apps-band apps-hero">
+      <div>
+        <h1>Help your local food bank, right from your phone</h1>
+        <p class="apps-lead">Find food banks near you, see what they need and hear when that changes. Free for iPhone and Android.</p>
         {% include "includes/appbadges.njk" %}
-
-        <div class="appscreenshots">
-            <a href="/static/img/appscreenshots/1.png"><img src="/static/img/appscreenshots/1.png" alt="Give Food App Screenshot" loading="lazy"></a>
-            <a href="/static/img/appscreenshots/2.png"><img src="/static/img/appscreenshots/2.png" alt="Give Food App Screenshot" loading="lazy"></a>
-            <a href="/static/img/appscreenshots/3.png"><img src="/static/img/appscreenshots/3.png" alt="Give Food App Screenshot" loading="lazy"></a>
-            <a href="/static/img/appscreenshots/4.png"><img src="/static/img/appscreenshots/4.png" alt="Give Food App Screenshot" loading="lazy"></a>
-        </div>
-
+      </div>
+      <div class="apps-hero-phones" aria-hidden="true">
+        <span class="apps-phone"><img src="/static/img/apps/01-nearby.webp" alt="" width="560" height="1217"></span>
+        <span class="apps-phone"><img src="/static/img/apps/02-food-bank.webp" alt="" width="560" height="1217"></span>
+      </div>
     </div>
-    <div class="column is-one-third is-hidden-mobile">
-      <img src="/static/img/app.png" alt="Give Food App" loading="lazy">
+
+    <div class="apps-feature">
+      <div>
+        <p class="apps-kicker">Find</p>
+        <h2>Every food bank near you</h2>
+        <p>More than 1,000 food banks across the UK, with what each one is asking for. Got something in the cupboard? See who needs it.</p>
+      </div>
+      <div class="apps-shot">
+        <span class="apps-phone"><img src="/static/img/apps/03-find-by-item.webp" alt="The app showing food banks near you that need tinned meat, nearest first" width="560" height="1217" loading="lazy"></span>
+      </div>
+    </div>
+
+    <div class="apps-feature">
+      <div>
+        <p class="apps-kicker">Follow</p>
+        <h2>Hear when their needs change</h2>
+        <p>Follow your food bank and we'll tell you when it asks for something new.</p>
+      </div>
+      <div class="apps-shot">
+        <span class="apps-phone"><img src="/static/img/apps/04-following.webp" alt="The app showing an alert: Kentish Town Foodbank needs 15 items" width="560" height="1217" loading="lazy"></span>
+        <div class="apps-notification" aria-hidden="true">
+          <small>Give Food &middot; now</small>
+          <strong>Kentish Town Foodbank needs 15 items</strong>
+          <span>Cooking Oil, Instant Coffee, Tinned Fish, Long Life Milk, Rice, Shower Gel&hellip;</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="apps-feature">
+      <div>
+        <p class="apps-kicker">Remind</p>
+        <h2>Get a reminder at the shop</h2>
+        <p>Set a reminder for a supermarket that collects donations. When you're there, we'll tell you what to buy.</p>
+      </div>
+      <div class="apps-shot">
+        <span class="apps-phone"><img src="/static/img/apps/05-donation-point.webp" alt="The app showing an alert: you're near Tesco Highbury Corner, and Islington Foodbank could use cereal, milk and pasta" width="560" height="1217" loading="lazy"></span>
+        <div class="apps-notification" aria-hidden="true">
+          <small>Give Food &middot; now</small>
+          <strong>You're near Tesco Highbury Corner</strong>
+          <span>Islington Foodbank could use Cereal, Long Life Milk, Long Life Juice, Pasta, Rice&hellip;</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="apps-band apps-end">
+      <h2>Get Give Food for free</h2>
+      {% include "includes/appbadges.njk" %}
     </div>
 
   </div>

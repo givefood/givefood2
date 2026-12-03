@@ -398,16 +398,17 @@ describe("publicApps -- GET /apps/", () => {
     expect(res.headers.get("Content-Type")).toBe("text/html; charset=UTF-8");
 
     const html = await res.text();
-    expect(html).toContain("<title>Give Food Apps</title>");
-    expect(html).toContain("<h1>Give Food Apps</h1>");
-    // The page's actual substance: the two store badges and the four
-    // screenshots. /static/img/appscreenshots/** is one of the two families
-    // excluded from Workers Static Assets and served by routes/staticMedia.ts
-    // (index.ts:218), so these paths are a live contract with another route,
-    // not decoration.
-    expect(html).toContain('<a href="https://apps.apple.com/gb/app/give-food/id6755759247">');
-    expect(html).toContain('<a href="https://play.google.com/store/apps/details?id=uk.org.givefood.android">');
-    expect(html.match(/<img src="\/static\/img\/appscreenshots\/\d\.png"/g)).toHaveLength(4);
+    expect(html).toContain("<title>Give Food apps</title>");
+    expect(html).toContain("<h1>Help your local food bank, right from your phone</h1>");
+    // The page's actual substance: the store badges (at the top and again at
+    // the end) and the five screenshots of the new apps. These are ordinary
+    // Workers Static Assets under /static/img/apps/, not the old
+    // /static/img/appscreenshots/** family that routes/staticMedia.ts serves
+    // from R2.
+    expect(html.match(/<a href="https:\/\/apps\.apple\.com\/gb\/app\/give-food\/id6755759247">/g)).toHaveLength(2);
+    expect(html.match(/<a href="https:\/\/play\.google\.com\/store\/apps\/details\?id=uk\.org\.givefood\.android">/g)).toHaveLength(2);
+    expect(html.match(/<img src="\/static\/img\/apps\/\d\d-[a-z-]+\.webp"/g)).toHaveLength(5);
+    expect(html).not.toContain("/static/img/appscreenshots/");
   });
 
   // THE DIFFERENT NUMBER. /apps/ is the one page of the three Django cached for
@@ -457,7 +458,7 @@ describe("publicApps -- GET /apps/", () => {
     expect(html).toContain('<html lang="ga" dir="ltr"');
     expect(html).toContain(`<link rel="canonical" href="${ORIGIN}/ga/apps/">`);
     // Body: still English, still the source strings.
-    expect(html).toContain("<h1>Give Food Apps</h1>");
+    expect(html).toContain("<h1>Help your local food bank, right from your phone</h1>");
     // Chrome: Irish, from the real catalogue, with locale-prefixed links.
     expect(html).toContain('<li><a href="/ga/">Baile</a></li>');
     expect(html).toContain('<li><a href="/ga/apps/">Aipeanna</a></li>');
