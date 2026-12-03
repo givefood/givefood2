@@ -3,6 +3,9 @@
 {% include "includes/debugcomment.njk" %}
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  {# Lets phones apply the OS text size setting to 1rem. Font sizes in our CSS
+     are in rem/em so they scale with it. #}
+  <meta name="text-scale" content="scale">
   <meta name="theme-color" content="#F2DECB">
   <link rel="stylesheet" href="/static/css/bulma.min.css?v={{ version }}">
   <link rel="stylesheet" href="/static/css/gf.css?v={{ version }}">
@@ -28,6 +31,26 @@
   {% if page_translatable %}{% for language in languages %}
   <link rel="alternate" hreflang="{{ language.code }}" href="{{ domain }}{{ language.url }}">{% endfor %}{% endif %}
   {% block head %}{% endblock %}
+  {# Prefetch same-origin links on hover (pointerdown/viewport on mobile).
+     Prefetch only, not prerender: a prerendered food bank page would run the
+     /hit/ POST and the analytics. Links marked data-no-prefetch or
+     rel=nofollow, and the admin, are left alone. #}
+  <script type="speculationrules">
+  {
+    "prefetch": [{
+      "where": {
+        "and": [
+          { "href_matches": "/*" },
+          { "not": { "href_matches": "/admin/*" } },
+          { "not": { "href_matches": "/*/updates/confirm/*" } },
+          { "not": { "href_matches": "/*/updates/unsubscribe/*" } },
+          { "not": { "selector_matches": "[rel~=nofollow], [data-no-prefetch]" } }
+        ]
+      },
+      "eagerness": "moderate"
+    }]
+  }
+  </script>
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -44,7 +67,7 @@
   </script>
   <title>{% block title %}{% endblock %}</title>
 </head>
-<body data-instant-allow-query-string data-instant-allow-external-links>
+<body>
   <div class="container{% block container_class %}{% endblock %}">
     {% block body %}{% endblock %}
   </div>
@@ -97,6 +120,5 @@
     gtag('js', new Date());
     gtag('config', 'AW-448372895');
   </script>
-  <script src="/static/js/instantpage-5.2.0.js" type="module"></script>
 </body>
 </html>

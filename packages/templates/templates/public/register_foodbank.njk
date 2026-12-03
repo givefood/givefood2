@@ -61,7 +61,7 @@
           <div class="field">
             <label class="label" for="id_name">{{ _("Name") }}</label>
             <div class="control">
-              <input type="text" name="name" maxlength="100" class="input" id="id_name" value="{{ form_values.name }}" required>
+              <input type="text" name="name" maxlength="100" class="input" id="id_name" value="{{ form_values.name }}" autocomplete="organization" required>
             </div>
             <p class="help">{{ _("E.g. 'Brixton', 'Sid Valley', or 'One Can Trust'") }}</p>
           </div>
@@ -69,14 +69,14 @@
           <div class="field">
             <label class="label" for="id_address">{{ _("Address") }}</label>
             <div class="control">
-              <textarea name="address" class="textarea" id="id_address" required>{{ form_values.address }}</textarea>
+              <textarea name="address" class="textarea" id="id_address" autocomplete="street-address" required>{{ form_values.address }}</textarea>
             </div>
           </div>
 
           <div class="field">
             <label class="label" for="id_postcode">{{ _("Postcode") }}</label>
             <div class="control">
-              <input type="text" name="postcode" maxlength="10" class="input" id="id_postcode" value="{{ form_values.postcode }}" required>
+              <input type="text" name="postcode" maxlength="10" class="input" id="id_postcode" value="{{ form_values.postcode }}" autocomplete="postal-code" autocapitalize="characters" required>
             </div>
           </div>
 
@@ -111,7 +111,7 @@
           <div class="field">
             <label class="label" for="id_email">{{ _("Email") }}</label>
             <div class="control">
-              <input type="email" name="email" class="input" id="id_email" value="{{ form_values.email }}" required>
+              <input type="email" name="email" class="input" id="id_email" value="{{ form_values.email }}" autocomplete="work email" required>
             </div>
             <p class="help">{{ _("A public email address, as this will be published") }}</p>
           </div>
@@ -119,7 +119,7 @@
           <div class="field">
             <label class="label" for="id_phone_number">{{ _("Phone number") }}</label>
             <div class="control">
-              <input type="text" name="phone_number" class="input" id="id_phone_number" value="{{ form_values.phone_number }}" required>
+              <input type="tel" name="phone_number" class="input" id="id_phone_number" value="{{ form_values.phone_number }}" autocomplete="work tel" required>
             </div>
             <p class="help">{{ _("A public phone number, as this will be published") }}</p>
           </div>
@@ -127,7 +127,7 @@
           <div class="field">
             <label class="label" for="id_charity_number">{{ _("Charity number") }}</label>
             <div class="control">
-              <input type="text" name="charity_number" class="input" id="id_charity_number" value="{{ form_values.charity_number }}">
+              <input type="text" name="charity_number" class="input" id="id_charity_number" value="{{ form_values.charity_number }}" autocomplete="off" autocapitalize="characters">
             </div>
             <p class="help">{{ _("Optional. E.g. 1188192 or SC041954") }}</p>
           </div>
@@ -135,7 +135,7 @@
           <div class="field">
             <label class="label" for="id_website">{{ _("Website") }}</label>
             <div class="control">
-              <input type="url" name="website" class="input" id="id_website" value="{{ form_values.website }}" required>
+              <input type="url" name="website" class="input" id="id_website" value="{{ form_values.website }}" autocomplete="url" required>
             </div>
             <p class="help">{{ _("E.g. http://www.sidvalleyfoodbank.org.uk") }}</p>
           </div>

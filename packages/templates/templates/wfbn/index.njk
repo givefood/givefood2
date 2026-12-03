@@ -55,10 +55,10 @@
     <div class="column {% if locations %}is-three-fifths{% else %}is-half{% endif %}">
 
       {% if not page_title %}
-        <a id="usemylocationbtn" href="{{ url('wfbn:get_location') }}" class="button is-light is-info" data-url="{{ url('wfbn:index') }}" data-no-instant>{% blocktrans %}Use my location{% endblocktrans %}</a>
+        <a id="usemylocationbtn" href="{{ url('wfbn:get_location') }}" class="button is-light is-info" data-url="{{ url('wfbn:index') }}" data-no-prefetch>{% blocktrans %}Use my location{% endblocktrans %}</a>
         <form id="addressform" action="{{ url('wfbn:index') }}" method="GET">
           <label id="address_label" for="address_field" class="label">{% blocktrans %}Postcode or town{% endblocktrans %}</label>
-          <input id="address_field" type="text" name="address" class="input" placeholder="{% blocktrans %}e.g. EX4 6PX or Sheffield{% endblocktrans %}" value="{{ address }}" required>
+          <input id="address_field" type="text" name="address" class="input" autocomplete="off" enterkeyhint="search" placeholder="{% blocktrans %}e.g. EX4 6PX or Sheffield{% endblocktrans %}" value="{{ address }}" required>
           <input id="lat_lng_field" type="hidden" name="lat_lng">
           <input type="submit" class="button is-light is-info" value="{{ _("Go") }}">
         </form>
@@ -94,7 +94,7 @@
             </ul>
           </div>
 
-          <div class="foodbanks tabcontent {% if item_category %}is-hidden{% endif %}" role="tabpanel" id="foodbanks-panel" aria-labelledby="foodbanks-tab">
+          <div class="foodbanks tabcontent" data-findable{% if item_category %} hidden="until-found"{% endif %} role="tabpanel" id="foodbanks-panel" aria-labelledby="foodbanks-tab">
             <table class="table needs">
               {% for location in locations %}
                 <tr>
@@ -130,7 +130,7 @@
             </table>
           </div>
 
-          <div class="donationpoints tabcontent is-hidden" role="tabpanel" id="donationpoints-panel" aria-labelledby="donationpoints-tab">
+          <div class="donationpoints tabcontent" data-findable hidden="until-found" role="tabpanel" id="donationpoints-panel" aria-labelledby="donationpoints-tab">
             <table class="table donationpoints">
               {% for donationpoint in donationpoints %}
                 {% if donationpoint.type == 'donationpoint' %}
@@ -174,7 +174,7 @@
             </table>
           </div>
 
-          <div class="byitem tabcontent {% if not item_category %}is-hidden{% endif %}" role="tabpanel" id="byitem-panel" aria-labelledby="byitem-tab">
+          <div class="byitem tabcontent" data-findable{% if not item_category %} hidden="until-found"{% endif %} role="tabpanel" id="byitem-panel" aria-labelledby="byitem-tab">
 
             {% if not item_category %}
               <p class="byitem-explanation">{% blocktrans %}Find an item needed by a food bank nearby{% endblocktrans %}</p>

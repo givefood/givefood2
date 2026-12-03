@@ -20,8 +20,8 @@
 # chart-colors.js, maplibre-gl.*, echarts.js, highlight*) -- those are now
 # versioned too, in the same change that added this file, because a year-long
 # immutable TTL on an unversioned URL is unfixable without renaming the file.
-# instantpage-5.2.0.js is the deliberate exception: its version is in its
-# FILENAME, so adding ?v= would bust a never-changing file on every deploy.
+# (instantpage-5.2.0.js was the one exception, versioned by filename; it was
+# replaced by speculation rules in page.njk.)
 #
 # Order matters: the most specific matching rule wins, so /sw.js and
 # /favicon.ico below override nothing, but a future /static/* rule would need
