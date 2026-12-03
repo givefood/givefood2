@@ -400,6 +400,8 @@ describe("publicApps -- GET /apps/", () => {
     const html = await res.text();
     expect(html).toContain("<title>Give Food apps</title>");
     expect(html).toContain("<h1>Help your local food bank, right from your phone</h1>");
+    expect(html).toContain('<p class="apps-lead">Join the tens of thousands of people using our unique database of UK food banks each week. Free for iPhone &amp; Android</p>');
+    expect(html).toContain("<p>More than 3,000 food banks across the UK,");
     // The page's actual substance: the store badges (at the top and again at
     // the end) and the five screenshots of the new apps. These are ordinary
     // Workers Static Assets under /static/img/apps/, not the old
