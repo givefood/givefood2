@@ -56,6 +56,7 @@ echoed back either. Running it doesn't put real secret material into your
 terminal scrollback beyond the output file itself.
 """
 import argparse
+import json
 import os
 import secrets as pysecrets
 import sys
@@ -189,6 +190,32 @@ def prompt_for_manual(spec):
     return value.strip() or None
 
 
+def env_value(name, value):
+    """The value as one line that `wrangler deploy --secrets-file` reads back
+    unchanged. Wrangler reads the file with dotenv, where an unquoted value
+    ends at the first newline or "#", so a multi-line value is cut to its
+    first line. That is the likely way FIREBASE_SERVICE_ACCOUNT, a
+    pretty-printed service account JSON, went live broken: every app push
+    failed with "not valid JSON" (seen in the logs from 26 Nov 2026 to
+    3 Dec 2026).
+
+    JSON is written compact, on one line: its newlines sit between tokens,
+    and the ones inside private_key are already escaped as backslash-n.
+    Anything else dotenv would cut or unquote stops the run, naming the
+    secret, rather than going live broken. Set that one with
+    `wrangler secret put` instead.
+    """
+    value = value.strip()
+    if "\n" in value or "\r" in value:
+        try:
+            value = json.dumps(json.loads(value), separators=(",", ":"))
+        except ValueError:
+            sys.exit(f"{name} has more than one line and isn't JSON: set it with `wrangler secret put {name}` instead.")
+    if "#" in value or value[:1] in ("'", '"', "`"):
+        sys.exit(f"{name} has a character dotenv would cut or unquote: set it with `wrangler secret put {name}` instead.")
+    return value
+
+
 def build_file(specs, cur, skip_generated, skip_manual):
     cred_names = {s.cred_name for s in specs if s.source == "db"}
     found = fetch_cred_values(cur, cred_names)
@@ -202,7 +229,7 @@ def build_file(specs, cur, skip_generated, skip_manual):
                 lines.append(f"# {spec.worker_name}= # NOT FOUND: no GfCredential row named {spec.cred_name!r}")
                 outcomes.append((spec.worker_name, "MISSING (no such GfCredential row)"))
             else:
-                lines.append(f"{spec.worker_name}={value}")
+                lines.append(f"{spec.worker_name}={env_value(spec.worker_name, value)}")
                 outcomes.append((spec.worker_name, f"found (GfCredential {spec.cred_name!r})"))
         elif spec.source == "generate":
             if skip_generated:
@@ -210,7 +237,7 @@ def build_file(specs, cur, skip_generated, skip_manual):
                 outcomes.append((spec.worker_name, "skipped (--skip-generated)"))
             else:
                 value = pysecrets.token_urlsafe(32)
-                lines.append(f"{spec.worker_name}={value}")
+                lines.append(f"{spec.worker_name}={env_value(spec.worker_name, value)}")
                 outcomes.append((spec.worker_name, "generated fresh"))
         elif spec.source == "manual":
             if skip_manual:
@@ -219,7 +246,7 @@ def build_file(specs, cur, skip_generated, skip_manual):
             else:
                 value = prompt_for_manual(spec)
                 if value:
-                    lines.append(f"{spec.worker_name}={value}")
+                    lines.append(f"{spec.worker_name}={env_value(spec.worker_name, value)}")
                     outcomes.append((spec.worker_name, "entered interactively"))
                 else:
                     lines.append(f"# {spec.worker_name}= # MANUAL, skipped at prompt: {spec.note}")
