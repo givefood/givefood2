@@ -4,6 +4,7 @@ import { cleanFoodbankNeedText } from "@givefood/models";
 import { render } from "@givefood/templates";
 import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
+import { purgeNeedFoodbanks } from "../../lib/needPurge";
 import { verifyCsrf } from "../../lib/csrf";
 import { adminPageContext } from "./pageContext";
 
@@ -157,6 +158,10 @@ export async function adminNeedNew(c: Context<AppEnv>): Promise<Response> {
     // Publish button. cy/ga/gd only here -- see TRANSLATE_LANGUAGES above.
     if (form.published) {
       await c.env.JOBS_Q.sendBatch(TRANSLATE_LANGUAGES.map((language) => ({ body: { type: "translate-need", needId: created.id, language } })));
+      // Same purge as the Publish button: the food bank's pages and the
+      // aggregates (the homepage's "recently updated"). A draft changes
+      // nothing public, so it purges nothing.
+      await purgeNeedFoodbanks(c, [foodbankId]);
     }
 
     return c.redirect(`/admin/need/${created.needId}/`, 302);
