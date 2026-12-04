@@ -26,7 +26,8 @@
 
     <div class="column">
         <h1>{% if trusselltrust %}Trussell Trust {% endif %}Most Requested Items</h1>
-        <p class="is-pulled-left">Found {{ number_items }} items from {{ number_foodbanks }} food bank organisations in the last {{ days }} days.</p>
+        {% set days_query %}{% if days != default_days %}?days={{ days }}{% endif %}{% endset %}
+        <p class="is-pulled-left">Found {{ number_items }} items from {{ number_foodbanks }} {% if trusselltrust %}Trussell {% endif %}food bank organisations in the last {{ days }} days. {% if trusselltrust %}<a href="{{ url('dash:most_requested_items') }}{{ days_query }}">See from all food banks</a>{% else %}<a href="{{ url('dash:tt_most_requested_items') }}{{ days_query }}">See from Trussell food banks</a>{% endif %}</p>
         <div class="field is-pulled-right">
             <div class="control">
               <div class="select is-small">
