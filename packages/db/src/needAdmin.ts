@@ -351,8 +351,10 @@ export async function updateNeedRawFields(session: Session, needId: string, para
 // so partial progress is recoverable in a way that a stuck 500 is not.
 const DELETE_CHUNK = 90;
 
-export async function deleteNeedsByUuids(session: Session, needIds: readonly string[]): Promise<void> {
-  if (needIds.length === 0) return;
+// Returns the food banks that lost a PUBLISHED need, i.e. whose public pages
+// changed, so the caller can purge exactly those.
+export async function deleteNeedsByUuids(session: Session, needIds: readonly string[]): Promise<number[]> {
+  if (needIds.length === 0) return [];
 
   // Food bank id -> whether any of its deleted needs was published.
   const affectedFoodbanks = new Map<number, boolean>();
@@ -375,4 +377,5 @@ export async function deleteNeedsByUuids(session: Session, needIds: readonly str
   // routinely hits the same food bank several times, and this is the
   // expensive half (two queries plus an UPDATE each).
   for (const [foodbankId, publicChange] of affectedFoodbanks) await recomputeFoodbankNeedFields(session, foodbankId, publicChange);
+  return [...affectedFoodbanks].filter(([, publicChange]) => publicChange).map(([foodbankId]) => foodbankId);
 }

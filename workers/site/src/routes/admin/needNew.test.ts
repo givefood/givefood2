@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getNeedByUuid } from "@givefood/db";
+import { AGGREGATE_TAG, foodbankTag } from "@givefood/urls";
 import { adminNeedNew } from "./needNew";
 import { requireAdminAuth } from "../../middleware/adminAuth";
 import { hmacSha256Hex } from "../../lib/hmac";
@@ -197,10 +198,8 @@ let db: DatabaseSync;
 let app: Hono<AppEnv>;
 let env: AppEnv["Bindings"];
 let sendBatch: ReturnType<typeof vi.fn>;
-// Bound even though this handler never touches it, so that "no cache purge was
-// enqueued" is a fact about the handler rather than about a binding that would
-// have thrown had it been reached. See the purge test at the end of the create
-// block for why that is worth asserting.
+// The cache-purge queue: a published need purges its food bank and fb-all,
+// a draft purges nothing. See the purge test at the end of the create block.
 let purgeSend: ReturnType<typeof vi.fn>;
 
 interface FoodbankSeed {
@@ -944,39 +943,32 @@ describe("adminNeedNew creating a need", () => {
     expect(sendBatch).not.toHaveBeenCalled();
   });
 
-  // SUSPECT, pinned as current behaviour rather than fixed (TESTING.md: tests
-  // pin what the code does). Publishing a need is what changes
-  // /needs/at/<slug>/ for a visitor, and the sibling route says so in as many
-  // words: needs.ts's handlePublishTransition calls purgeFoodbank() on BOTH
-  // transitions, commented "the most frequent reason a cached page goes
-  // stale". This handler makes the same state change -- the recompute moves
-  // latest_need_id, which is the row that page renders -- and enqueues
-  // nothing; needNew.ts does not mention PURGE_Q at all. So a list phoned in,
-  // typed here and published is invisible to the public until the `fb-<slug>`
-  // tag's TTL expires or some unrelated edit purges the food bank, which is
-  // exactly the silent, no-error class this tier is about.
+  // WAS "enqueues no cache purge for the food bank it just published a need
+  // for". A list phoned in, typed here and published reached nobody: on
+  // 2026-12-04 Black Country's typed-in list showed on its own page (the
+  // jobs Worker's translate-need purges fb-<slug>) but not on the homepage,
+  // which carries only fb-all, until an unrelated food bank edit purged it.
+  // Now the same purge as the Publish button.
   //
-  // Both directions asserted, because the published one is the reachable
-  // damage and the unpublished one is what a fix must NOT start purging for
-  // (nothing public changed, and a purge per draft would flush a food bank's
-  // whole page set on every keystroke of the review queue).
-  it("enqueues no cache purge for the food bank it just published a need for", async () => {
+  // Both directions asserted: a draft changes nothing public and must not
+  // purge (a purge per draft would flush a food bank's whole page set on
+  // every save in the review queue).
+  it("purges the food bank and the aggregates when it creates a published need, and nothing for a draft", async () => {
     await post("/admin/need/new/", { foodbank_slug: "salisbury", change_text: SHOPPING_LIST, published: "1" });
 
     expect(onlyNeed().published).toBe(1);
     expect(foodbankRow(SALISBURY.id).latest_need_id).toBe(onlyNeed().id);
-    expect(purgeSend).not.toHaveBeenCalled();
+    expect(purgeSend).toHaveBeenCalledTimes(1);
+    expect(purgeSend.mock.calls[0]?.[0]).toEqual({ tags: [AGGREGATE_TAG, foodbankTag("salisbury")] });
 
     const draft = await post("/admin/need/new/", { foodbank_slug: "salisbury", change_text: SHOPPING_LIST });
 
     // The second save's own outcome, asserted rather than assumed: "no purge
     // was enqueued" is only evidence about the purge queue if the save
-    // actually got as far as writing. Without these two lines a second POST
-    // that 500ed -- which is exactly what a constant need_id does against
-    // need_need_id_uniq -- read as a pass.
+    // actually got as far as writing.
     expect(draft.res.status).toBe(302);
     expect(needRows()).toHaveLength(2);
-    expect(purgeSend).not.toHaveBeenCalled();
+    expect(purgeSend).toHaveBeenCalledTimes(1);
   });
 
   // The other half of the datalist decision: closed food banks are left OUT of

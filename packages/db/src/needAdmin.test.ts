@@ -1915,10 +1915,21 @@ describe("deleteNeedsByUuids", () => {
   // a mid-run failure, but the re-run is what makes partial progress
   // recoverable -- so the idempotence the comment relies on is asserted
   // instead: deleting the same ids twice is not an error.
+  // What the route purges: only food banks that lost a PUBLISHED need. A
+  // draft deleted from the review queue changed no public page.
+  it("returns the food banks that lost a published need, and only those", async () => {
+    seedNeed(db, { id: 1, foodbank_id: 1, published: 1, created: "2026-01-01 00:00:01.000000" });
+    seedNeed(db, { id: 2, foodbank_id: 1, published: 0, created: "2026-01-01 00:00:02.000000" });
+    seedNeed(db, { id: 3, foodbank_id: 2, published: 0, created: "2026-01-01 00:00:03.000000" });
+    seedNeed(db, { id: 4, foodbank_id: null, published: 1, created: "2026-01-01 00:00:04.000000" });
+
+    expect(await deleteNeedsByUuids(session, [uuid(1), uuid(2), uuid(3), uuid(4)])).toEqual([1]);
+  });
+
   it("is idempotent -- re-running over already-deleted ids is a no-op, not an error", async () => {
     const all = seedMany(3);
     await deleteNeedsByUuids(session, all);
-    await expect(deleteNeedsByUuids(session, all)).resolves.toBeUndefined();
+    await expect(deleteNeedsByUuids(session, all)).resolves.toEqual([]);
     expect(db.prepare("SELECT COUNT(*) AS n FROM foodbankchange").get()).toEqual({ n: 0 });
   });
 });

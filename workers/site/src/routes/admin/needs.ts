@@ -30,7 +30,7 @@ import { render } from "@givefood/templates";
 import { cleanFoodbankNeedText, pyNow } from "@givefood/models";
 import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
-import { AGGREGATE_TAG, foodbankTag } from "@givefood/urls";
+import { purgeNeedFoodbanks } from "../../lib/needPurge";
 import { verifyCsrf } from "../../lib/csrf";
 import { diffHtml } from "../../lib/needDiff";
 import { inputMethodHuman, inputMethodEmoji } from "../../lib/needAdminDisplay";
@@ -161,23 +161,6 @@ export async function adminNeedUnpublish(c: Context<AppEnv>): Promise<Response> 
   return handlePublishTransition(c, false);
 }
 
-// Enqueues the tag purge for one food bank by id, resolving the slug the tag
-// is built from. A need carries foodbank_id, not the slug.
-//
-// waitUntil, and a swallowed error: the write has already happened, so a
-// failed enqueue must not turn a successful save into an error page. The
-// worst case is a stale page until the next purge or TTL, which is exactly
-// where this was before any of it existed.
-async function purgeFoodbank(c: Context<AppEnv>, foodbankId: number | null): Promise<void> {
-  if (foodbankId === null) return;
-  const slug = await getFoodbankSlugById(dbSession(c), foodbankId);
-  const tags = [AGGREGATE_TAG];
-  if (slug) tags.push(foodbankTag(slug));
-  c.executionCtx.waitUntil(
-    c.env.PURGE_Q.send({ tags }).catch((err) => console.error("need: purge enqueue failed", err)),
-  );
-}
-
 async function handlePublishTransition(c: Context<AppEnv>, publish: boolean): Promise<Response> {
   if (!(await requireCsrf(c))) return c.text("Forbidden", 403);
   const needId = c.req.param("id")!;
@@ -201,7 +184,7 @@ async function handlePublishTransition(c: Context<AppEnv>, publish: boolean): Pr
   // food bank with do_decache=False on this path, so publishing a need has
   // never purged anything there; the food bank's own next save does it).
   // Purged here on both transitions.
-  await purgeFoodbank(c, result.foodbank_id);
+  await purgeNeedFoodbanks(c, [result.foodbank_id]);
 
   return c.redirect(`/admin/need/${needId}/`, 302);
 }
@@ -264,6 +247,9 @@ export async function adminNeedNonpertinent(c: Context<AppEnv>): Promise<Respons
   const needId = c.req.param("id")!;
   const result = await setNeedNonpertinent(dbSession(c), needId);
   if (!result) return c.notFound();
+  // Normally a draft, so nothing public changes. Rejecting a need that WAS
+  // published takes it off the food bank's page, though.
+  if (result.published) await purgeNeedFoodbanks(c, [result.foodbank_id]);
   return c.redirect("/admin/", 302);
 }
 
@@ -271,8 +257,12 @@ export async function adminNeedNonpertinent(c: Context<AppEnv>): Promise<Respons
 export async function adminNeedDelete(c: Context<AppEnv>): Promise<Response> {
   if (!(await requireCsrf(c))) return c.text("Forbidden", 403);
   const needId = c.req.param("id")!;
-  const deleted = await deleteNeedByUuid(dbSession(c), needId);
+  const db = dbSession(c);
+  const need = await getNeedByUuid(db, needId);
+  if (!need) return c.notFound();
+  const deleted = await deleteNeedByUuid(db, needId);
   if (!deleted) return c.notFound();
+  if (need.published) await purgeNeedFoodbanks(c, [need.foodbank_id]);
   return c.redirect("/admin/", 302);
 }
 
@@ -286,7 +276,8 @@ export async function adminNeedsDeleteAll(c: Context<AppEnv>): Promise<Response>
 
   const raw = body.need_id;
   const needIds = (Array.isArray(raw) ? raw : raw ? [raw] : []).filter((v): v is string => typeof v === "string");
-  await deleteNeedsByUuids(dbSession(c), needIds);
+  const changed = await deleteNeedsByUuids(dbSession(c), needIds);
+  await purgeNeedFoodbanks(c, changed);
   return c.redirect("/admin/", 302);
 }
 
@@ -510,6 +501,11 @@ export async function adminNeedEditForm(c: Context<AppEnv>): Promise<Response> {
 
     const updated = await updateNeedRawFields(db, need.need_id, { changeText, excessChangeText, published, foodbankId });
     if (!updated) return c.notFound();
+
+    // The food bank it was public on (if it was published there) and the one
+    // it is public on now (if it is published now). Saving a published need
+    // changes its page even when `published` never moves: the text did.
+    await purgeNeedFoodbanks(c, [need.published ? need.foodbank_id : null, published ? foodbankId : null]);
 
     // needs.py:305-317's `do_translate = self.published` (default) fires
     // on EVERY save while published=True, not only the first one -- the

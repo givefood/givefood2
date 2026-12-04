@@ -1205,7 +1205,7 @@ describe("adminNeedUnpublish", () => {
 
     expect(res.status).toBe(302);
     expect(storedNeed(ORPHAN)!.published).toBe(0);
-    // purgeFoodbank returns early on a null id -- nothing to name a tag for.
+    // purgeNeedFoodbanks skips a null id -- nothing to name a tag for.
     expect(purgeSend).not.toHaveBeenCalled();
   });
 });
@@ -1402,6 +1402,14 @@ describe("adminNeedNonpertinent", () => {
     expect(purgeSend).not.toHaveBeenCalled();
   });
 
+  // The exception: a need rejected AFTER it was published comes off the food
+  // bank's page, so that page and the aggregates are purged.
+  it("purges when the rejected need was published", async () => {
+    await post(`/admin/need/${PUBLISHED}/nonpertinent/`, {});
+
+    expect(purgeSend.mock.calls[0]?.[0]).toEqual({ tags: [AGGREGATE_TAG, foodbankTag("salisbury")] });
+  });
+
   it("404s an unknown need", async () => {
     const res = await post(`/admin/need/${needUuid(999)}/nonpertinent/`, {});
 
@@ -1471,6 +1479,19 @@ describe("adminNeedDelete", () => {
 
     expect(db.prepare("SELECT COUNT(*) AS n FROM foodbankchangeline WHERE need_id = 10").get()).toEqual({ n: 1 });
     expect(db.prepare("SELECT COUNT(*) AS n FROM foodbankchangetranslation WHERE need_id = 10").get()).toEqual({ n: 3 });
+  });
+
+  it("purges the food bank and the aggregates when the deleted need was published", async () => {
+    await post(`/admin/need/${LATER_PUB}/delete/`, {});
+
+    expect(purgeSend).toHaveBeenCalledTimes(1);
+    expect(purgeSend.mock.calls[0]?.[0]).toEqual({ tags: [AGGREGATE_TAG, foodbankTag("salisbury")] });
+  });
+
+  it("purges nothing when the deleted need was a draft", async () => {
+    await post(`/admin/need/${REVIEW}/delete/`, {});
+
+    expect(purgeSend).not.toHaveBeenCalled();
   });
 
   it("404s an unknown need", async () => {
@@ -1574,6 +1595,31 @@ describe("adminNeedsDeleteAll", () => {
 
     expect(storedFoodbank(1).latest_need_id).toBe(19);
     expect(storedFoodbank(2)).toEqual({ latest_need_id: null, last_need: "2026-02-25 00:00:00.000000" });
+  });
+
+  // One message for the whole batch, naming only the food banks that lost a
+  // published need: REVIEW is a Salisbury draft and adds nothing.
+  it("purges each food bank that lost a published need, once", async () => {
+    const body = new URLSearchParams();
+    body.append("need_id", LATER_PUB);
+    body.append("need_id", OTHER_FB_PUB);
+    body.append("need_id", PREV_PUB);
+    body.append("need_id", REVIEW);
+
+    await post("/admin/needs/delete-all/", body);
+
+    expect(purgeSend).toHaveBeenCalledTimes(1);
+    expect(purgeSend.mock.calls[0]?.[0]).toEqual({ tags: [AGGREGATE_TAG, foodbankTag("salisbury"), foodbankTag("amesbury")] });
+  });
+
+  it("purges nothing when every deleted need was a draft", async () => {
+    const body = new URLSearchParams();
+    body.append("need_id", REVIEW);
+    body.append("need_id", UNPUB);
+
+    await post("/admin/needs/delete-all/", body);
+
+    expect(purgeSend).not.toHaveBeenCalled();
   });
 
   // Django reads `request.POST.getlist("need")`; this port reads `need_id`,
@@ -2278,20 +2324,37 @@ describe("adminNeedEditForm -- POST", () => {
     expect(res.status).toBe(404);
   });
 
-  // SUSPECT -- pinned as it behaves, reported rather than fixed.
-  //
-  // handlePublishTransition purges AGGREGATE_TAG plus this food bank's tag on
-  // both transitions, with a comment explaining that publishing a need is the
-  // most frequent reason a cached page goes stale. This route can publish or
-  // unpublish the very same need, from the very same admin, and purges
-  // nothing -- so ticking Published on the edit form leaves the food bank's
-  // page serving the old shopping list until the next unrelated purge or the
-  // TTL. It also rewrites change_text, which changes the page even when
-  // `published` never moves.
-  it("SUSPECT: publishing from the edit form purges no cached page", async () => {
+  // WAS "SUSPECT: publishing from the edit form purges no cached page". This
+  // route can publish, unpublish or rewrite a public need just as the
+  // Publish button can, so it purges the same tags: the food bank's pages and
+  // fb-all, which carries the homepage's "recently updated" panel.
+  it("purges the food bank and the aggregates when it publishes a need", async () => {
     await post(`/admin/need/${REVIEW}/edit/`, { change_text: "Rice\nTinned Fish", published: "1" });
 
     expect(storedNeed(REVIEW)!.published).toBe(1);
+    expect(purgeSend).toHaveBeenCalledTimes(1);
+    expect(purgeSend.mock.calls[0]?.[0]).toEqual({ tags: [AGGREGATE_TAG, foodbankTag("salisbury")] });
+  });
+
+  // The text changed on a page the public can see, even though `published`
+  // did not move.
+  it("purges when it edits a need that stays published", async () => {
+    await post(`/admin/need/${PUBLISHED}/edit/`, { change_text: "Tea\nSugar", published: "1" });
+
+    expect(purgeSend.mock.calls[0]?.[0]).toEqual({ tags: [AGGREGATE_TAG, foodbankTag("salisbury")] });
+  });
+
+  it("purges when it unpublishes a need", async () => {
+    await post(`/admin/need/${PUBLISHED}/edit/`, { change_text: "Tea\nCoffee" });
+
+    expect(storedNeed(PUBLISHED)!.published).toBe(0);
+    expect(purgeSend.mock.calls[0]?.[0]).toEqual({ tags: [AGGREGATE_TAG, foodbankTag("salisbury")] });
+  });
+
+  // A draft edited and left a draft changed nothing public.
+  it("purges nothing when a draft stays a draft", async () => {
+    await post(`/admin/need/${REVIEW}/edit/`, { change_text: "Rice" });
+
     expect(purgeSend).not.toHaveBeenCalled();
   });
 });
