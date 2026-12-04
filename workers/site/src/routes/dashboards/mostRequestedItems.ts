@@ -94,6 +94,7 @@ async function renderMostRequestedItems(c: Context<AppEnv>, trusselltrust: boole
       items_sorted: itemsSorted,
       allowed_days: ALLOWED_DAYS,
       days,
+      default_days: DEFAULT_DAYS,
       number_foodbanks: numberFoodbanks,
       number_items: numberItems,
       trusselltrust,

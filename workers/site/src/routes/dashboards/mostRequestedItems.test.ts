@@ -873,7 +873,17 @@ describe("the Trussell Trust variant", () => {
     expect(tableRows(html)).toEqual(["Tinned tomatoes|1", "Pasta|1", "UHT milk|1"]);
     // Two food banks: Salisbury, and Cardiff whose "Nothing" is excluded from
     // the items but still counted.
-    expect(headline(html)).toBe("Found 3 items from 2 food bank organisations in the last 30 days.");
+    expect(headline(html)).toBe("Found 3 items from 2 Trussell food bank organisations in the last 30 days.");
+  });
+
+  // Each page links to the other in the sentence after the headline, and
+  // carries a non-default ?days window across so the comparison is like for
+  // like. The default window links to the bare URL, which is the cached one.
+  it("links each page to the other, keeping a non-default window", async () => {
+    expect(await body(TT_PATH)).toContain(`in the last 30 days. <a href="${PATH}">See from all food banks</a></p>`);
+    expect(await body(PATH)).toContain(`in the last 30 days. <a href="${TT_PATH}">See from Trussell food banks</a></p>`);
+    expect(await body(`${TT_PATH}?days=90`)).toContain(`<a href="${PATH}?days=90">See from all food banks</a>`);
+    expect(await body(`${PATH}?days=7`)).toContain(`<a href="${TT_PATH}?days=7">See from Trussell food banks</a>`);
   });
 
   // A food bank with NO network is not a Trussell food bank: `network = 'Trussell'`
