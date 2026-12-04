@@ -8,6 +8,7 @@ import {
   APPLE_APP_SITE_ASSOCIATION,
   IOS_APP_ID,
   assetLinksStatements,
+  iosAppClaims,
   makeAssetLinks,
 } from "./appLinks";
 
@@ -309,6 +310,15 @@ describe("what the rules claim", () => {
     const rules = APPLE_APP_SITE_ASSOCIATION.applinks.details[0]!.components as readonly Rule[];
     const claimed = ROUTES.filter((r) => claimedBy(rules, concrete(r))).sort();
     expect(claimed).toStrictEqual(EXPECTED_CLAIMED);
+  });
+
+  // page.njk's Smart App Banner gets an app-argument only where iosAppClaims
+  // says yes, so the banner's Open button and the AASA file must agree.
+  it("iosAppClaims (the banner's app-argument) agrees with the iOS rules on every route", () => {
+    const claimed = ROUTES.filter((r) => iosAppClaims(concrete(r))).sort();
+    expect(claimed).toStrictEqual(EXPECTED_CLAIMED);
+    expect(iosAppClaims("/needs/at/sid-valley/charity/")).toBe(false);
+    expect(iosAppClaims("/cy/needs/at/sid-valley/")).toBe(true);
   });
 
   it("Android 15+ claims the same routes within the manifest's scope", () => {

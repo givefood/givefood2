@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
-import { LOCALES } from "@givefood/templates";
+import { LOCALES, setAppLinkMatcher } from "@givefood/templates";
 import type { AppEnv } from "./types";
 import { noStore } from "./middleware/noStore";
 import { pageCacheControl } from "./middleware/pageCacheControl";
@@ -56,7 +56,7 @@ import { robotsTxt } from "./routes/public/robots";
 import { manifestJson } from "./routes/public/manifest";
 import { sitemapXml } from "./routes/public/sitemaps";
 import { llmsTxt, securityTxt } from "./routes/public/textFiles";
-import { appleAppSiteAssociation, assetLinks } from "./routes/public/appLinks";
+import { appleAppSiteAssociation, assetLinks, iosAppClaims } from "./routes/public/appLinks";
 import { frag } from "./routes/public/frag";
 import { mdIndex, mdSitemapMd, mdSitemapXml } from "./routes/public/md";
 import { addressAutocomplete, addressAutocompleteNext } from "./routes/public/aac";
@@ -112,6 +112,11 @@ api2App.route("/", api2ItemsApp);
 // were deleted outright (GZipMiddleware -> Cloudflare edge, automatic;
 // OfflineKeyCheck -> /offline/ ceases to be an HTTP surface;
 // RedirectToWWW -> a zone Redirect Rule).
+// page.njk's Smart App Banner deep-links (app-argument) only on the paths
+// the apple-app-site-association file claims. A pure function, so module
+// scope is fine (no I/O).
+setAppLinkMatcher(iosAppClaims);
+
 const app = new Hono<AppEnv>();
 
 app.use("*", serverTiming); // was RenderTime

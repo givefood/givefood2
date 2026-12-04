@@ -413,6 +413,21 @@ describe("publicApps -- GET /apps/", () => {
     expect(html).not.toContain("/static/img/appscreenshots/");
   });
 
+  // The page people share to promote the apps: X's app card, og: tags with a
+  // 1200x630 image for everyone else, and a plain banner (the apps have no
+  // screen for /apps/, so no app-argument).
+  it("has X app card and og: share tags, and a plain Smart App Banner", async () => {
+    const html = await (await get("/apps/")).text();
+
+    expect(html).toContain('<meta name="twitter:card" content="app">');
+    expect(html).toContain('<meta name="twitter:app:id:iphone" content="6755759247">');
+    expect(html).toContain('<meta name="twitter:app:id:googleplay" content="uk.org.givefood.android">');
+    expect(html).toContain('<meta property="og:title" content="Give Food Apps">');
+    expect(html).toContain('<meta property="og:url" content="https://www.givefood.org.uk/apps/">');
+    expect(html).toContain('<meta property="og:image" content="https://www.givefood.org.uk/static/img/apps/sharing.jpg">');
+    expect(html).toContain('<meta name="apple-itunes-app" content="app-id=6755759247">');
+  });
+
   // THE DIFFERENT NUMBER. /apps/ is the one page of the three Django cached for
   // a DAY rather than a week (@cache_page(SECONDS_IN_DAY), givefood/views.py:1021),
   // and pageCacheControl.ts reproduces that by simply leaving "apps" out of its

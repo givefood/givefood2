@@ -272,7 +272,7 @@ afterEach(() => {
 });
 
 describe("the shape handed to every admin template", () => {
-  it("emits exactly these 22 keys, and no more", async () => {
+  it("emits exactly these 23 keys, and no more", async () => {
     // A LOCK, not a description. This object is spread FIRST at every call
     // site (`...(await adminPageContext(c, "needs")), foodbank, ...`), so a
     // new key added here is a new global on ~35 admin pages at once, and one
@@ -283,6 +283,7 @@ describe("the shape handed to every admin template", () => {
     const { ctx } = await run();
     expect(Object.keys(ctx).sort()).toEqual([
       "admin_user",
+      "app_argument",
       "canonical_path",
       "colo",
       "commit",

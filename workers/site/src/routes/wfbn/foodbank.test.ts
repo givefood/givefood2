@@ -710,6 +710,22 @@ describe("wfbnFoodbank -- full_name, which is locale-aware and is not the slug",
     expect(html).toMatch(/<h1>\s*Salisbury Foodbank\s*<\/h1>/);
   });
 
+  // The iOS app has a screen for this page, so the Smart App Banner's Open
+  // button deep-links to it (page.njk, context.ts's app_argument), in every
+  // language.
+  it("deep-links the iOS Smart App Banner to this page", async () => {
+    expect(await body("/needs/at/salisbury/")).toContain(
+      '<meta name="apple-itunes-app" content="app-id=6755759247, app-argument=https://www.givefood.org.uk/needs/at/salisbury/">',
+    );
+    expect(await body("/cy/needs/at/salisbury/")).toContain(
+      '<meta name="apple-itunes-app" content="app-id=6755759247, app-argument=https://www.givefood.org.uk/cy/needs/at/salisbury/">',
+    );
+  });
+
+  it("gives a 404 page a plain banner with no app-argument", async () => {
+    expect(await body("/needs/at/no-such-foodbank/")).toContain('<meta name="apple-itunes-app" content="app-id=6755759247">');
+  });
+
   // `prefix` is passed as null unconditionally. pagetitle.njk is shared with
   // the locations/donation-point pages, which DO set it ("Locations - X"), so
   // the food bank page's own h1 must not inherit one.
