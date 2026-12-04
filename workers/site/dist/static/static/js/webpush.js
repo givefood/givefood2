@@ -164,6 +164,10 @@ function subscribeToNotifications(foodbankSlug, config, subscribeBtn, statusDiv)
                 subscribeBtn.disabled = false;
                 subscribeBtn.classList.remove('is-loading', 'is-light', 'is-link');
                 subscribeBtn.classList.add('is-success');
+                // Google Ads "Alert sign-up" conversion (gf.js).
+                if (typeof window.gfConversion === 'function') {
+                    window.gfConversion('signup');
+                }
             })
             .catch(function(error) {
                 console.error('Subscription error:', error);
