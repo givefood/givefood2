@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { buildPageContext, setRuntimeIdentity } from "./context";
+import { buildPageContext, setAppLinkMatcher, setRuntimeIdentity } from "./context";
 import type { Locale, PageContext } from "./index";
 import { render } from "./env";
 
@@ -555,7 +555,7 @@ describe("setRuntimeIdentity", () => {
 // ---------------------------------------------------------------------------
 
 describe("buildPageContext: the object as a whole", () => {
-  it("has exactly these fourteen keys, in snake_case", () => {
+  it("has exactly these fifteen keys, in snake_case", () => {
     // The list is the contract with 150 precompiled templates, and it is
     // snake_case on purpose (the module's own opening comment: the object is
     // handed straight to nunjucks, so the names ARE the template variable
@@ -572,6 +572,7 @@ describe("buildPageContext: the object as a whole", () => {
     // Facebook (routes/wfbn/foodbank.ts:110, locationDetail.ts:106).
     const ctx = buildPageContext({ path: "/needs/", locale: "en", unprefixedPath: "/needs/" });
     expect(Object.keys(ctx).sort()).toEqual([
+      "app_argument",
       "canonical_path",
       "colo",
       "commit",
@@ -626,6 +627,9 @@ describe("buildPageContext: the object as a whole", () => {
       language_direction: "ltr",
       headless: false,
       is_flag_page: false,
+      // No matcher registered in this unit test (the site worker registers
+      // the apple-app-site-association rules).
+      app_argument: null,
     });
   });
 });
@@ -766,5 +770,27 @@ describe("the context as the templates read it", () => {
     const html = await render("page.njk", { ...ctx });
     expect(html).not.toContain("<script>alert(1)</script>");
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+  });
+});
+
+describe("buildPageContext: app_argument", () => {
+  // page.njk's Smart App Banner deep-links with this. The site worker
+  // registers the apple-app-site-association rules as the matcher.
+  it("is null when no matcher is registered", () => {
+    setAppLinkMatcher(null);
+    expect(buildPageContext({ path: "/needs/" }).app_argument).toBeNull();
+  });
+
+  it("is the page's absolute URL, query string kept, where the matcher says the app opens it", () => {
+    setAppLinkMatcher((path) => path === "/needs/");
+    try {
+      expect(buildPageContext({ path: "/needs/", querystring: "address=EX10+8AF" }).app_argument).toBe(
+        "https://www.givefood.org.uk/needs/?address=EX10+8AF",
+      );
+      expect(buildPageContext({ path: "/needs/" }).app_argument).toBe("https://www.givefood.org.uk/needs/");
+      expect(buildPageContext({ path: "/about-us/" }).app_argument).toBeNull();
+    } finally {
+      setAppLinkMatcher(null);
+    }
   });
 });

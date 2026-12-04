@@ -16,7 +16,11 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/static/img/favicon.png">
   <link rel="canonical" href="{{ canonical_path }}">
   <link rel="manifest" href="{{ url('manifest') }}">
-  <meta name="apple-itunes-app" content="app-id=6755759247">
+  {# iOS Smart App Banner. app_argument (context.ts) is the page's URL when
+     the iOS app has a screen for it, so Open lands on the same page in the
+     app; error pages leave it off. Pages the app opens in its in-app
+     browser (a food bank's charity/ and news/) empty this block. #}
+  {% block app_banner %}<meta name="apple-itunes-app" content="app-id=6755759247{% if app_argument and not error_status %}, app-argument={{ app_argument }}{% endif %}">{% endblock %}
   <link rel="dns-prefetch" href="https://maptiles.opencommons.uk">
   <link rel="preconnect" href="https://maptiles.opencommons.uk">
   {# error_status: set by 403/404/500.njk. Safari doesn't tell tally.js a

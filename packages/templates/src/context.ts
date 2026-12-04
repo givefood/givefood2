@@ -23,6 +23,10 @@ export interface PageContext {
   language_direction: "ltr" | "rtl";
   headless: boolean;
   is_flag_page: boolean;
+  // The Smart App Banner's app-argument (page.njk): this page's URL when
+  // the iOS app has a screen for it, so the banner's Open button lands on
+  // the same food bank in the app. null elsewhere.
+  app_argument: string | null;
 }
 
 const SITE_DOMAIN = "https://www.givefood.org.uk";
@@ -61,6 +65,17 @@ let runtimeIdentity: RuntimeIdentity | null = null;
 
 export function setRuntimeIdentity(identity: RuntimeIdentity): void {
   runtimeIdentity = identity;
+}
+
+// Which paths the iOS app opens. The rules live with the
+// apple-app-site-association file in the site worker
+// (routes/public/appLinks.ts), which registers them once at module load,
+// so the banner and the file can't disagree. Unset (a unit test, a
+// script), no page gets an app-argument.
+let appLinkMatcher: ((path: string) => boolean) | null = null;
+
+export function setAppLinkMatcher(matcher: ((path: string) => boolean) | null): void {
+  appLinkMatcher = matcher;
 }
 
 // Kept deliberately distinguishable from any real value: a page rendered
@@ -117,5 +132,6 @@ export function buildPageContext(options: PageContextOptions): PageContext {
     language_direction: "ltr",
     headless: options.headless ?? false,
     is_flag_page: options.isFlagPage ?? false,
+    app_argument: appLinkMatcher?.(options.path) ? flagPath : null,
   };
 }

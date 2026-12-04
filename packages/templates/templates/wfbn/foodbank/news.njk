@@ -1,5 +1,8 @@
 {% extends "page.njk" %}
 
+{# The apps open this page in their in-app browser: no banner pointing back at the app. #}
+{% block app_banner %}{% endblock %}
+
 {% block head %}
   <link rel="stylesheet" href="/static/css/wfbn.css?v={{ version }}">
   <link rel="alternate" type="application/rss+xml" title="RSS feed for {{ full_name }}" href="{{ url('wfbn:foodbank_rss', foodbank.slug) }}">

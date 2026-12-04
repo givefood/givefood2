@@ -102,6 +102,28 @@ export const APPLE_APP_SITE_ASSOCIATION = {
   },
 } as const;
 
+// Whether the iOS app claims `path`, by Apple's matching rules: components
+// in order, first match wins, `*` is zero or more characters and `?` exactly
+// one, and the whole path must match. page.njk uses this (through
+// setAppLinkMatcher in index.ts) to give the Smart App Banner an
+// app-argument only on pages the app has a screen for.
+function globToRegExp(glob: string): RegExp {
+  const src = glob.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
+  return new RegExp(`^${src}$`);
+}
+
+const IOS_RULES = APPLE_APP_SITE_ASSOCIATION.applinks.details[0].components.map((c) => ({
+  re: globToRegExp(c["/"]),
+  exclude: "exclude" in c && c.exclude === true,
+}));
+
+export function iosAppClaims(path: string): boolean {
+  for (const { re, exclude } of IOS_RULES) {
+    if (re.test(path)) return !exclude;
+  }
+  return false;
+}
+
 // Android's intent filters already limit the claim to /, /needs/ and the
 // /needs/at/ prefix (with locale prefixes), and dynamic rules can only
 // narrow that, never widen it -- so after the exclusions, "*" means "the rest

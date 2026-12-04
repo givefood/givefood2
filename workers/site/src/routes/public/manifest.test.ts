@@ -125,6 +125,8 @@ function djangoManifest(description: string, lang: string, startUrl: string = OR
         url: "https://play.google.com/store/apps/details?id=uk.org.givefood.android",
         id: "uk.org.givefood.android",
       },
+      // Not in Django's manifest: the iOS app, added for completeness.
+      { platform: "itunes", url: "https://apps.apple.com/gb/app/give-food/id6755759247" },
     ],
   };
 }
@@ -134,7 +136,7 @@ function djangoManifest(description: string, lang: string, startUrl: string = OR
 // JSON.stringify call, so building the expectation with the same serialiser
 // would agree with any reordering or whitespace change it made. A literal
 // pins key order and separators too.
-const EN_BODY = `{"name":"Give Food","short_name":"Give Food","description":"${MSGID}","start_url":"${ORIGIN}","display":"minimal-ui","lang":"en","icons":[{"src":"/static/img/favicon.svg","sizes":"48x48 72x72 96x96 128x128 256x256 512x512","type":"image/svg+xml","purpose":"any"}],"screenshots":[{"src":"/static/img/manifestscreens/index.png","type":"image/png","sizes":"1402x2356"},{"src":"/static/img/manifestscreens/search.png","type":"image/png","sizes":"1402x2356"},{"src":"/static/img/manifestscreens/foodbank.png","type":"image/png","sizes":"1402x2356"}],"prefer_related_applications":true,"related_applications":[{"platform":"play","url":"https://play.google.com/store/apps/details?id=uk.org.givefood.android","id":"uk.org.givefood.android"}]}`;
+const EN_BODY = `{"name":"Give Food","short_name":"Give Food","description":"${MSGID}","start_url":"${ORIGIN}","display":"minimal-ui","lang":"en","icons":[{"src":"/static/img/favicon.svg","sizes":"48x48 72x72 96x96 128x128 256x256 512x512","type":"image/svg+xml","purpose":"any"}],"screenshots":[{"src":"/static/img/manifestscreens/index.png","type":"image/png","sizes":"1402x2356"},{"src":"/static/img/manifestscreens/search.png","type":"image/png","sizes":"1402x2356"},{"src":"/static/img/manifestscreens/foodbank.png","type":"image/png","sizes":"1402x2356"}],"prefer_related_applications":true,"related_applications":[{"platform":"play","url":"https://play.google.com/store/apps/details?id=uk.org.givefood.android","id":"uk.org.givefood.android"},{"platform":"itunes","url":"https://apps.apple.com/gb/app/give-food/id6755759247"}]}`;
 
 describe("GET /manifest.json -- the document itself", () => {
   it("serves the exact bytes, in Django's key order", async () => {

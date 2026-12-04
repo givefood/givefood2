@@ -1172,6 +1172,14 @@ describe("both pages -- the shared furniture the handlers are responsible for", 
     expect(charity).toContain('<li><a href="/needs/at/salisbury/news/">News</a></li>');
   });
 
+  // The apps open these two pages in their in-app browser (they're excluded
+  // from apple-app-site-association), so there is no Smart App Banner on them
+  // pointing back at the app.
+  it("leaves out the iOS Smart App Banner", async () => {
+    expect(await body("/needs/at/salisbury/news/")).not.toContain("apple-itunes-app");
+    expect(await body("/needs/at/beul-feirste/charity/")).not.toContain("apple-itunes-app");
+  });
+
   // has_charity_details EXISTS ON THE NEWS PAGE ONLY to gate that menu entry.
   // Truro has a charity_name and a country with no register, so the entry must
   // be absent -- if it were hardcoded true (the obvious simplification, since

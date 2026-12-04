@@ -2,6 +2,32 @@
 
 {% block title %}Give Food Apps{% endblock %}
 
+{% block head %}
+  <meta name="description" content="Find food banks near you, see what they need and get alerts when that changes. Free for iPhone &amp; Android.">
+  {# X's app card: shows the app with install buttons for the reader's
+     platform, using the stores' own name, icon and rating. Other sites read
+     the og: tags below. #}
+  <meta name="twitter:card" content="app">
+  <meta name="twitter:site" content="@GiveFoodCharity">
+  <meta name="twitter:description" content="Find food banks near you, see what they need and get alerts when that changes.">
+  <meta name="twitter:app:country" content="GB">
+  <meta name="twitter:app:name:iphone" content="Give Food">
+  <meta name="twitter:app:id:iphone" content="6755759247">
+  <meta name="twitter:app:name:ipad" content="Give Food">
+  <meta name="twitter:app:id:ipad" content="6755759247">
+  <meta name="twitter:app:name:googleplay" content="Give Food">
+  <meta name="twitter:app:id:googleplay" content="uk.org.givefood.android">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="{{ canonical_path }}">
+  <meta property="og:title" content="Give Food Apps">
+  <meta property="og:description" content="Help your local food bank, right from your phone. Find food banks near you, see what they need and get alerts when that changes. Free for iPhone &amp; Android.">
+  {# 1200x630, rendered from the hero's two phone screenshots. #}
+  <meta property="og:image" content="https://www.givefood.org.uk/static/img/apps/sharing.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="The Give Food app on two phones: a map of nearby food banks, and a food bank's list of items it needs">
+{% endblock %}
+
 {% block body %}
 
   <div class="columns is-centered apps-logo">
