@@ -9,18 +9,18 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@cloudflare/puppeteer": "^1.4.0",
+    "@cloudflare/puppeteer": "^2.0.1",
     "@givefood/ai": "workspace:*",
     "@givefood/db": "workspace:*",
     "@givefood/models": "workspace:*",
     "@givefood/serialise": "workspace:*",
     "@givefood/templates": "workspace:*",
     "@givefood/urls": "workspace:*",
-    "fast-xml-parser": "^5.11.2"
+    "fast-xml-parser": "^5.12.1"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261102.1",
+    "@cloudflare/workers-types": "^5.20261202.1",
     "typescript": "^7.0.2",
-    "wrangler": "^4.156.2"
+    "wrangler": "^4.171.0"
   }
 }

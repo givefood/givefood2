@@ -1,7 +1,7 @@
 {
   "name": "givefood",
   "private": true,
-  "packageManager": "pnpm@12.16.1",
+  "packageManager": "pnpm@12.26.0",
   "engines": {
     "node": ">=26"
   },
@@ -19,7 +19,7 @@
   },
   "devDependencies": {
     "typescript": "^7.0.2",
-    "vitest": "^5.0.5",
-    "wrangler": "^4.156.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.171.0"
   }
 }

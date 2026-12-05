@@ -479,35 +479,18 @@ describe("where the handler is mounted", () => {
     expect(subscriber(50)).toBeUndefined();
   });
 
-  it("does NOT fully constrain :action -- a suffix after subscribe/confirm still runs the action", async () => {
-    // SUSPECT, PINNED AS-IS. index.ts constrains the segment
-    // ({subscribe|confirm|unsubscribe}) rather than validating it in the
-    // handler, and the constraint leaks: /updates/subscribeXYZ/ and
-    // /updates/confirmXYZ/ both reach the handler with `action` equal to the
-    // BARE action name, so those two branches really run.
-    // /updates/unsubscribeXYZ/ does not, and neither does any other spelling
-    // (see the next test).
-    //
-    // The condition was reproduced in isolation -- a scratch script outside
-    // this repo, against the same Hono build: a two-route app consisting of
-    // this route plus a plain `/needs/at/:slug/:locslug/` sibling is enough to
-    // trigger it, and this app has that sibling (index.ts registers it
-    // deliberately, last, for the food bank location pages). The mechanism is
-    // inside Hono's RegExpRouter, not in anything this repo wrote.
-    //
-    // Consequence: an unbounded family of URLs that mutate state and render a
-    // page. Not an authorisation hole -- confirming still needs a valid
-    // sub_key -- but every one of them is a separate crawlable URL for a form
-    // that should have exactly three.
+  it("fully constrains :action -- a suffix after subscribe/confirm 404s and runs nothing", async () => {
+    // Until Hono 4.13.16 the `{subscribe|confirm|unsubscribe}` constraint was
+    // built without wrapping the alternation, so /updates/confirmXYZ/ and
+    // /updates/subscribeXYZ/ reached the handler with the bare action name
+    // and really ran. Hono 4.13.17+ builds `^(?:...)$`, so the constraint is
+    // exact and these are 404s that leave the subscriber untouched.
     const suffixed = await get("/needs/at/salisbury/updates/confirmXYZ/?key=subkeypat0000001");
 
-    expect(suffixed.status).toBe(200);
-    expect(messageOf(await suffixed.text())).toBe("Great! Thank you for confirming your subscription.");
-    expect(subscriber(50)?.confirmed).toBe(1);
+    expect(suffixed.status).toBe(404);
+    expect(subscriber(50)?.confirmed).not.toBe(1);
 
-    // The subscribe branch too: a GET carries no body, so it 403s exactly as
-    // /updates/subscribe/ does rather than rendering a page.
-    expect((await get("/needs/at/salisbury/updates/subscribeXYZ/")).status).toBe(403);
+    expect((await get("/needs/at/salisbury/updates/subscribeXYZ/")).status).toBe(404);
   });
 
   it("404s every other spelling, including the unsubscribe suffix and a capitalised action", async () => {

@@ -298,46 +298,28 @@ describe("the four-value whitelist, enforced by the router rather than the handl
     }
   });
 
-  // SUSPECT, PINNED AS-IS -- and the reason the test above lists the values it
-  // does rather than "anything else".
-  //
-  // frag.ts's header claims index.ts's path constraint "404s any other value
-  // the same way Django's `if frag not in allowed_frags: raise Http404()`
-  // does". IT DOES NOT. Measured here against the real router: the constraint
-  // behaves as an UNANCHORED substring match, and the four values differ in
-  // which end is loose --
-  //
-  //     /frag/ip-addressX/      200, echoes the caller's IP
-  //     /frag/zzlast-updated/   200, the duration
-  //     /frag/last-updatedX/    200, the duration
-  //     /frag/0need-hits/       200, the number
-  //     /frag/extra-news/       200, the news fragment
-  //
-  // while /frag/xip-address/ and /frag/newsX/ (above) do 404. The captured
-  // param is the MATCHED SUBSTRING, not the requested segment -- proved by
-  // /frag/0need-hits/ serving need-hits: the handler compares `slug ===
-  // "need-hits"` exactly, so a param of "0need-hits" would have fallen
-  // through to news instead.
-  //
-  // Consequences, in order of how much they matter: every one of these is a
-  // separate edge cache key for identical bytes (unbounded, attacker-chosen,
-  // and /frag/news/ is cached for an hour), and Django's 404 for the same URL
-  // is now a 200, which is a visible parity divergence for anything crawling
-  // or monitoring the site. Not a data leak: /frag/ip-addressX/ inherits the
-  // real branch's no-store headers along with its body.
-  //
-  // Pinned rather than fixed, per this repo's rule. The fix belongs in
-  // index.ts (wrap the alternation), not here.
-  it("also answers unanchored near-misses with a 200 (suspect, pinned -- the constraint is not the whitelist it claims to be)", async () => {
-    expect(await body("/frag/ip-addressX/", { headers: { "CF-Connecting-IP": "203.0.113.42" } })).toBe("203.0.113.42");
-    expect(await body("/frag/zzlast-updated/")).toBe(`1${NB}hour ago`);
-    expect(await body("/frag/last-updatedX/")).toBe(`1${NB}hour ago`);
-    expect(await body("/frag/0need-hits/")).toBe("1,234,567");
-    expect(await body("/frag/extra-news/")).toContain('<ul class="foodbank-news">');
-
-    // And under a locale prefix too -- the same registration, looped.
-    expect(await body("/cy/frag/0need-hits/")).toBe("1,234,567");
-    expect(await body("/cy/frag/xnews/")).toContain('<ul class="foodbank-news">');
+  // These near-misses used to answer 200: Hono up to 4.13.16 built the
+  // constraint as `^ip-address|last-updated|...$`, so the alternation was
+  // unanchored and each value only had to match at one end. Hono 4.13.17+
+  // wraps it as `^(?:...)$`, which makes index.ts's constraint the exact
+  // whitelist frag.ts's header always claimed, matching Django's Http404.
+  it("404s near-misses that only contain an allowed value at one end", async () => {
+    const paths = [
+      "/frag/ip-addressX/",
+      "/frag/zzlast-updated/",
+      "/frag/last-updatedX/",
+      "/frag/0need-hits/",
+      "/frag/extra-news/",
+      "/cy/frag/0need-hits/",
+      "/cy/frag/xnews/",
+    ];
+    for (const path of paths) {
+      const res = await get(path, { headers: { "CF-Connecting-IP": "203.0.113.42" } });
+      expect(res.status, path).toBe(404);
+      const text = await res.text();
+      expect(text, path).not.toContain('<ul class="foodbank-news">');
+      expect(text, path).not.toBe("203.0.113.42");
+    }
   });
 
   // givefood/urls.py:27 puts frag() inside i18n_patterns, so all three
