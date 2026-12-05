@@ -35,6 +35,7 @@ function loadGfJs(options: { gtag?: boolean } = {}) {
   const document = {
     addEventListener: (type: string, fn: Listener) => { (listeners[type] ??= []).push(fn); },
     querySelectorAll: () => [],
+    getElementById: () => null,
   };
   new Function("window", "document", "history", GF_JS)(window, document, {});
 

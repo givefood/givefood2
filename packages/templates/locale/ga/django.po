@@ -1567,6 +1567,23 @@ msgstr "Faoi nóiméad ó shin"
 msgid "ago"
 msgstr "ó shin"
 
+#: templates/includes/appbar.njk
+msgid "Give Food app"
+msgstr "Aip Give Food"
+
+#: templates/includes/appbar.njk
+#, python-format
+msgid "Get alerts for %(name)s"
+msgstr "Faigh fógraí faoi %(name)s"
+
+#: templates/includes/appbar.njk
+msgid "Get alerts for food banks near you"
+msgstr "Faigh fógraí faoi bhainc bhia in aice leat"
+
+#: templates/includes/appbar.njk
+msgid "Close"
+msgstr "Dún"
+
 #~ msgid ""
 #~ "Register a food bank to be included in our database and allow users to "
 #~ "find you and what you need."
