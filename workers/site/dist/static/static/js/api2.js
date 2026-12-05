@@ -12,7 +12,7 @@ function escaper(html){
 function init() {
 
     document.querySelectorAll('pre code').forEach((block) => {
-        hljs.highlightBlock(block);
+        hljs.highlightElement(block);
     });
 
     method_links = document.querySelectorAll("#api_methods a")
@@ -125,7 +125,8 @@ function populate_api_result() {
     method_pane_results.setAttribute("class","");
     method_pane_results.setAttribute("class","language-" + format);
     method_pane_results.innerHTML = escaper(this.responseText);
-    hljs.highlightBlock(method_pane_results);
+    delete method_pane_results.dataset.highlighted;
+    hljs.highlightElement(method_pane_results);
 }
 
 document.addEventListener('DOMContentLoaded', (event) => init());
