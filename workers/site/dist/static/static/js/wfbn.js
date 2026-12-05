@@ -1,18 +1,12 @@
-// MapLibre-based map functionality for Give Food
-// Replaces the previous Google Maps implementation
-
-// DOM Elements
 const addressField = document.querySelector("#address_field");
 const latLngField = document.querySelector("#lat_lng_field");
 const useMyLocationBtn = document.querySelector("#usemylocationbtn");
 const addressForm = document.querySelector("#addressform");
 const mapElement = document.querySelector("#map");
 
-// Global Variables
 let map;
 let currentPopup = null;
 
-// Layer configuration for different marker types
 const layers = {
     'donationpoints': {
         'icon': 'dpmrkr',
@@ -32,9 +26,6 @@ const layers = {
 };
 const layerList = Object.keys(layers);
 
-/**
- * Initialize the page functionality
- */
 function init() {
     if (mapElement && typeof window.gfMapConfig !== 'undefined') {
         initMap();
@@ -44,15 +35,11 @@ function init() {
         initLocationButton();
     }
 
-    // Initialize autocomplete if the external script is loaded
     if (typeof initAutocomplete === 'function') {
         initAutocomplete();
     }
 }
 
-/**
- * Initialize "Use My Location" button
- */
 function initLocationButton() {
     useMyLocationBtn.addEventListener("click", (event) => {
         event.preventDefault();
@@ -73,11 +60,6 @@ function initLocationButton() {
     });
 }
 
-/**
- * Convert string to URL-friendly slug
- * @param {string} str - String to slugify
- * @returns {string} Slugified string
- */
 function slugify(str) {
     str = str.replace(/^\s+|\s+$/g, "").toLowerCase();
 
@@ -96,50 +78,36 @@ function slugify(str) {
     return str;
 }
 
-/**
- * Initialize MapLibre map with food bank locations
- */
 function initMap() {
     const config = window.gfMapConfig;
     
-    // Determine initial center and zoom
-    // Use hasPosition to check if we should use a fixed position or fit to bounds later
     const hasPosition = typeof config.lat !== "undefined" && typeof config.lng !== "undefined";
     
-    // Build map options
     const mapOptions = {
         container: 'map',
         style: 'https://maptiles.opencommons.uk/styles/bright',
-        attributionControl: false, // Disable default attribution
-        cooperativeGestures: true, // Require Ctrl+scroll to zoom
-        generateId: true, // Auto-generate feature IDs for better performance
+        attributionControl: false,
+        cooperativeGestures: true,
+        generateId: true,
     };
 
-    // Set initial view based on available config
     if (hasPosition) {
-        // Use explicit lat/lng/zoom
         mapOptions.center = [parseFloat(config.lng), parseFloat(config.lat)];
         mapOptions.zoom = config.zoom || 13;
     } else if (config.bounds) {
-        // Use precomputed bounds for initial view (no animation needed)
         mapOptions.bounds = [
-            [config.bounds.west, config.bounds.south],  // SW corner
-            [config.bounds.east, config.bounds.north]   // NE corner
+            [config.bounds.west, config.bounds.south],
+            [config.bounds.east, config.bounds.north]
         ];
         mapOptions.fitBoundsOptions = {
             padding: 50,
             maxZoom: config.max_zoom || 15,
         };
     } else {
-        // Default to UK center
         mapOptions.center = [-4, 55.4];
         mapOptions.zoom = 5;
     }
     
-    // MapLibre throws from its constructor when the browser can't create a
-    // WebGL context (WebGL disabled, GPU blocklisted, hardware acceleration
-    // off). Hide the map rather than leave an empty box and an uncaught
-    // error; the rest of the page doesn't depend on it.
     try {
         map = new maplibregl.Map(mapOptions);
     } catch (err) {
@@ -148,17 +116,14 @@ function initMap() {
         return;
     }
 
-    // Add compact attribution control (collapsed by default)
     map.addControl(new maplibregl.AttributionControl({
         compact: true,
     }));
 
-    // Add navigation controls
     const nav = new maplibregl.NavigationControl();
     map.addControl(nav, 'top-right');
 
     map.on('load', async () => {
-        // Load marker images
         const orgimg = await map.loadImage('/static/img/mapmarkers/red.png');
         const locimg = await map.loadImage('/static/img/mapmarkers/yellow.png');
         const dpimg = await map.loadImage('/static/img/mapmarkers/blue.png');
@@ -167,13 +132,11 @@ function initMap() {
         map.addImage('locmrkr', locimg.data);
         map.addImage('dpmrkr', dpimg.data);
 
-        // Add GeoJSON source
         map.addSource('givefood', {
             type: 'geojson',
             data: config.geojson,
         });
 
-        // Add layers for each marker type
         for (const [layer, props] of Object.entries(layers)) {
             map.addLayer({
                 'id': layer,
@@ -199,7 +162,6 @@ function initMap() {
             });
         }
 
-        // Add location boundary layer for foodbank location polygons
         map.addLayer({
             'id': 'service-area',
             'type': 'fill',
@@ -222,7 +184,6 @@ function initMap() {
             'filter': ['==', 'type', 'lb'],
         });
 
-        // Add parliamentary constituency layer if needed
         map.addLayer({
             'id': 'constituency',
             'type': 'fill',
@@ -245,23 +206,17 @@ function initMap() {
             'filter': ['has', 'PCON24NM'],
         });
 
-        // Fit bounds if no initial position and no precomputed bounds
-        // (precomputed bounds are handled at map creation time)
         if (!hasPosition && !config.bounds && config.geojson) {
-            // Fall back to fetching GeoJSON for bounds calculation
             fitMapToBoundsFromGeoJSON(config.geojson);
         }
 
-        // Add location marker if configured
         if (hasPosition && config.location_marker === true) {
             addLocationMarker(parseFloat(config.lat), parseFloat(config.lng));
         }
 
-        // Show legend
         addMapLegend();
     });
 
-    // Set cursor to pointer on hover over markers
     map.on('mouseenter', layerList, () => {
         map.getCanvas().style.cursor = 'pointer';
     });
@@ -270,18 +225,12 @@ function initMap() {
         map.getCanvas().style.cursor = '';
     });
 
-    // Handle marker clicks
     map.on('click', layerList, (e) => {
         handleMarkerClick(e);
     });
 
-    // Handle constituency clicks for navigation
     map.on('click', 'constituency', (e) => {
         if (config.onClick === 'navigate') {
-            // Looked up by the ONS PCON24CD code, not slugify(PCON24NM) --
-            // a client-side slugify can't be relied on to match the
-            // server's Unicode handling exactly (e.g. names with
-            // diacritics), so this avoids reimplementing it here at all.
             const pcon24cd = e.features[0].properties.PCON24CD;
             if (pcon24cd) {
                 window.location = '/write/to-by-code/' + encodeURIComponent(pcon24cd) + '/';
@@ -289,12 +238,10 @@ function initMap() {
         }
     });
 
-    // Handle location boundary clicks
     map.on('click', 'service-area', (e) => {
         handleServiceAreaClick(e);
     });
 
-    // Set cursor for location boundary polygons
     map.on('mouseenter', 'service-area', () => {
         map.getCanvas().style.cursor = 'pointer';
     });
@@ -303,7 +250,6 @@ function initMap() {
         map.getCanvas().style.cursor = '';
     });
 
-    // Set cursor for constituency polygons
     map.on('mouseenter', 'constituency', () => {
         if (config.onClick === 'navigate') {
             map.getCanvas().style.cursor = 'pointer';
@@ -315,10 +261,6 @@ function initMap() {
     });
 }
 
-/**
- * Handle click on location boundary polygon
- * @param {object} e - Click event
- */
 function handleServiceAreaClick(e) {
     const properties = e.features[0].properties;
     const name = properties.name;
@@ -327,26 +269,19 @@ function handleServiceAreaClick(e) {
 
     const html = buildPopupContent(name, 'lb', null, url, foodbank);
 
-    // Close any existing popup
     if (currentPopup) {
         currentPopup.remove();
     }
 
-    // Use click location for popup position (polygon doesn't have a single coordinate)
     currentPopup = new maplibregl.Popup()
         .setLngLat(e.lngLat)
         .setHTML(html)
         .addTo(map);
 }
 
-/**
- * Handle click on map marker
- * @param {object} e - Click event
- */
 function handleMarkerClick(e) {
     const config = window.gfMapConfig;
     
-    // Check for custom click handler in config
     if (config.onClick === 'navigate') {
         handleNavigationClick(e);
         return;
@@ -360,16 +295,12 @@ function handleMarkerClick(e) {
     const url = properties.url;
     const foodbank = properties.foodbank;
 
-    // Ensure that if the map is zoomed out such that multiple
-    // copies of the feature are visible, the popup appears
-    // over the copy being pointed to
     while (Math.abs(e.lngLat.lng - coordinates[0]) > 180) {
         coordinates[0] += e.lngLat.lng > coordinates[0] ? 360 : -360;
     }
 
     const html = buildPopupContent(name, type, address, url, foodbank);
 
-    // Close any existing popup
     if (currentPopup) {
         currentPopup.remove();
     }
@@ -380,28 +311,13 @@ function handleMarkerClick(e) {
         .addTo(map);
 }
 
-/**
- * Handle navigation click for parliamentary constituencies
- * @param {object} e - Click event
- */
 function handleNavigationClick(e) {
-    // Same fix as the inline 'constituency' layer click handler in
-    // initMap() -- looked up by PCON24CD, not slugify(PCON24NM).
     const pcon24cd = e.features[0].properties.PCON24CD;
     if (pcon24cd) {
         window.location = '/write/to-by-code/' + encodeURIComponent(pcon24cd) + '/';
     }
 }
 
-/**
- * Build HTML content for popup
- * @param {string} name - Location name
- * @param {string} type - Location type (f, l, d, lb)
- * @param {string} address - Location address
- * @param {string} url - Location URL
- * @param {string} foodbank - Parent foodbank name
- * @returns {string} HTML content
- */
 function buildPopupContent(name, type, address, url, foodbank) {
     let html = "<div class='popup-title'>" + name + "</div>";
     
@@ -426,11 +342,6 @@ function buildPopupContent(name, type, address, url, foodbank) {
     return html;
 }
 
-/**
- * Fit map to show all markers by fetching GeoJSON directly
- * This is more reliable than querySourceFeatures which only returns visible tiles
- * @param {string} geojsonUrl - URL to the GeoJSON data
- */
 async function fitMapToBoundsFromGeoJSON(geojsonUrl) {
     try {
         const response = await fetch(geojsonUrl);
@@ -465,18 +376,11 @@ async function fitMapToBoundsFromGeoJSON(geojsonUrl) {
             });
         }
     } catch (e) {
-        // If fetch fails, use default view
         console.warn('Failed to fetch GeoJSON for bounds calculation:', e);
     }
 }
 
-/**
- * Add a location marker for the user's searched location
- * @param {number} lat - Latitude
- * @param {number} lng - Longitude
- */
 function addLocationMarker(lat, lng) {
-    // Create a simple circle marker for the user's location
     const el = document.createElement('div');
     el.className = 'location-marker';
     el.style.width = '14px';
@@ -491,18 +395,12 @@ function addLocationMarker(lat, lng) {
         .addTo(map);
 }
 
-/**
- * Hide the map container when the map can't be shown (e.g. no WebGL)
- */
 function hideMap() {
     if (mapElement) {
         mapElement.style.display = 'none';
     }
 }
 
-/**
- * Add legend to map if template exists
- */
 function addMapLegend() {
     const legendTemplate = document.querySelector("#legendtemplate");
     
@@ -510,8 +408,6 @@ function addMapLegend() {
         const legendClone = legendTemplate.content.cloneNode(true);
         const legend = legendClone.querySelector("#legend");
         
-        // Append to the map's container element (inside the map div)
-        // MapLibre creates a canvas-container inside the map element
         if (mapElement) {
             mapElement.appendChild(legend);
             legend.style.display = 'block';
@@ -523,12 +419,6 @@ function addMapLegend() {
     }
 }
 
-/**
- * Move map to specified location (for compatibility)
- * @param {number} lat - Latitude
- * @param {number} lng - Longitude
- * @param {number} zoom - Zoom level
- */
 function move_map(lat, lng, zoom) {
     if (typeof map === "undefined" || !map) {
         return;

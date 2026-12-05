@@ -149,12 +149,6 @@
               objLink.href = item.object.url;
               objLink.textContent = item.object.need_id_short;
               tdObject.appendChild(objLink);
-              // crawl_set.html:178-192 -- exactly ONE <br> after the link,
-              // then both flags on that second line. Emitting a <br> per
-              // flag instead (and none at all with no flags) made rows
-              // reflow every time the poll ticked, then snap back to this
-              // shape on the next full page load. The trailing space is
-              // what the SSR branch above gets from its own newline.
               tdObject.appendChild(document.createElement("br"));
               if (item.object.nonpertinent) {
                 tdObject.appendChild(document.createTextNode("Nonpertinent "));

@@ -130,16 +130,13 @@
       myChart.setOption(option, true);
     }
 
-    // Load categories from hash on page load
     loadFromHash();
 
-    // Attach change listeners
     var checkboxes = document.querySelectorAll('#category-checkboxes input[type=checkbox]');
     checkboxes.forEach(function(cb) {
       cb.addEventListener('change', updateChart);
     });
 
-    // Initial render
     updateChart();
   </script>
 
