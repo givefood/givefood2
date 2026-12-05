@@ -1172,17 +1172,19 @@ describe("both pages -- the shared furniture the handlers are responsible for", 
     expect(charity).toContain('<li><a href="/needs/at/salisbury/news/">News</a></li>');
   });
 
-  // The apps open these two pages in their in-app browser (they're excluded
-  // from apple-app-site-association), so there is no Smart App Banner on them
-  // pointing back at the app.
-  it("leaves out the iOS Smart App Banner", async () => {
+  // The apps open the news page in their in-app browser (it's excluded from
+  // apple-app-site-association), so there is no Smart App Banner on it
+  // pointing back at the app. The charity page has an app screen of its own
+  // (the apps' CHARITY-1), so it gets the banner and the app bar, as the food
+  // bank's other app-screen pages do.
+  it("leaves out the iOS Smart App Banner on the news page only", async () => {
     expect(await body("/needs/at/salisbury/news/")).not.toContain("apple-itunes-app");
-    expect(await body("/needs/at/beul-feirste/charity/")).not.toContain("apple-itunes-app");
+    expect(await body("/needs/at/beul-feirste/charity/")).toContain("apple-itunes-app");
   });
 
-  it("leaves out the app bar", async () => {
+  it("leaves out the app bar on the news page only", async () => {
     expect(await body("/needs/at/salisbury/news/")).not.toContain('id="app-bar"');
-    expect(await body("/needs/at/beul-feirste/charity/")).not.toContain('id="app-bar"');
+    expect(await body("/needs/at/beul-feirste/charity/")).toContain('id="app-bar"');
   });
 
   // has_charity_details EXISTS ON THE NEWS PAGE ONLY to gate that menu entry.

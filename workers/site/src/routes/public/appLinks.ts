@@ -19,12 +19,14 @@ import type { AppEnv } from "../../types";
 //
 //   /  and  /needs/  (any query: ?lat_lng=, ?address=, ?item=)
 //   /needs/at/{slug}/  and its locations/, donationpoints/, nearby/,
-//   donationpoint/{dp}/, donationpoint/{dp}/openinghours/, {location}/
+//   charity/, donationpoint/{dp}/, donationpoint/{dp}/openinghours/,
+//   {location}/
 //
 // Everything else stays on the website. In particular /needs/at/{slug}/
-// charity/ and news/ are opened by the apps in an in-app browser: if they
-// were claimed, that browser could hand them straight back to the app. So
-// are the machine-readable files under /needs/at/ (geo.json, rss.xml,
+// news/ is opened by the apps in an in-app browser: if it were claimed,
+// that browser could hand it straight back to the app. charity/ was in the
+// same place until the apps got a charity screen of their own (CHARITY-1).
+// So are the machine-readable files under /needs/at/ (geo.json, rss.xml,
 // favicon.png, screenshots/*.png), the email-subscription flow under
 // updates/, and the POST-only hit/ beacon.
 //
@@ -67,13 +69,11 @@ const EXCLUDED: readonly Component[] = [
   { "/": "*.png", exclude: true },
   { "/": "*.jpg", exclude: true },
   { "/": "/needs/at/place/*", exclude: true },
-  { "/": "/needs/at/*/charity/", exclude: true },
   { "/": "/needs/at/*/news/", exclude: true },
   { "/": "/needs/at/*/updates/*", exclude: true },
   { "/": "/needs/at/*/hit/", exclude: true },
   { "/": "/needs/at/*/screenshots/*", exclude: true },
   { "/": "/??/needs/at/place/*", exclude: true },
-  { "/": "/??/needs/at/*/charity/", exclude: true },
   { "/": "/??/needs/at/*/news/", exclude: true },
   { "/": "/??/needs/at/*/updates/*", exclude: true },
 ];
@@ -129,8 +129,8 @@ export function iosAppClaims(path: string): boolean {
 // narrow that, never widen it -- so after the exclusions, "*" means "the rest
 // of what the manifest claims". Android 15+ applies these rules; Android
 // 6-14 ignore relation_extensions entirely and use the manifest alone, so on
-// those versions charity/ and news/ still reach the app, which opens them in
-// its in-app browser.
+// those versions news/ still reaches the app, which opens it in its in-app
+// browser.
 // https://developer.android.com/training/app-links/configure-assetlinks
 export function assetLinksStatements(fingerprints: readonly string[] = ANDROID_SHA256_CERT_FINGERPRINTS) {
   return [

@@ -21,6 +21,7 @@ import { api2DonationpointsApp } from "./routes/api2/donationpoints";
 import { api2NeedsApp } from "./routes/api2/needs";
 import { api2ConstituenciesApp } from "./routes/api2/constituencies";
 import { api2ItemsApp } from "./routes/api2/items";
+import { api2CharityApp } from "./routes/api2/charity";
 import { api3App } from "./routes/api3";
 import { api1Index, api2Docs, api2Index } from "./routes/apiDocs";
 import { api2OpenApi } from "./routes/api2/openapi";
@@ -105,6 +106,7 @@ api2App.route("/", api2DonationpointsApp);
 api2App.route("/", api2NeedsApp);
 api2App.route("/", api2ConstituenciesApp);
 api2App.route("/", api2ItemsApp);
+api2App.route("/", api2CharityApp);
 
 // PLAN.md §3.5 "Request lifecycle". Hono's onion middleware model maps 1:1
 // onto Django's MIDDLEWARE list, in the same order -- see the table in that

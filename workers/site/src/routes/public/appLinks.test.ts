@@ -18,8 +18,8 @@ import {
 // WHY THIS FILE EXISTS. Nobody looks at either file, and both OSes fail
 // silently: a wrong team ID, a 301, a text/html Content-Type or a rule in the
 // wrong order just means links open in the browser instead of the app (or,
-// worse, the app is handed pages it has no screen for, such as charity/ and
-// news/, which it opens in an in-app browser that hands them straight back).
+// worse, the app is handed pages it has no screen for, such as news/, which
+// it opens in an in-app browser that hands it straight back).
 // So this file pins:
 //
 //   * the serving contract both OSes enforce (200, application/json, no
@@ -63,13 +63,11 @@ const ISSUE_EXCLUSIONS = [
   { "/": "*.png", exclude: true },
   { "/": "*.jpg", exclude: true },
   { "/": "/needs/at/place/*", exclude: true },
-  { "/": "/needs/at/*/charity/", exclude: true },
   { "/": "/needs/at/*/news/", exclude: true },
   { "/": "/needs/at/*/updates/*", exclude: true },
   { "/": "/needs/at/*/hit/", exclude: true },
   { "/": "/needs/at/*/screenshots/*", exclude: true },
   { "/": "/??/needs/at/place/*", exclude: true }, // added, see above
-  { "/": "/??/needs/at/*/charity/", exclude: true },
   { "/": "/??/needs/at/*/news/", exclude: true },
   { "/": "/??/needs/at/*/updates/*", exclude: true },
 ];
@@ -119,7 +117,7 @@ describe("the documents", () => {
     // toStrictEqual, so order, extra keys and an `exclude: false` all count.
     // Order is the whole semantics here: iOS stops at the first matching
     // rule, so the same rules with /needs/at/* moved to the top would claim
-    // charity/ and news/.
+    // news/.
     expect(APPLE_APP_SITE_ASSOCIATION).toStrictEqual(ISSUE_AASA);
     expect(IOS_APP_ID).toBe("P3BKPR3868.uk.org.givefood.ios");
   });
@@ -294,6 +292,9 @@ const APP_SCREENS = [
   "/needs/at/:slug/locations/",
   "/needs/at/:slug/donationpoints/",
   "/needs/at/:slug/nearby/",
+  // The apps' CHARITY-1. Until it existed this page was opened in the apps'
+  // in-app browser, and was excluded.
+  "/needs/at/:slug/charity/",
   "/needs/at/:slug/donationpoint/:dpslug/",
   "/needs/at/:slug/donationpoint/:dpslug/openinghours/",
   "/needs/at/:slug/:locslug/",
@@ -317,7 +318,8 @@ describe("what the rules claim", () => {
   it("iosAppClaims (the banner's app-argument) agrees with the iOS rules on every route", () => {
     const claimed = ROUTES.filter((r) => iosAppClaims(concrete(r))).sort();
     expect(claimed).toStrictEqual(EXPECTED_CLAIMED);
-    expect(iosAppClaims("/needs/at/sid-valley/charity/")).toBe(false);
+    expect(iosAppClaims("/needs/at/sid-valley/news/")).toBe(false);
+    expect(iosAppClaims("/needs/at/sid-valley/charity/")).toBe(true);
     expect(iosAppClaims("/cy/needs/at/sid-valley/")).toBe(true);
   });
 
@@ -329,11 +331,12 @@ describe("what the rules claim", () => {
   });
 
   it.each([
-    // The in-app-browser pages: claiming these would loop.
-    ["/needs/at/sid-valley/charity/", false],
+    // The in-app-browser page: claiming it would loop.
     ["/needs/at/sid-valley/news/", false],
-    ["/gd/needs/at/sid-valley/charity/", false],
     ["/cy/needs/at/sid-valley/news/", false],
+    // The charity page has an app screen (CHARITY-1).
+    ["/needs/at/sid-valley/charity/", true],
+    ["/gd/needs/at/sid-valley/charity/", true],
     // Pages with no app screen.
     ["/flag/", false],
     ["/needs/in/constituency/sample/", false],
