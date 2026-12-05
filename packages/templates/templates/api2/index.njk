@@ -4,6 +4,7 @@
 
 {% block head %}
   <meta name="description" content="We're a UK charity that aims to help local organisations address the immediate and critical need created by food insecurity">
+  <script src="/static/js/copy.js?v={{ version }}" defer></script>
 {% endblock %}
 
 {% block body %}
@@ -27,8 +28,18 @@
         <a href="{{ url('api2:docs') }}" class="button is-light is-info">View documentation</a>
 
         <h2>MCP server</h2>
-        <p>AI assistants can use the same data through our remote MCP server. Add <code>{{ domain }}/mcp</code> to your assistant as a custom connector or remote MCP server. It needs no sign-in or key.</p>
-        <p>It can find food banks and donation points near a UK postcode or town, get a food bank's details and what it needs, and say which items food banks are asking for most. The rules below apply to it too.</p>
+        <p>AI assistants can use the same data through our remote MCP server. Add this address to your assistant as a custom connector or remote MCP server. It needs no sign-in or key.</p>
+        <div class="field has-addons">
+          <div class="control is-expanded">
+            <input class="input" id="mcp_url" type="text" value="{{ domain }}/mcp" readonly aria-label="MCP server address">
+          </div>
+          <div class="control">
+            <button type="button" class="button" data-copy="mcp_url">
+              <span class="icon"><img src="/static/img/clipboard.svg" alt="" width="16" height="16"></span>
+              <span data-copy-label>Copy</span>
+            </button>
+          </div>
+        </div>
 
         {# The "Dumps" table (gfdumps' daily CSV/JSON/XML exports) sat here
            -- removed entirely, not carried forward. WP 5.6, maintainer
