@@ -345,11 +345,6 @@
 {% block script %}
 <script src="/static/js/tabber.js?v={{ version }}" defer></script>
 <script>
-  // gfadmin/templates/admin/foodbank.html:444-451 -- foodbank_tabs/photos.njk:57
-  // calls this from hx-on::after:request so the Photos tab badge tracks deletes
-  // without a page reload. Must stay a plain global function declaration: htmx
-  // evaluates the hx-on body through the Function constructor, which resolves
-  // names against globalThis.
   function decrementPhotoCount() {
     const countEl = document.getElementById('photos-count');
     if (countEl) {

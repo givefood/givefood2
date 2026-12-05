@@ -1,32 +1,13 @@
-// ===========================
-// Utility Functions
-// ===========================
-
-/**
- * Insert a new DOM node after a reference node
- * @param {HTMLElement} newNode - The node to insert
- * @param {HTMLElement} referenceNode - The reference node
- */
 function insertAfter(newNode, referenceNode) {
     referenceNode.parentNode.insertBefore(newNode, referenceNode.nextSibling);
 }
 
-/**
- * Convert string to title case
- * @param {string} str - The string to convert
- * @returns {string} Title-cased string
- */
 function titleCase(str) {
     return str.replace(/\w\S*/g, (txt) => {
         return txt.charAt(0).toUpperCase() + txt.substr(1).toLowerCase();
     });
 }
 
-/**
- * Convert string to title case with food-specific acronyms
- * @param {string} str - The string to convert
- * @returns {string} Title-cased string with food acronyms
- */
 function food_titleCase(str) {
     str = titleCase(str);
     str = str.replace(/Uht/g, "UHT");
@@ -35,42 +16,26 @@ function food_titleCase(str) {
     return str;
 }
 
-/**
- * Convert comma-separated values to newline-separated values
- * @param {string} str - CSV string
- * @returns {string} Newline-separated string
- */
 function csvToLines(str) {
     return str.replace(/, /g, "\n");
 }
 
-/**
- * Convert string to URL-friendly slug
- * @param {string} str - The string to slugify
- * @returns {string} Slugified string
- */
 function slugify(str) {
     str = str.trim().toLowerCase();
 
-    // Remove accents, swap ñ for n, etc
     const from = "àáäâèéëêìíïîòóöôùúüûñç·/_,:;";
     const to = "aaaaeeeeiiiioooouuuunc------";
     for (let i = 0; i < from.length; i++) {
         str = str.replace(new RegExp(from.charAt(i), 'g'), to.charAt(i));
     }
 
-    str = str.replace(/[^a-z0-9 -]/g, '') // remove invalid chars
-        .replace(/\s+/g, '-') // collapse whitespace and replace by -
-        .replace(/-+/g, '-'); // collapse dashes
+    str = str.replace(/[^a-z0-9 -]/g, '')
+        .replace(/\s+/g, '-')
+        .replace(/-+/g, '-');
 
     return str;
 }
 
-/**
- * Clean up address abbreviations
- * @param {string} str - Address string with abbreviations
- * @returns {string} Address with expanded abbreviations
- */
 function address_cleanup(str) {
     const abbreviations = {
         "Rd\n": "Road\n",
@@ -90,10 +55,6 @@ function address_cleanup(str) {
     return str;
 }
 
-// ===========================
-// DOM Element References
-// ===========================
-
 const DOM = {
     name_field: document.querySelector("#id_name"),
     lat_lng_field: document.querySelector("#id_lat_lng"),
@@ -104,15 +65,9 @@ const DOM = {
     excess_change_text: document.querySelector("#id_excess_change_text"),
     fb_name_field: document.querySelector(".form-new-food-bank #id_name"),
     dp_name_field: document.querySelector(".form-new-donation-point #id_name, .form-edit-donation-point #id_name"),
-    // Location forms include the foodbank name in the class (e.g., "form-edit-brixton-food-bank-location")
-    // so we use a partial match to capture all variations
     loc_name_field: document.querySelector("form[class*='food-bank-location'] #id_name"),
     company_field: document.querySelector("#id_company")
 };
-
-// ===========================
-// API Configuration
-// ===========================
 
 const API_URLS = {
     geolocation: (address) => `https://maps.googleapis.com/maps/api/geocode/json?region=uk&key=${gmap_geocode_key}&address=${encodeURIComponent(address)}`,
@@ -122,29 +77,12 @@ const API_URLS = {
     foodbankApi: (slug) => `/api/2/foodbank/${slug}/`
 };
 
-// ===========================
-// Helper Functions
-// ===========================
-
-/**
- * Create a button element with specified properties
- * @param {string} id - Button ID
- * @param {string} text - Button text
- * @param {string} className - Additional CSS classes
- * @returns {HTMLElement} Button element
- */
 function createButton(id, text, className = 'button is-info is-light') {
     const div = document.createElement('div');
     div.innerHTML = `<a href='#' id='${id}' class='extra-form-button ${className}'>${text}</a>`;
     return div;
 }
 
-/**
- * Create and insert a map image
- * @param {string} latLng - Latitude and longitude string
- * @param {HTMLElement} referenceElement - Element to insert after
- * @returns {HTMLElement} Map image element
- */
 function createMapImage(latLng, referenceElement) {
     const mapImg = document.createElement('img');
     mapImg.src = API_URLS.staticMap(latLng);
@@ -152,11 +90,6 @@ function createMapImage(latLng, referenceElement) {
     return mapImg;
 }
 
-/**
- * Fetch JSON from a URL using modern fetch API
- * @param {string} url - URL to fetch
- * @returns {Promise<any>} Parsed JSON response
- */
 async function fetchJSON(url) {
     try {
         const response = await fetch(url);
@@ -170,12 +103,6 @@ async function fetchJSON(url) {
     }
 }
 
-/**
- * Set location fields (lat/lng and place_id)
- * @param {number} lat - Latitude
- * @param {number} lng - Longitude
- * @param {string} placeId - Google Place ID
- */
 function setLocationFields(lat, lng, placeId) {
     const latLng = `${lat},${lng}`;
     DOM.lat_lng_field.value = latLng;
@@ -183,10 +110,6 @@ function setLocationFields(lat, lng, placeId) {
     createMapImage(latLng, DOM.place_id_field);
 }
 
-/**
- * Parse and set address fields from formatted address
- * @param {string} formattedAddress - Address from Google Places
- */
 function setAddressFields(formattedAddress) {
     let address = address_cleanup(formattedAddress.replace(/, /g, "\n"));
     const postcodeMatch = address.match(/[A-Za-z]{1,2}\d{1,2}(?:\s?(?:\d?\w{2}))?/);
@@ -200,31 +123,9 @@ function setAddressFields(formattedAddress) {
     DOM.postcode_field.value = postcode;
 }
 
-// ===========================
-// Feature Implementations
-// ===========================
-
-/**
- * Initialize company field auto-selection
- */
 function initCompanyAutoSelect() {
     if (!DOM.company_field || !DOM.dp_name_field) return;
 
-    // "input", not Django's "keyup" -- the ONE deliberate difference between
-    // this file and givefood/static/js/admin.js (github #57). A donation
-    // point name that arrives without a keystroke -- pasted with the mouse or
-    // the context menu, autofilled, or dragged in -- fires no keyup at all,
-    // so the company was silently left unset. Confirmed in a real browser
-    // against this form's own rendered markup: dispatching `input` alone
-    // selects "Aldi" for "Aldi Alfreton" while `keyup` never runs, which is
-    // exactly what happened to donation point 6279 "Aldi Alfreton" (and 5863
-    // "Aldi Pwllheli") on production, both stored with company NULL while
-    // every other "Aldi *" row has it set.
-    //
-    // "input" is a strict superset here: it fires for typing too, so nothing
-    // that worked before stops working. Django has the same fragility; this
-    // is a fix, not a port gap, and is the reason this file is no longer
-    // byte-identical upstream.
     DOM.dp_name_field.addEventListener("input", () => {
         for (let i = 0; i < DOM.company_field.options.length; i++) {
             if (DOM.dp_name_field.value.includes(DOM.company_field.options[i].value)) {
@@ -234,9 +135,6 @@ function initCompanyAutoSelect() {
     });
 }
 
-/**
- * Initialize food bank name duplicate checker
- */
 function initFoodBankNameChecker() {
     if (!DOM.fb_name_field) return;
 
@@ -263,9 +161,6 @@ function initFoodBankNameChecker() {
     });
 }
 
-/**
- * Initialize donation point lookup functionality
- */
 function initDonationPointLookup() {
     if (!DOM.dp_name_field) return;
 
@@ -289,7 +184,6 @@ function initDonationPointLookup() {
 
             setLocationFields(location.lat, location.lng, placeId);
 
-            // Fetch place details
             const placeDetails = await fetchJSON(API_URLS.placeDetail(placeId));
             const result = placeDetails.result;
 
@@ -329,9 +223,6 @@ function initDonationPointLookup() {
     });
 }
 
-/**
- * Initialize location lookup functionality
- */
 function initLocationLookup() {
     if (!DOM.loc_name_field) return;
 
@@ -355,13 +246,11 @@ function initLocationLookup() {
 
             setLocationFields(location.lat, location.lng, placeId);
 
-            // Fetch place details
             const placeDetails = await fetchJSON(API_URLS.placeDetail(placeId));
             const result = placeDetails.result;
 
             setAddressFields(result.formatted_address);
 
-            // Fill phone number if available from Google Places
             if (result.formatted_phone_number) {
                 const phoneField = document.querySelector("#id_phone_number");
                 if (phoneField) {
@@ -375,22 +264,17 @@ function initLocationLookup() {
     });
 }
 
-/**
- * Initialize lat/lng and place ID lookup functionality
- */
 function initLatLngLookup() {
     if (!DOM.lat_lng_field) return;
 
     const getLatLngBtn = createButton('get_latlng_btn', 'Get Lat/Lng &amp; Place ID');
     insertAfter(getLatLngBtn, DOM.lat_lng_field);
 
-    // Get the button element from the created div
     const latlngBtn = getLatLngBtn.querySelector("#get_latlng_btn");
     latlngBtn.addEventListener("click", async (event) => {
         event.preventDefault();
 
         try {
-            // Partial forms only render a subset of these fields
             const addressParts = [
                 DOM.name_field ? DOM.name_field.value : "",
                 DOM.address_field ? DOM.address_field.value.replace(/\n/g, ", ") : "",
@@ -417,9 +301,6 @@ function initLatLngLookup() {
     });
 }
 
-/**
- * Initialize change text manipulation buttons
- */
 function initChangeTextButtons() {
     if (!DOM.change_text_field) return;
 
@@ -445,49 +326,34 @@ function initChangeTextButtons() {
     document.querySelector("#findreplace_btn").addEventListener("click", (event) => {
         event.preventDefault();
         const findText = prompt("Find what?");
-        if (findText === null) return; // User cancelled
+        if (findText === null) return;
         
         const replaceText = prompt("Replace with what?");
-        if (replaceText === null) return; // User cancelled
+        if (replaceText === null) return;
 
-        // Use regex replace for broader browser compatibility
         const escapedFindText = findText.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         const regex = new RegExp(escapedFindText, 'g');
         DOM.change_text_field.value = DOM.change_text_field.value.replace(regex, replaceText);
     });
 }
 
-// ===========================
-// Initialization
-// ===========================
-
-/**
- * Initialize navbar burger menu toggle for mobile
- */
 function initNavbarBurger() {
-    // Get all "navbar-burger" elements
     const navbarBurgers = Array.prototype.slice.call(document.querySelectorAll('.navbar-burger'), 0);
 
-    // Add a click event on each of them
     navbarBurgers.forEach(el => {
         el.addEventListener('click', () => {
-            // Get the target from the "data-target" attribute
             const target = el.dataset.target;
             if (!target) return;
             
             const targetElement = document.getElementById(target);
             if (!targetElement) return;
 
-            // Toggle the "is-active" class on both the "navbar-burger" and the "navbar-menu"
             el.classList.toggle('is-active');
             targetElement.classList.toggle('is-active');
         });
     });
 }
 
-/**
- * Initialize all admin features when DOM is ready
- */
 function initAdmin() {
     initNavbarBurger();
     initCompanyAutoSelect();
@@ -498,5 +364,4 @@ function initAdmin() {
     initChangeTextButtons();
 }
 
-// Run initialization
 initAdmin();

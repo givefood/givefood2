@@ -97,9 +97,6 @@
     var n = Math.min(list.length - 1, Math.max(0, i + delta));
     select(list[n]);
   }
-  // click() first, then disable: a disabled button ignores click(), so the
-  // other order would grey the button out and send nothing. Disabling after
-  // still stops a second keypress before htmx swaps the row.
   function fire(btn) {
     if (!btn || btn.disabled) return false;
     btn.click();
@@ -114,8 +111,6 @@
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     var t = e.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
-    // Lower-cased, with Shift tested on its own: Caps Lock turns a plain "a"
-    // into e.key "A", which must still mean accept this one, not accept all.
     var key = (e.key || "").toLowerCase();
     if (e.shiftKey) {
       if (key === "a") { fire(document.querySelector("#review-accept-all button")); e.preventDefault(); }
@@ -129,7 +124,6 @@
     else if (key === "o") { var s = selected() && selected().querySelector("[data-review-source]"); if (s) window.open(s.href, "_blank", "noopener"); e.preventDefault(); }
     else if (key === "n" && nextUrl) { window.location.href = nextUrl; e.preventDefault(); }
   });
-  // After a decision swaps an item in, move on to the next pending one.
   document.body.addEventListener("htmx:afterSettle", function () {
     var el = lastId && document.getElementById(lastId);
     if (el) select(firstPending(el) || el);

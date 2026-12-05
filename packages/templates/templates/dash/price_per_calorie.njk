@@ -54,7 +54,6 @@
     var chartDom = document.getElementById('chart');
     var myChart = echarts.init(chartDom);
 
-    // Prepare data
     var dates = [];
     var values = [];
     {% for month in months %}
@@ -97,7 +96,6 @@
             type: 'dashed'
           },
           data: (function() {
-            // Calculate linear regression
             var n = values.length;
             var sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0;
             for (var i = 0; i < n; i++) {
@@ -109,7 +107,6 @@
             var slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX);
             var intercept = (sumY - slope * sumX) / n;
 
-            // Generate trend line points
             return dates.map((date, index) => [date, slope * index + intercept]);
           })()
         }

@@ -86,8 +86,6 @@ document.addEventListener('DOMContentLoaded', function() {
     const mapElement = document.querySelector("#map");
     if (!mapElement) return;
 
-    // MapLibre throws when the browser can't create a WebGL context: hide
-    // the map instead of leaving an empty box and an uncaught error.
     let map;
     try {
         map = new maplibregl.Map({

@@ -1,6 +1,3 @@
-// Give Food Service Worker for VAPID Web Push Notifications
-// This file handles standard Web Push API notifications
-
 self.addEventListener('push', function(event) {
     console.log('[Service Worker] Push received:', event);
 
@@ -39,7 +36,6 @@ self.addEventListener('notificationclick', function(event) {
 
     event.waitUntil(
         clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function(clientList) {
-            // If there's an existing window, focus it and navigate
             for (let i = 0; i < clientList.length; i++) {
                 const client = clientList[i];
                 if ('focus' in client) {
@@ -50,7 +46,6 @@ self.addEventListener('notificationclick', function(event) {
                     });
                 }
             }
-            // Otherwise open a new window
             if (clients.openWindow) {
                 return clients.openWindow(url);
             }
@@ -58,7 +53,6 @@ self.addEventListener('notificationclick', function(event) {
     );
 });
 
-// Activate immediately when installed
 self.addEventListener('install', function(event) {
     self.skipWaiting();
 });
