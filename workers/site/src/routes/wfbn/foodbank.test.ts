@@ -722,6 +722,17 @@ describe("wfbnFoodbank -- full_name, which is locale-aware and is not the slug",
     );
   });
 
+  // includes/appbar.njk: the sticky app bar gf.js shows on Android and
+  // non-Safari iPhone browsers. A food bank's pages name it.
+  it("names the food bank in the app bar, in Welsh too", async () => {
+    expect(await body("/needs/at/salisbury/")).toContain('<p class="app-bar-text">Get alerts for Salisbury Foodbank</p>');
+    expect(await body("/cy/needs/at/salisbury/")).toContain('<p class="app-bar-text">Derbyn hysbysiadau am Banc Bwyd Salisbury</p>');
+  });
+
+  it("leaves the app bar off error pages", async () => {
+    expect(await body("/needs/at/no-such-foodbank/")).not.toContain('id="app-bar"');
+  });
+
   it("gives a 404 page a plain banner with no app-argument", async () => {
     expect(await body("/needs/at/no-such-foodbank/")).toContain('<meta name="apple-itunes-app" content="app-id=6755759247">');
   });

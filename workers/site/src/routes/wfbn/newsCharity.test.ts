@@ -1180,6 +1180,11 @@ describe("both pages -- the shared furniture the handlers are responsible for", 
     expect(await body("/needs/at/beul-feirste/charity/")).not.toContain("apple-itunes-app");
   });
 
+  it("leaves out the app bar", async () => {
+    expect(await body("/needs/at/salisbury/news/")).not.toContain('id="app-bar"');
+    expect(await body("/needs/at/beul-feirste/charity/")).not.toContain('id="app-bar"');
+  });
+
   // has_charity_details EXISTS ON THE NEWS PAGE ONLY to gate that menu entry.
   // Truro has a charity_name and a country with no register, so the entry must
   // be absent -- if it were hardcoded true (the obvious simplification, since

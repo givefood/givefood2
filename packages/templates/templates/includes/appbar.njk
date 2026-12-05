@@ -1,0 +1,15 @@
+{# Sticky bar at the bottom of the page promoting the apps, on phones only.
+   Starts hidden; gf.js shows it on Android, and on iPhone browsers other
+   than Safari (Safari has Apple's Smart App Banner from page.njk), after the
+   visitor scrolls or on their second page. Close hides it for good on that
+   browser (localStorage). Pages that mustn't have it empty the app_bar
+   block in page.njk: /apps/ and a food bank's charity/ and news/. #}
+{% if not error_status %}
+<div id="app-bar" class="app-bar" role="region" aria-label="{{ _("Give Food app") }}" hidden>
+  <img src="/static/img/favicon.svg" alt="" width="30" height="31" class="app-bar-logo">
+  <p class="app-bar-text">{% if full_name %}{% blocktrans with name=full_name %}Get alerts for {{ name }}{% endblocktrans %}{% else %}{{ _("Get alerts for food banks near you") }}{% endif %}</p>
+  <a class="app-bar-badge" data-platform="ios" href="https://apps.apple.com/gb/app/give-food/id6755759247" hidden><img src="/static/img/app-store.svg" alt="{{ _("Download on the App Store") }}" width="115" height="34"></a>
+  <a class="app-bar-badge" data-platform="android" href="https://play.google.com/store/apps/details?id=uk.org.givefood.android" hidden><img src="/static/img/google-play.svg" alt="{{ _("Get it on Google Play") }}" width="115" height="34"></a>
+  <button type="button" class="app-bar-close" aria-label="{{ _("Close") }}"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</div>
+{% endif %}

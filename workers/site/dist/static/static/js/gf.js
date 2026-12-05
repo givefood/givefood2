@@ -88,3 +88,49 @@ document.addEventListener('submit', (event) => {
     gfConversion('signup');
   }
 }, true);
+
+(() => {
+  const bar = document.getElementById('app-bar');
+  if (!bar) return;
+  const closedKey = 'gf-app-bar-closed';
+  try {
+    if (localStorage.getItem(closedKey)) return;
+  } catch (e) {
+    return;
+  }
+  const ua = navigator.userAgent;
+  const android = /Android/.test(ua) && !/; wv\)/.test(ua);
+  const iphoneNotSafari = /iPhone|iPod/.test(ua) && /CriOS|FxiOS|EdgiOS|OPT\/|DuckDuckGo/.test(ua);
+  if (!android && !iphoneNotSafari) return;
+  if (window.matchMedia('(display-mode: standalone)').matches) return;
+  const badge = bar.querySelector(`[data-platform="${android ? 'android' : 'ios'}"]`);
+  if (badge) badge.hidden = false;
+
+  const show = () => {
+    bar.hidden = false;
+    document.body.classList.add('has-app-bar');
+  };
+  let views = 1;
+  try {
+    views = Number(sessionStorage.getItem('gf-app-bar-views') || 0) + 1;
+    sessionStorage.setItem('gf-app-bar-views', String(views));
+  } catch (e) {}
+  if (views > 1) {
+    show();
+  } else {
+    const onScroll = () => {
+      if (window.scrollY < 200) return;
+      window.removeEventListener('scroll', onScroll);
+      show();
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+  }
+
+  bar.querySelector('.app-bar-close').addEventListener('click', () => {
+    bar.hidden = true;
+    document.body.classList.remove('has-app-bar');
+    try {
+      localStorage.setItem(closedKey, '1');
+    } catch (e) {}
+  });
+})();

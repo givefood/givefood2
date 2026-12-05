@@ -426,6 +426,14 @@ describe("publicApps -- GET /apps/", () => {
     expect(html).toContain('<meta property="og:url" content="https://www.givefood.org.uk/apps/">');
     expect(html).toContain('<meta property="og:image" content="https://www.givefood.org.uk/static/img/apps/sharing.jpg">');
     expect(html).toContain('<meta name="apple-itunes-app" content="app-id=6755759247">');
+    // It has both store badges already: no app bar.
+    expect(html).not.toContain('id="app-bar"');
+  });
+
+  it("gives other pages the generic app bar", async () => {
+    const html = await (await get("/about-us/")).text();
+    expect(html).toContain('<p class="app-bar-text">Get alerts for food banks near you</p>');
+    expect(html).toContain('id="app-bar" class="app-bar" role="region" aria-label="Give Food app" hidden>');
   });
 
   // THE DIFFERENT NUMBER. /apps/ is the one page of the three Django cached for
