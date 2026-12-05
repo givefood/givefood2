@@ -33,7 +33,7 @@
 
   // >= 2026-08-04 turns on nodejs_compat and nodejs_compat_v2 with no flag.
   // >= 2026-07-21 is required for the Workers Cache API used below.
-  "compatibility_date": "2026-08-28",
+  "compatibility_date": "2026-12-01",
 
   // beta.givefood.org.uk was attached as a Custom Domain through the
   // dashboard and went undeclared here for days. Every `wrangler deploy`
