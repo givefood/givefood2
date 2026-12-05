@@ -548,55 +548,21 @@ describe("publicCountry -- which country is which", () => {
     expect(redirect.headers.get("Location")).toBe(`${ORIGIN}/england/`);
   });
 
-  // SUSPECTED BUG, PINNED RATHER THAN FIXED, AND IT IS NOT IN THIS FILE.
-  //
-  // country.ts opens with "Routing itself constrains `:countrySlug` to these 4
-  // values (index.ts's `{scotland|england|wales|northern-ireland}` route
-  // param)". That is not true of this app. Django's
-  // `re_path(r"^(?P<country_slug>(scotland|england|wales|northern-ireland))/$")`
-  // is anchored at both ends and 404s every path below; here they all render a
-  // real, cacheable country page at a made-up URL, with a canonical link and
-  // four hreflang alternates pointing at that URL.
-  //
-  // THE MECHANISM, established in this session rather than assumed. Hono's
-  // default SmartRouter tries RegExpRouter first and falls back to TrieRouter
-  // for the whole app if any route is unsupported. index.ts:469-471 registers
-  // TWO differently-named regex params at the same position -- :countrySlug
-  // and :year -- and adding the second throws UnsupportedPathError in
-  // RegExpRouter (reproduced directly against hono 4.13.7's RegExpRouter, and
-  // app.router.name below reports the fallback). RegExpRouter anchors a param
-  // pattern to its segment; TrieRouter does not, so it accepts any segment
-  // CONTAINING a match and hands the handler the matched SUBSTRING -- which is
-  // why /xengland/ renders England rather than 404ing or passing "xengland"
-  // through to the module's own guard. Registering the same route on a bare
-  // RegExpRouter 404s all of these; on a bare TrieRouter all of them match.
-  //
-  // Not fixed here (the fix is index.ts's or the router choice's, and this
-  // file may not touch source). The cost is unbounded duplicate content on
-  // four of the site's landing pages, each stamped public for an hour.
-  it("SUSPECTED BUG: serves a whole country page at any url merely CONTAINING a country name", async () => {
-    for (const [path, title] of [
-      ["/englandshire/", "England"],
-      ["/xengland/", "England"],
-      ["/wales-x/", "Wales"],
-      ["/x-wales/", "Wales"],
-      ["/cy/englandshire/", "England"],
-    ]) {
-      const body = await getBody(path as string);
-      expect(body).toContain(`<title>Give Food ${title}</title>`);
-      expect(body).toContain(`<link rel="canonical" href="${ORIGIN}${path}">`);
+  // Until Hono 4.13.16 these all rendered a real, cacheable country page at a
+  // made-up URL. index.ts registers two differently named regex params at the
+  // same position (:countrySlug and :year), so SmartRouter falls back to
+  // TrieRouter, and TrieRouter built the constraint as `^scotland|england|...$`
+  // without wrapping the alternation, so any segment that merely started or
+  // ended with a country name matched. Hono 4.13.17+ builds `^(?:...)$`, which
+  // makes the constraint as exact as Django's anchored re_path.
+  it("404s any url merely CONTAINING a country name, as Django's anchored re_path does", async () => {
+    for (const path of ["/englandshire/", "/xengland/", "/wales-x/", "/x-wales/", "/cy/englandshire/"]) {
+      const res = await get(path);
+      expect(res.status, path).toBe(404);
+      expect(await res.text(), path).not.toMatch(/<title>Give Food (England|Wales)<\/title>/);
     }
 
-    // The geo.json twin goes the same way, and it is the one that can be
-    // fetched in bulk.
-    const geojson = await get("/englandshire/geo.json");
-    expect(geojson.status).toBe(200);
-    expect(featureNames(await geojson.text())).toContain("Salisbury Foodbank");
-
-    // The router this app actually ended up with, named in the response to a
-    // request rather than at import time -- SmartRouter only resolves which
-    // inner router it is using on the first match.
-    expect(app.router.name).toBe("SmartRouter + TrieRouter");
+    expect((await get("/englandshire/geo.json")).status).toBe(404);
   });
 });
 

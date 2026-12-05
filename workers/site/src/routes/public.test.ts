@@ -656,7 +656,7 @@ describe("publicIndex -- statistics, logos and the map", () => {
 
     const match = body.match(/<script type="speculationrules">([\s\S]*?)<\/script>/);
     expect(match).not.toBeNull();
-    const rules = JSON.parse(match![1]);
+    const rules = JSON.parse(match![1]!);
     expect(Object.keys(rules)).toEqual(["prefetch"]);
     expect(rules.prefetch[0].eagerness).toBe("moderate");
     expect(JSON.stringify(rules)).toContain("/admin/*");
