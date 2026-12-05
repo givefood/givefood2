@@ -22,6 +22,8 @@ const ALLOWED_FORMATS: Record<string, string[]> = {
   constituency: STD_FORMATS_GEOJSON,
   constituencies: STD_FORMATS,
   items: STD_FORMATS,
+  // GET /foodbank/<slug>/charity/ (routes/api2/charity.ts), for the apps.
+  charity: STD_FORMATS,
 };
 
 export const SECONDS_IN_HOUR = 3600;

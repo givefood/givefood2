@@ -319,6 +319,24 @@ export const API2_OPENAPI = {
         },
       },
     },
+    "/foodbank/{slug}/charity/": {
+      get: {
+        operationId: "getFoodbankCharity",
+        tags: ["Food banks"],
+        summary: "Get the charity behind a food bank",
+        description:
+          "The registered charity a food bank is or operates under, from its regulator's register: the same details as the food bank's charity page on Give Food (`charity.details_url` on /foodbank/{slug}/). 404 when that page doesn't exist: when Give Food holds no charity name for the food bank, or it isn't in England, Wales, Scotland or Northern Ireland. `charity.details_url` is null for exactly those food banks.",
+        parameters: [
+          { $ref: "#/components/parameters/FoodbankSlug" },
+          formatParam(["json", "xml", "yaml"], "json", FORMAT_DESCRIPTION),
+        ],
+        responses: {
+          "200": ok("The charity.", ref("Charity"), SECONDS_IN_DAY),
+          "400": BAD_REQUEST,
+          "404": NOT_FOUND,
+        },
+      },
+    },
     "/foodbanks/search/": {
       get: {
         operationId: "searchFoodbanks",
@@ -673,6 +691,46 @@ export const API2_OPENAPI = {
         },
         undefined,
         { description: "A food bank, as listed by /foodbanks/." },
+      ),
+      Charity: obj(
+        {
+          name: str("The charity's name, in title case."),
+          registration_id: nullable("string", "The charity's number on its register."),
+          just_foodbank: {
+            type: "boolean",
+            description: "True when the food bank is the charity itself, false when it is run by a bigger charity, such as a church.",
+          },
+          regulator: str("The charity's regulator: Charity Commission for England and Wales, Office of the Scottish Charity Regulator or Charity Commission for Northern Ireland."),
+          type: nullable(
+            "string",
+            "The charity's legal form in plain words, such as \"Charitable incorporated organisation\" or \"Trust\". Null when unknown, or when the register says only \"Other\".",
+          ),
+          registered: { type: ["string", "null"], format: "date", description: "The day the charity was registered, or null." },
+          objectives: nullable("string", "What the charity says it is for, in its own words, from the register. Can hold newlines. Null when blank."),
+          purposes: arrayOf(str("One purpose."), "The register's list of the charity's purposes, in sentence case, such as \"The prevention or relief of poverty\". Empty when there are none."),
+          years: arrayOf(
+            obj({
+              date: str("The last day of the financial year.", { format: "date" }),
+              income: { type: "number", description: "Income for the year, in pounds." },
+              expenditure: { type: "number", description: "Spending for the year, in pounds." },
+            }),
+            "The charity's income and spending for each financial year the register has, newest first. Empty when there are none.",
+          ),
+          foodbank: obj({
+            name: str("Name of the food bank, as on /foodbank/{slug}/."),
+            full_name: str(FULL_NAME),
+            slug: ref("FoodbankSlug"),
+          }),
+          urls: obj({
+            self: url("API URL of this charity."),
+            html: url("Give Food page for the charity."),
+            foodbank: url("API URL of the food bank."),
+            register: nullable("string", "Page for the charity on its regulator's register."),
+            open_charities: nullable("string", "Page for the charity on OpenCharities, with its trustees, accounts and history."),
+          }),
+        },
+        undefined,
+        { description: "The registered charity behind a food bank." },
       ),
       FoodbankDetail: obj(
         {
