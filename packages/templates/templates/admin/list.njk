@@ -13,50 +13,56 @@
   <div class="column">
     <h2>{{ title }} ({{ total }})</h2>
 
-    <div class="buttons">
-      {# Django names the thing being created on each page's button --
-         "New Foodbank" (foodbanks.html:14), "New ParlCon"
-         (politics.html:14), "New Order Group" (order_groups.html:10) --
-         so a caller that supplies no label is the only one that gets the
-         bare "New". #}
-      {% if new_url %}<a href="{{ new_url }}" class="button is-link is-light">{{ new_label if new_label else "New" }}</a>{% endif %}
-      {% if csv_url %}<a href="{{ csv_url }}" class="button is-light">Export CSV</a>{% endif %}
-    </div>
-
-    {% if filter_options %}
-    <div class="field is-pulled-right">
-      <div class="control">
-        <div class="select">
-          <select onchange="javascript:window.location.href=this.value">
-            {% for opt in filter_options %}
-            <option value="{{ opt.value }}"{% if opt.selected %} selected{% endif %}>{{ opt.label }}</option>
-            {% endfor %}
-          </select>
+    {# Buttons on the left, the filter and sort selects right-aligned on
+       the same row. Bulma's level stacks them on mobile. #}
+    <div class="level">
+      <div class="level-left">
+        <div class="level-item">
+          <div class="buttons">
+            {# Django names the thing being created on each page's button --
+               "New Foodbank" (foodbanks.html:14), "New ParlCon"
+               (politics.html:14), "New Order Group" (order_groups.html:10) --
+               so a caller that supplies no label is the only one that gets the
+               bare "New". #}
+            {% if new_url %}<a href="{{ new_url }}" class="button is-link is-light">{{ new_label if new_label else "New" }}</a>{% endif %}
+            {% if csv_url %}<a href="{{ csv_url }}" class="button is-light">Export CSV</a>{% endif %}
+          </div>
         </div>
       </div>
-    </div>
-    {% endif %}
 
-    {# Django's own sort control, pinned top-right on every sortable list
-       page (foodbanks.html:16-26, orders.html:14-27, locations.html:14-25,
-       donationpoints.html:14-24, places.html:14-24). Its selected <option>
-       is the only place the current sort is spelled out in words; the
-       clickable column headers below are an addition, not a replacement.
-       Like Django's, the option URLs carry no &page=, so changing the sort
-       returns to page 1 of the new ordering. #}
-    {% if sort_options %}
-    <div class="field is-pulled-right">
-      <div class="control">
-        <div class="select">
-          <select onchange="javascript:window.location.href=this.value">
-            {% for opt in sort_options %}
-            <option value="?sort={{ opt.value }}{{ extra_query }}"{% if opt.selected %} selected{% endif %}>{{ opt.label }}</option>
-            {% endfor %}
-          </select>
+      <div class="level-right">
+        {% if filter_options %}
+        <div class="level-item">
+          <div class="select">
+            <select onchange="javascript:window.location.href=this.value">
+              {% for opt in filter_options %}
+              <option value="{{ opt.value }}"{% if opt.selected %} selected{% endif %}>{{ opt.label }}</option>
+              {% endfor %}
+            </select>
+          </div>
         </div>
+        {% endif %}
+
+        {# Django's own sort control (foodbanks.html:16-26, orders.html:14-27,
+           locations.html:14-25, donationpoints.html:14-24,
+           places.html:14-24). Its selected <option> is the only place the
+           current sort is spelled out in words; the clickable column headers
+           below are an addition, not a replacement. Like Django's, the
+           option URLs carry no &page=, so changing the sort returns to page
+           1 of the new ordering. #}
+        {% if sort_options %}
+        <div class="level-item">
+          <div class="select">
+            <select onchange="javascript:window.location.href=this.value">
+              {% for opt in sort_options %}
+              <option value="?sort={{ opt.value }}{{ extra_query }}"{% if opt.selected %} selected{% endif %}>{{ opt.label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+        {% endif %}
       </div>
     </div>
-    {% endif %}
 
     <table class="table is-fullwidth is-hoverable">
       <thead>
