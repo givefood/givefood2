@@ -60,7 +60,6 @@
                 fetch('/needs/geo.json')
                     .then(response => response.json())
                     .then(data => {
-                        // Filter to only foodbanks (f) and locations (l) point features
                         const filtered = {
                             type: 'FeatureCollection',
                             features: data.features.filter(f =>
