@@ -521,13 +521,6 @@ del {
 .apps-fold.is-still *, .apps-fold.is-still {
     transition:none !important;
 }
-.apps-page .apps-fold-button {
-    display:block;
-    margin:1.25rem auto 0;
-}
-.apps-fold-button[hidden] {
-    display:none !important;
-}
 @media (prefers-reduced-motion:reduce) {
     .apps-foldable, .apps-fold-flap, .apps-fold-right .apps-fold-screen::after {
         transition:none;

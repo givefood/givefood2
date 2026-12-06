@@ -135,7 +135,6 @@
           </div>
         </div>
         {% endfor %}
-        <button type="button" class="button is-light is-info apps-fold-button" hidden>Fold the phone</button>
       </div>
     </div>
 
@@ -149,33 +148,18 @@
 {% endblock %}
 
 {% block script %}
-  {# Folds the phone shut, then opens it once most of it is on screen. The
-     button folds and opens it again. #}
+  {# Folds the phone shut, then opens it once most of it is on screen. #}
   <script>
   (function () {
     var fold = document.querySelector("[data-fold]");
-    if (!fold) return;
-    var button = fold.querySelector(".apps-fold-button");
-    var watcher = null;
-    function setFolded(folded) {
-      fold.classList.toggle("is-folded", folded);
-      button.textContent = folded ? "Open the phone" : "Fold the phone";
-    }
-    button.hidden = false;
-    button.addEventListener("click", function () {
-      if (watcher) { watcher.disconnect(); watcher = null; }
-      setFolded(!fold.classList.contains("is-folded"));
-    });
-    if (!("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    fold.classList.add("is-still");
-    setFolded(true);
+    if (!fold || !("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    fold.classList.add("is-still", "is-folded");
     fold.offsetWidth;
     fold.classList.remove("is-still");
-    watcher = new IntersectionObserver(function (entries) {
+    var watcher = new IntersectionObserver(function (entries) {
       if (!entries[0].isIntersecting) return;
       watcher.disconnect();
-      watcher = null;
-      setTimeout(function () { setFolded(false); }, 300);
+      setTimeout(function () { fold.classList.remove("is-folded"); }, 300);
     }, { threshold: 0.6 });
     watcher.observe(fold);
   })();
