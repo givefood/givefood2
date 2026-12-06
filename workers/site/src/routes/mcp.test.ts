@@ -1020,10 +1020,11 @@ describe("near", () => {
     expect((await near("Hebden")).data.near.matched).toBe("Hebden Royd, West Yorkshire");
   });
 
-  // Northern Ireland's towns are missing from the gazetteer, and the closest
-  // spelling was a confident wrong answer ("Newry" -> Newry Beach, Anglesey).
-  // A word-prefix match under 2,000 people does not count, so these are
-  // errors the model can act on (ask for a postcode).
+  // A name missing from the gazetteer must not fall to the closest spelling:
+  // before tools/places-extra added Northern Ireland's towns, "Newry" was a
+  // confident wrong answer (Newry Beach, Anglesey). A word-prefix match under
+  // 2,000 people does not count, so these are errors the model can act on
+  // (ask for a postcode).
   it.each([
     ["Newry", "Newry Beach", "Isle of Anglesey", 0],
     ["Derry", "Derry Hill", "Wiltshire", 1500],
@@ -1034,7 +1035,7 @@ describe("near", () => {
     const r = await near(q);
     expect(r.isError).toBe(true);
     expect(r.message).toBe(
-      `Give Food couldn't find a place called "${q}". Its place names cover Great Britain; for Northern Ireland, or anywhere else it doesn't know, use a full postcode or "lat,lng".`,
+      `Give Food couldn't find a place called "${q}". Try a full UK postcode or "lat,lng".`,
     );
   });
 
@@ -1151,7 +1152,7 @@ describe("near", () => {
     const forty = await near("A".repeat(40));
     expect(forty.isError).toBe(true);
     expect(forty.message).toBe(
-      `Give Food couldn't find a place called "${"A".repeat(40)}". Its place names cover Great Britain; for Northern Ireland, or anywhere else it doesn't know, use a full postcode or "lat,lng".`,
+      `Give Food couldn't find a place called "${"A".repeat(40)}". Try a full UK postcode or "lat,lng".`,
     );
     expect(forty.statements.some((s) => s.includes("FROM place"))).toBe(true);
   });

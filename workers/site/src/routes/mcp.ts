@@ -75,7 +75,7 @@ import { ALLOWED_DAYS, DEFAULT_DAYS, countMostRequestedItems } from "./dashboard
 
 // Bump when a tool, its output or the instructions change, so a client that
 // caches tools/list (the modern era's ttlMs) can tell.
-export const MCP_SERVER_VERSION = "1.0.0";
+export const MCP_SERVER_VERSION = "1.1.0";
 
 const SITE = "https://www.givefood.org.uk";
 
@@ -92,7 +92,7 @@ export const ATTRIBUTION = "Give Food (https://www.givefood.org.uk), a UK charit
 
 export const INSTRUCTIONS = `This server gives read-only access to the UK food bank database at givefood.org.uk, run by Give Food, a charity registered in England and Wales (1188192). It covers England, Scotland, Wales and Northern Ireland, with the Isle of Man, Jersey and Guernsey: about 1,000 food banks, the centres where they give out food (locations), and the supermarkets and other places that collect donations for them (donation points). For each food bank it holds contact details, its website and shopping list, the items it most recently said it needs and those it has enough of, its charity registration, and its parliamentary constituency and MP.
 
-A food bank is identified by its slug, the last part of its page address (givefood.org.uk/needs/at/hackney/ is hackney). Places are searched with near: a UK postcode, a town or place name, or "lat,lng". A postcode is the most reliable. Check near.matched in the result: a place name means the largest place of that name, and if other_matches is present, ask the user which one they meant. Place names cover the towns and villages of Great Britain, not districts within cities or Northern Ireland's towns, so a name there can match a smaller place of the same name elsewhere: ask for a postcode. approximate means Give Food used the nearest place it knows: the first postcode of an area or sector, or the main town of Jersey, Guernsey or the Isle of Man. Distances are straight-line miles.
+A food bank is identified by its slug, the last part of its page address (givefood.org.uk/needs/at/hackney/ is hackney). Places are searched with near: a UK postcode, a town or place name, or "lat,lng". A postcode is the most reliable. Check near.matched in the result: a place name means the largest place of that name, and if other_matches is present, ask the user which one they meant. Place names cover Great Britain's towns, villages and city districts, and Northern Ireland's towns and larger villages; for anywhere smaller, ask for a postcode. approximate means Give Food used the nearest place it knows: the first postcode of an area or sector, or the main town of Jersey, Guernsey or the Isle of Man. Distances are straight-line miles.
 
 Lists of items needed come from food banks' own websites and posts and change often. Give the date each carries (found), present a list as a guide rather than a complete account, keep its order and wording, and link to the food bank's shopping list where it has one (shopping_list_url is null when it has none). A needs status of "nothing" means the food bank says it needs nothing right now; "unknown" means Give Food doesn't know, so suggest contacting the food bank; "see_facebook" means it posts its needs on its Facebook page. Needs are in English. The item filter covers 20 km and depends on Give Food sorting each list into categories, so a list found in the last day or so can be missing from it.
 
@@ -349,10 +349,11 @@ export async function resolveNear(session: Session, raw: string): Promise<Near> 
   // (286,445) rather than Newcastle, Shropshire (1,900) and "Stoke" means
   // Stoke-on-Trent. sort() is stable, so ties keep the query's own order.
   // A name that only STARTS a place's name must be a town (2,000 people or
-  // more) to count: "Hebden" is Hebden Bridge (4,500), but "Derry" is not
-  // Derry Hill, Wiltshire (1,500) and "Newry" is not Newry Beach, Anglesey
-  // (0) -- Northern Ireland's towns are missing from the gazetteer, and a
-  // "couldn't find" the model can act on beats a confident wrong answer.
+  // more) to count: "Hebden" is Hebden Bridge (4,500), but "Hebden" alone
+  // is not Hebden Green, Cheshire (under 2,000). Before tools/places-extra
+  // added Northern Ireland's towns, this is what kept "Newry" off Newry
+  // Beach, Anglesey (0): a "couldn't find" the model can act on beats a
+  // confident wrong answer.
   const MIN_TOWN = 2000;
   const rows = (await searchPlacesByWord(session, name)).filter(
     (row) => pointOf(row) !== null && (row.exact || (row.population ?? 0) >= MIN_TOWN),
@@ -375,7 +376,7 @@ export async function resolveNear(session: Session, raw: string): Promise<Near> 
   const chosen = candidates[0];
   if (!chosen) {
     throw new ToolError(
-      `Give Food couldn't find a place called "${name}". Its place names cover Great Britain; for Northern Ireland, or anywhere else it doesn't know, use a full postcode or "lat,lng".`,
+      `Give Food couldn't find a place called "${name}". Try a full UK postcode or "lat,lng".`,
       "not_found",
     );
   }
