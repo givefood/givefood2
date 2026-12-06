@@ -108,3 +108,30 @@ cannot drift.
 | `10 3 * * *` | crawlitem retention prune |
 | `30 3 * * SUN` | days_between_needs recompute |
 | `*/5 * * * *` | `/frag/` payload refresh into KV |
+
+## MCP Registry
+
+The public MCP server at `https://www.givefood.org.uk/mcp` is listed in the
+official [MCP Registry](https://registry.modelcontextprotocol.io) as
+`uk.org.givefood/givefood`. The listing is `workers/site/server.json`, and a
+test keeps its version, title and description in step with the `serverInfo`
+that `/mcp` reports (`MCP_SERVER_VERSION` in `workers/site/src/routes/mcp.ts`).
+
+The registry only changes when the listing is published again, under a new
+version. To update it: bump `MCP_SERVER_VERSION` and `server.json` together,
+merge, then run **Publish MCP Registry listing** from the Actions tab.
+
+Publishing proves we own `givefood.org.uk` with an Ed25519 key whose public half
+is a TXT record on the apex. One-time setup for the workflow:
+
+```bash
+openssl genpkey -algorithm Ed25519 -out key.pem   # OpenSSL 3; on macOS use brew's openssl@3
+echo "v=MCPv1; k=ed25519; p=$(openssl pkey -in key.pem -pubout -outform DER | tail -c 32 | base64)"
+openssl pkey -in key.pem -noout -text | sed -n '/priv:/,/pub:/p' | sed '1d;$d' | tr -d ' :\n'; echo
+```
+
+The first line printed goes in a TXT record on `givefood.org.uk` (the apex, not a
+subdomain). The second is the private key: store it as the `MCP_PRIVATE_KEY`
+secret on a `mcp-registry` environment (Settings > Environments, limited to
+`main`), then delete `key.pem`. The apex can hold several such records, so a
+new key can be added before an old one is removed.

@@ -1,0 +1,65 @@
+# Publishes workers/site/server.json -- the listing for www.givefood.org.uk/mcp
+# -- to the official MCP Registry (registry.modelcontextprotocol.io). Run by
+# hand from the Actions tab after bumping the version in server.json (the
+# registry refuses a version it already has). See README.md, "MCP Registry".
+#
+# Needs: an environment named mcp-registry (Settings > Environments) holding
+# the secret MCP_PRIVATE_KEY, an Ed25519 private key in hex, whose public key
+# is in a "v=MCPv1; k=ed25519; p=..." TXT record on givefood.org.uk (the
+# apex). Restrict the environment to the main branch.
+name: Publish MCP Registry listing
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mcp-registry
+
+env:
+  # Bump deliberately; never use the mutable releases/latest URL.
+  MCP_PUBLISHER_VERSION: v1.8.22
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: mcp-registry
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+          mv mcp-publisher "$RUNNER_TEMP/"
+
+      - name: Authenticate to MCP Registry
+        env:
+          MCP_PRIVATE_KEY: ${{ secrets.MCP_PRIVATE_KEY }}
+        run: |
+          if [ -z "$MCP_PRIVATE_KEY" ]; then
+            echo "::error::MCP_PRIVATE_KEY is not set on the mcp-registry environment. See README.md, MCP Registry."
+            exit 1
+          fi
+          "$RUNNER_TEMP/mcp-publisher" login dns --domain givefood.org.uk
+
+      - name: Publish server.json
+        working-directory: workers/site
+        run: |
+          "$RUNNER_TEMP/mcp-publisher" publish

@@ -79,7 +79,7 @@ export const MCP_SERVER_VERSION = "1.0.0";
 
 const SITE = "https://www.givefood.org.uk";
 
-const SERVER_INFO = {
+export const SERVER_INFO = {
   name: "givefood",
   title: "Give Food",
   version: MCP_SERVER_VERSION,
