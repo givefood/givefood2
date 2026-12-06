@@ -13,7 +13,7 @@ import { urlForLocale } from "@givefood/urls";
 import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
 import { elapsedMs } from "../../middleware/serverTiming";
-import { CHARITY_DETAIL_COUNTRIES, emailOrFoodbankEmail, fullNameLocaleAware, networkUrl, phoneOrFoodbankPhone, urlWithRefDonationPoint, urlWithRefFoodbank } from "@givefood/models";
+import { bankuetUrl, CHARITY_DETAIL_COUNTRIES, emailOrFoodbankEmail, fullNameLocaleAware, networkUrl, phoneOrFoodbankPhone, urlWithRefDonationPoint, urlWithRefFoodbank } from "@givefood/models";
 import { resolveNeedDisplay } from "../../lib/needDisplay";
 import { donationPointSchemaOrgStr, locationSchemaOrgStr } from "../../lib/schemaOrg";
 import { isOpen, openingHoursDays } from "../../lib/openingHours";
@@ -102,6 +102,7 @@ export async function wfbnFoodbankLocation(c: Context<AppEnv>): Promise<Response
       has_service_area: hasServiceAreaValue,
       network_url: networkUrl(foodbank.network),
       url_with_ref: urlWithRefFoodbank(foodbank.url),
+      bankuet_url: bankuetUrl(foodbank.bankuet_slug),
       facebook_locale: FACEBOOK_LOCALES[locale],
       map_config: JSON.stringify(mapConfig),
       location_map_url: locationMapUrl,
@@ -202,6 +203,10 @@ export async function wfbnFoodbankDonationpoint(c: Context<AppEnv>): Promise<Res
       excess_text_list: excessTextList,
       has_charity_details: CHARITY_DETAIL_COUNTRIES.has(foodbank.country),
       has_service_area: hasServiceAreaValue,
+      // includes/ctas.njk reads both as bare variables, as on the food bank
+      // and location pages.
+      url_with_ref: urlWithRefFoodbank(foodbank.url),
+      bankuet_url: bankuetUrl(foodbank.bankuet_slug),
       openinghours_url: openingHoursUrl,
       map_config: JSON.stringify(mapConfig),
     },

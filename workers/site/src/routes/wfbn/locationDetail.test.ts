@@ -947,20 +947,12 @@ describe("wfbnFoodbankLocation -- the rendered page", () => {
     expect(html).not.toContain("They don't need any more");
   });
 
-  // SUSPECT, PINNED. wfbn/foodbank/includes/ctas.njk reads a BARE
-  // `bankuet_url`, which routes/wfbn/foodbank.ts passes and this handler does
-  // not -- so on a location page for a food bank with a bankuet_slug the
-  // button renders with an empty href. Django's ctas.html reads
-  // `{{ foodbank.bankuet_url }}`, a model method that is always available, so
-  // this is a port regression rather than inherited behaviour. Asserted as it
-  // stands (a red test helps nobody) and reported.
-  it("renders the Bankuet button with an empty href on a location page (suspect, pinned)", async () => {
+  // wfbn/foodbank/includes/ctas.njk reads bare `url_with_ref` and
+  // `bankuet_url`, so this handler has to pass both.
+  it("links the Donate and Bankuet buttons on a location page", async () => {
     const html = await body("/needs/at/salisbury/amesbury/");
 
-    expect(html).toContain('<a href="" class="button is-info is-small is-light" id="bankuet_btn">Bankuet</a>');
-    // The Donate button beside it DOES get its href here, because this handler
-    // passes url_with_ref -- so the empty one above is a missing variable, not
-    // a broken partial.
+    expect(html).toContain('<a href="https://www.bankuet.co.uk/salisbury/?ref=givefood.org.uk" class="button is-info is-small is-light" id="bankuet_btn">Bankuet</a>');
     expect(hrefWithClass(html, "button is-info is-medium is-light")).toBe("https://salisburyfoodbank.invalid/?ref=givefood.org.uk");
   });
 });
@@ -1431,16 +1423,13 @@ describe("wfbnFoodbankDonationpoint -- the rendered page", () => {
     });
   });
 
-  // SUSPECT, PINNED, and worse than the location page's version of the same
-  // fault: this handler passes NEITHER `url_with_ref` NOR `bankuet_url`, and
-  // ctas.njk reads both as bare variables, so the primary "Donate" call to
-  // action on every donation point page has an empty href. Django's ctas.html
-  // reads `{{ foodbank.url_with_ref }}` off the model and always has a value.
-  it("renders both call-to-action buttons with empty hrefs (suspect, pinned)", async () => {
+  // The Donate call to action on every donation point page had an empty href
+  // because this handler passed neither `url_with_ref` nor `bankuet_url`.
+  it("links the Donate and Bankuet buttons on a donation point page", async () => {
     const html = await body("/needs/at/salisbury/donationpoint/tesco-extra/");
 
-    expect(html).toContain('<a href="" class="button is-info is-medium is-light" id="donate_btn">Donate</a>');
-    expect(html).toContain('<a href="" class="button is-info is-small is-light" id="bankuet_btn">Bankuet</a>');
+    expect(html).toContain('<a href="https://salisburyfoodbank.invalid/?ref=givefood.org.uk" class="button is-info is-medium is-light" id="donate_btn">Donate</a>');
+    expect(html).toContain('<a href="https://www.bankuet.co.uk/salisbury/?ref=givefood.org.uk" class="button is-info is-small is-light" id="bankuet_btn">Bankuet</a>');
   });
 
   // The menu partial highlights the section its handler declares --
