@@ -403,14 +403,20 @@ describe("publicApps -- GET /apps/", () => {
     expect(html).toContain('<p class="apps-lead">Join the tens of thousands of people using our unique database of UK food banks each week. Free for iPhone &amp; Android</p>');
     expect(html).toContain("<p>More than 3,000 food banks across the UK,");
     // The page's actual substance: the store badges (at the top and again at
-    // the end) and the five screenshots of the new apps. These are ordinary
-    // Workers Static Assets under /static/img/apps/, not the old
+    // the end) and the screenshots of the new apps: the hero's two, and an
+    // iPhone and an Android one for each of the three features. These are
+    // ordinary Workers Static Assets under /static/img/apps/, not the old
     // /static/img/appscreenshots/** family that routes/staticMedia.ts serves
     // from R2.
     expect(html.match(/<a href="https:\/\/apps\.apple\.com\/gb\/app\/give-food\/id6755759247">/g)).toHaveLength(2);
     expect(html.match(/<a href="https:\/\/play\.google\.com\/store\/apps\/details\?id=uk\.org\.givefood\.android">/g)).toHaveLength(2);
-    expect(html.match(/<img src="\/static\/img\/apps\/\d\d-[a-z-]+\.webp"/g)).toHaveLength(5);
+    expect(html.match(/<img src="\/static\/img\/apps\/(android\/)?\d\d-[a-z-]+\.webp"/g)).toHaveLength(8);
     expect(html).not.toContain("/static/img/appscreenshots/");
+    // The folding phone: for each platform the open screen twice (one per
+    // half) and the cover screen, and a button that the script shows.
+    expect(html.match(/<img src="\/static\/img\/apps\/fold\/iphone-(open|cover)\.webp"/g)).toHaveLength(3);
+    expect(html.match(/<img src="\/static\/img\/apps\/fold\/android-(open|cover)\.webp"/g)).toHaveLength(3);
+    expect(html).toContain('<button type="button" class="button is-light is-info apps-fold-button" hidden>Fold the phone</button>');
   });
 
   // The page people share to promote the apps: X's app card, og: tags with a
