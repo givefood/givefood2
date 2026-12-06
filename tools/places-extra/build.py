@@ -10,7 +10,8 @@ It has no districts inside cities and only one row for Northern Ireland
 then answered "food banks in Brixton" with Plympton Foodbank.
 
 WHAT IT ADDS.
-  GB   Every "Suburban Area" in OS Open Names (Ordnance Survey, OGL). Its
+  GB   Every "Suburban Area" and "Other Settlement" in OS Open Names
+       (Ordnance Survey, OGL): Peckham, Brixton, Clapham, Bow. Its
        population is estimated from UKCEH's Census 2021 1 km population grid
        (OGL): the people in the ellipse inside the district's OS bounding
        box, counting each grid square by the share of it inside the box.
@@ -89,6 +90,11 @@ COUNTY_RENAMES = {
 }
 
 ELLIPSE = 3.141592653589793 / 4
+
+# OS Open Names files Peckham and Brixton as "Suburban Area" but Clapham,
+# Bow and Camden Town as "Other Settlement" (which elsewhere is mostly a
+# rural hamlet: harmless here, as its population comes out small).
+DISTRICT_TYPES = {"Suburban Area", "Other Settlement"}
 
 BNG_TO_WGS84 = Transformer.from_crs("EPSG:27700", "EPSG:4326", always_xy=True)
 IRISH_TO_WGS84 = Transformer.from_crs("EPSG:29902", "EPSG:4326", always_xy=True)
@@ -197,7 +203,7 @@ def gb_suburbs(grid):
     for path in sorted(glob.glob(os.path.join(root, "Data", "*.csv"))):
         for values in csv.reader(open(path, encoding="utf-8")):
             r = dict(zip(header, values))
-            if r["TYPE"] != "populatedPlace" or r["LOCAL_TYPE"] != "Suburban Area":
+            if r["TYPE"] != "populatedPlace" or r["LOCAL_TYPE"] not in DISTRICT_TYPES:
                 continue
             x, y = float(r["GEOMETRY_X"]), float(r["GEOMETRY_Y"])
             lng, lat = BNG_TO_WGS84.transform(x, y)
