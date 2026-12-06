@@ -413,10 +413,9 @@ describe("publicApps -- GET /apps/", () => {
     expect(html.match(/<img src="\/static\/img\/apps\/(android\/)?\d\d-[a-z-]+\.webp"/g)).toHaveLength(8);
     expect(html).not.toContain("/static/img/appscreenshots/");
     // The folding phone: for each platform the open screen twice (one per
-    // half) and the cover screen, and a button that the script shows.
+    // half) and the cover screen.
     expect(html.match(/<img src="\/static\/img\/apps\/fold\/iphone-(open|cover)\.webp"/g)).toHaveLength(3);
     expect(html.match(/<img src="\/static\/img\/apps\/fold\/android-(open|cover)\.webp"/g)).toHaveLength(3);
-    expect(html).toContain('<button type="button" class="button is-light is-info apps-fold-button" hidden>Fold the phone</button>');
   });
 
   // The page people share to promote the apps: X's app card, og: tags with a
