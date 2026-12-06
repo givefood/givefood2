@@ -109,6 +109,36 @@
       </div>
     </div>
 
+    <div class="apps-feature apps-fold-feature">
+      <div>
+        <p class="apps-kicker">Fold</p>
+        <h2>Made for folding phones</h2>
+        <p>Open your phone and the list sits beside the map, so you can see every food bank and where it is at once. It works on tablets too.</p>
+      </div>
+      {# A folding phone that opens like a book when it scrolls into view:
+         the right half of the open screenshot swings round on the hinge,
+         with the cover screen on its back. Without JavaScript, or with
+         reduced motion, it just shows open. The screenshots are plain
+         iPhone Duo and Pixel 9 Pro Fold captures of Nearby, open and folded,
+         from givefood/apps artifacts/2026-12-06-screenshots/foldables/
+         (website/ and ios/ for the iPhone, android/ for the Pixel). #}
+      <div class="apps-fold" data-fold>
+        {% for phone in [
+          {"class": "apps-ios", "name": "iphone", "open": [1120, 788], "cover": [560, 815]},
+          {"class": "apps-android", "name": "android", "open": [920, 954], "cover": [460, 1032]}
+        ] %}
+        <div class="apps-foldable {{ phone.class }}" role="img" aria-label="The app on an open folding phone: food banks near you in a list beside the map">
+          <div class="apps-fold-half apps-fold-left"><div class="apps-fold-screen"><img src="/static/img/apps/fold/{{ phone.name }}-open.webp" alt="" width="{{ phone.open[0] }}" height="{{ phone.open[1] }}" loading="lazy"></div></div>
+          <div class="apps-fold-flap">
+            <div class="apps-fold-half apps-fold-right"><div class="apps-fold-screen"><img src="/static/img/apps/fold/{{ phone.name }}-open.webp" alt="" width="{{ phone.open[0] }}" height="{{ phone.open[1] }}" loading="lazy"></div></div>
+            <div class="apps-fold-half apps-fold-cover"><div class="apps-fold-screen"><img src="/static/img/apps/fold/{{ phone.name }}-cover.webp" alt="" width="{{ phone.cover[0] }}" height="{{ phone.cover[1] }}" loading="lazy"></div></div>
+          </div>
+        </div>
+        {% endfor %}
+        <button type="button" class="button is-light is-info apps-fold-button" hidden>Fold the phone</button>
+      </div>
+    </div>
+
     <div class="apps-band apps-end">
       <h2>Get Give Food for free</h2>
       {% include "includes/appbadges.njk" %}
@@ -116,4 +146,38 @@
 
   </div>
 
+{% endblock %}
+
+{% block script %}
+  {# Folds the phone shut, then opens it once most of it is on screen. The
+     button folds and opens it again. #}
+  <script>
+  (function () {
+    var fold = document.querySelector("[data-fold]");
+    if (!fold) return;
+    var button = fold.querySelector(".apps-fold-button");
+    var watcher = null;
+    function setFolded(folded) {
+      fold.classList.toggle("is-folded", folded);
+      button.textContent = folded ? "Open the phone" : "Fold the phone";
+    }
+    button.hidden = false;
+    button.addEventListener("click", function () {
+      if (watcher) { watcher.disconnect(); watcher = null; }
+      setFolded(!fold.classList.contains("is-folded"));
+    });
+    if (!("IntersectionObserver" in window) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    fold.classList.add("is-still");
+    setFolded(true);
+    fold.offsetWidth;
+    fold.classList.remove("is-still");
+    watcher = new IntersectionObserver(function (entries) {
+      if (!entries[0].isIntersecting) return;
+      watcher.disconnect();
+      watcher = null;
+      setTimeout(function () { setFolded(false); }, 300);
+    }, { threshold: 0.6 });
+    watcher.observe(fold);
+  })();
+  </script>
 {% endblock %}

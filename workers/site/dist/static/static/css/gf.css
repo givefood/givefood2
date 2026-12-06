@@ -401,6 +401,138 @@ del {
     overflow:hidden;
     color:#333;
 }
+/* The folding phone (public/apps.njk). The left half of the open screen
+   stays put; the flap holds its right half on the front and the cover screen
+   on the back, and swings round the hinge like a book. Folded, the whole
+   phone slides a quarter right so it stays centred. */
+.apps-fold-feature {
+    grid-template-columns:1fr 1.4fr;
+}
+.apps-fold {
+    width:100%;
+    max-width:560px;
+    margin:0 auto;
+    perspective:1800px;
+}
+.apps-foldable {
+    position:relative;
+    transform-style:preserve-3d;
+    transition:transform 1.2s cubic-bezier(.6,0,.2,1);
+}
+/* The Android phone opens almost square, so it's drawn smaller. */
+.is-android .apps-fold {
+    max-width:460px;
+}
+.apps-foldable.apps-android {
+    display:none;
+}
+.is-android .apps-foldable.apps-android {
+    display:block;
+}
+.apps-fold-half {
+    background:#1d1d1f;
+    box-shadow:0 12px 30px rgba(0,60,100,.25);
+    backface-visibility:hidden;
+    -webkit-backface-visibility:hidden;
+}
+.apps-fold-left {
+    width:50%;
+    padding:7px 0 7px 7px;
+    border-radius:30px 0 0 30px;
+}
+/* Folded, the left half hides once the flap is over it, so its square
+   corners at the hinge don't show past the cover's round ones. */
+.apps-fold.is-folded .apps-fold-left {
+    visibility:hidden;
+    transition:visibility 0s 1.2s;
+}
+.apps-fold-flap {
+    position:absolute;
+    top:0;
+    left:50%;
+    width:50%;
+    height:100%;
+    transform-origin:left center;
+    transform-style:preserve-3d;
+    transition:transform 1.2s cubic-bezier(.6,0,.2,1);
+}
+.apps-fold-right {
+    height:100%;
+    padding:7px 7px 7px 0;
+    border-radius:0 30px 30px 0;
+    /* Keeps its shadow off the left half's screen. */
+    clip-path:polygon(0 -60px, calc(100% + 60px) -60px, calc(100% + 60px) calc(100% + 60px), -60px calc(100% + 60px), -60px 100%, 0 100%);
+}
+.apps-fold-cover {
+    position:absolute;
+    inset:0;
+    padding:7px;
+    border-radius:30px;
+    transform:rotateY(180deg) translateZ(1px);
+}
+.apps-fold-screen {
+    position:relative;
+    height:100%;
+    overflow:hidden;
+    background:#000;
+}
+.apps-fold-left .apps-fold-screen {
+    border-radius:23px 0 0 23px;
+}
+.apps-fold-right .apps-fold-screen {
+    border-radius:0 23px 23px 0;
+}
+.apps-fold-cover .apps-fold-screen {
+    border-radius:23px;
+}
+.apps-fold-left img, .apps-fold-right img {
+    display:block;
+    width:200%;
+    max-width:none;
+    height:auto;
+}
+.apps-fold-right img {
+    margin-left:-100%;
+}
+.apps-fold-cover img {
+    display:block;
+    width:100%;
+    height:100%;
+    object-fit:contain;
+}
+/* The half that folds over darkens as it turns away from the light. */
+.apps-fold-right .apps-fold-screen::after {
+    content:"";
+    position:absolute;
+    inset:0;
+    background:linear-gradient(to right, rgba(0,0,0,.45), rgba(0,0,0,.1));
+    opacity:0;
+    transition:opacity 1.2s cubic-bezier(.6,0,.2,1);
+}
+.apps-fold.is-folded .apps-foldable {
+    transform:translateX(25%);
+}
+.apps-fold.is-folded .apps-fold-flap {
+    transform:rotateY(-180deg);
+}
+.apps-fold.is-folded .apps-fold-right .apps-fold-screen::after {
+    opacity:1;
+}
+.apps-fold.is-still *, .apps-fold.is-still {
+    transition:none !important;
+}
+.apps-page .apps-fold-button {
+    display:block;
+    margin:1.25rem auto 0;
+}
+.apps-fold-button[hidden] {
+    display:none !important;
+}
+@media (prefers-reduced-motion:reduce) {
+    .apps-foldable, .apps-fold-flap, .apps-fold-right .apps-fold-screen::after {
+        transition:none;
+    }
+}
 .apps-end {
     text-align:center;
     padding:2.5rem 0;
@@ -442,6 +574,9 @@ body:has(.apps-page) .footer {
     .apps-notification {
         left:-30px;
         right:-30px;
+    }
+    .apps-fold-feature {
+        grid-template-columns:1fr;
     }
 }
 .arproducts img {
