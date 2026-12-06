@@ -261,7 +261,7 @@ describe("publicPrivacy -- GET /privacy/", () => {
     const html = await body("/privacy/");
 
     expect(html).toContain("Give Food is a registered charity in England and Wales (1188192).");
-    expect(html).toContain('<p>Last updated <time datetime="2026-12-05">5 December 2026</time></p>');
+    expect(html).toContain('<p>Last updated <time datetime="2026-12-06">6 December 2026</time></p>');
     expect(html).toContain("Our hosting keeps a sample of 1 in 10 requests for 7 days");
     expect(html).toContain("We keep these records for 3 months and use them to count views.");
     expect(html).toContain("We'll reply within one month.");
