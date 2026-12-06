@@ -311,7 +311,7 @@ del {
 }
 .apps-hero-phones .apps-phone:last-child {
     left:44%;
-    top:0;
+    top:70px;
     transform:rotate(3deg);
 }
 .apps-phone {
@@ -326,6 +326,18 @@ del {
     display:block;
     width:100%;
     height:auto;
+}
+/* Android screenshots are shorter (9:16) and sit in a squarer frame. The
+   features show one platform's shot: Android to Android visitors (the
+   is-android class set in public/apps.njk), iPhone to everyone else. */
+.apps-phone.is-android-phone {
+    border-radius:26px;
+}
+.apps-android, .is-android .apps-ios {
+    display:none;
+}
+.is-android .apps-android {
+    display:block;
 }
 .apps-feature {
     display:grid;
@@ -422,6 +434,7 @@ body:has(.apps-page) .footer {
     }
     .apps-hero-phones .apps-phone:last-child {
         left:42%;
+        top:55px;
     }
     .apps-shot {
         width:220px;
