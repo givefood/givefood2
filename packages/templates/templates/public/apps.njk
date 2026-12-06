@@ -29,6 +29,10 @@
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="The Give Food app on two phones: a map of nearby food banks, and a food bank's list of items it needs">
+  {# Android visitors see the Android screenshots below; everyone else the
+     iPhone ones. Set before the body is parsed so the other platform's lazy
+     images stay hidden and are never fetched. #}
+  <script>if(/Android/.test(navigator.userAgent))document.documentElement.classList.add('is-android')</script>
 {% endblock %}
 
 {% block body %}
@@ -40,8 +44,11 @@
   </div>
 
   {# The screenshots are the plain captures behind the store screenshots
-     (givefood/apps store/screenshots/raw/ios/iphone-6.9/), scaled to 560px
-     wide. The drawn notifications are worded like the real ones. #}
+     (givefood/apps store/screenshots/raw/ios/iphone-6.9/ and
+     raw/android/phone/), scaled to 560px wide. The hero shows one of each
+     platform; the features show the visitor's own (apps-ios/apps-android,
+     switched by the is-android class set in head). The drawn notifications
+     are worded like the real ones. #}
   <div class="apps-page">
 
     <div class="apps-band apps-hero">
@@ -52,7 +59,7 @@
       </div>
       <div class="apps-hero-phones" aria-hidden="true">
         <span class="apps-phone"><img src="/static/img/apps/01-nearby.webp" alt="" width="560" height="1217"></span>
-        <span class="apps-phone"><img src="/static/img/apps/02-food-bank.webp" alt="" width="560" height="1217"></span>
+        <span class="apps-phone is-android-phone"><img src="/static/img/apps/android/02-food-bank.webp" alt="" width="560" height="996"></span>
       </div>
     </div>
 
@@ -63,7 +70,8 @@
         <p>More than 3,000 food banks across the UK, with what each one is asking for. Got something in the cupboard? See who needs it.</p>
       </div>
       <div class="apps-shot">
-        <span class="apps-phone"><img src="/static/img/apps/03-find-by-item.webp" alt="The app showing food banks near you that need tinned meat, nearest first" width="560" height="1217" loading="lazy"></span>
+        <span class="apps-phone apps-ios"><img src="/static/img/apps/03-find-by-item.webp" alt="The app showing food banks near you that need tinned meat, nearest first" width="560" height="1217" loading="lazy"></span>
+        <span class="apps-phone apps-android is-android-phone"><img src="/static/img/apps/android/03-find-by-item.webp" alt="The app showing food banks near you that need tinned meat, nearest first" width="560" height="996" loading="lazy"></span>
       </div>
     </div>
 
@@ -74,7 +82,8 @@
         <p>Follow your food bank and we'll tell you when it asks for something new.</p>
       </div>
       <div class="apps-shot">
-        <span class="apps-phone"><img src="/static/img/apps/04-following.webp" alt="The app showing an alert: Kentish Town Foodbank needs 15 items" width="560" height="1217" loading="lazy"></span>
+        <span class="apps-phone apps-ios"><img src="/static/img/apps/04-following.webp" alt="The app showing an alert: Kentish Town Foodbank needs 15 items" width="560" height="1217" loading="lazy"></span>
+        <span class="apps-phone apps-android is-android-phone"><img src="/static/img/apps/android/04-following.webp" alt="The app showing an alert: Kentish Town Foodbank needs 15 items" width="560" height="996" loading="lazy"></span>
         <div class="apps-notification" aria-hidden="true">
           <small>Give Food &middot; now</small>
           <strong>Kentish Town Foodbank needs 15 items</strong>
@@ -90,7 +99,8 @@
         <p>Set a reminder for a supermarket that collects donations. When you're there, we'll tell you what to buy.</p>
       </div>
       <div class="apps-shot">
-        <span class="apps-phone"><img src="/static/img/apps/05-donation-point.webp" alt="The app showing an alert: you're near Tesco Highbury Corner, and Islington Foodbank could use cereal, milk and pasta" width="560" height="1217" loading="lazy"></span>
+        <span class="apps-phone apps-ios"><img src="/static/img/apps/05-donation-point.webp" alt="The app showing an alert: you're near Tesco Highbury Corner, and Islington Foodbank could use cereal, milk and pasta" width="560" height="1217" loading="lazy"></span>
+        <span class="apps-phone apps-android is-android-phone"><img src="/static/img/apps/android/05-donation-point.webp" alt="The app showing an alert: you're near Tesco Highbury Corner, and Islington Foodbank could use cereal, milk and pasta" width="560" height="996" loading="lazy"></span>
         <div class="apps-notification" aria-hidden="true">
           <small>Give Food &middot; now</small>
           <strong>You're near Tesco Highbury Corner</strong>
