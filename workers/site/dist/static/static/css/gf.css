@@ -238,10 +238,10 @@ del {
    the top of the page. Top-aligning the logo drops the gap an inline image
    leaves under itself for descenders. */
 .apps-logo.columns {
-    margin-bottom:0;
+    margin:0;
 }
 .apps-logo .column {
-    padding-bottom:0;
+    padding:0;
 }
 .apps-logo .logo img {
     vertical-align:top;
@@ -403,8 +403,10 @@ del {
 }
 /* The folding phone (public/apps.njk). The left half of the open screen
    stays put; the flap holds its right half on the front and the cover screen
-   on the back, and swings round the hinge like a book. Folded, the whole
-   phone slides a quarter right so it stays centred. */
+   on the back, and swings round the hinge like a book. Folded, the left half
+   and the flap each slide a quarter of the phone right so it stays centred.
+   Sliding the whole phone instead pushed its box past the right edge and
+   made the page scroll sideways on phones. */
 .apps-fold-feature {
     grid-template-columns:1fr 1.4fr;
 }
@@ -417,7 +419,6 @@ del {
 .apps-foldable {
     position:relative;
     transform-style:preserve-3d;
-    transition:transform 1.2s cubic-bezier(.6,0,.2,1);
 }
 /* The Android phone opens almost square, so it's drawn smaller. */
 .is-android .apps-fold {
@@ -439,12 +440,14 @@ del {
     width:50%;
     padding:7px 0 7px 7px;
     border-radius:30px 0 0 30px;
+    transition:transform 1.2s cubic-bezier(.6,0,.2,1);
 }
 /* Folded, the left half hides once the flap is over it, so its square
    corners at the hinge don't show past the cover's round ones. */
 .apps-fold.is-folded .apps-fold-left {
     visibility:hidden;
-    transition:visibility 0s 1.2s;
+    transform:translateX(50%);
+    transition:transform 1.2s cubic-bezier(.6,0,.2,1), visibility 0s 1.2s;
 }
 .apps-fold-flap {
     position:absolute;
@@ -509,11 +512,10 @@ del {
     opacity:0;
     transition:opacity 1.2s cubic-bezier(.6,0,.2,1);
 }
-.apps-fold.is-folded .apps-foldable {
-    transform:translateX(25%);
-}
+/* The halves are half the phone's width, so 50% of theirs is a quarter of
+   the phone. */
 .apps-fold.is-folded .apps-fold-flap {
-    transform:rotateY(-180deg);
+    transform:translateX(50%) rotateY(-180deg);
 }
 .apps-fold.is-folded .apps-fold-right .apps-fold-screen::after {
     opacity:1;
@@ -522,7 +524,7 @@ del {
     transition:none !important;
 }
 @media (prefers-reduced-motion:reduce) {
-    .apps-foldable, .apps-fold-flap, .apps-fold-right .apps-fold-screen::after {
+    .apps-fold-left, .apps-fold-flap, .apps-fold-right .apps-fold-screen::after {
         transition:none;
     }
 }
@@ -557,8 +559,9 @@ body:has(.apps-page) .footer {
     .apps-hero-phones .apps-phone:first-child {
         left:2%;
     }
+    /* Kept clear of the right edge on the narrowest phones. */
     .apps-hero-phones .apps-phone:last-child {
-        left:42%;
+        left:min(42%, calc(100% - 192px));
         top:55px;
     }
     .apps-shot {
