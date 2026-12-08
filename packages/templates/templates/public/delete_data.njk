@@ -1,0 +1,53 @@
+{% extends "page.njk" %}
+
+{% block title %}Delete your data from the Give Food app{% endblock %}
+
+
+{% block body %}
+
+  <div class="columns is-centered">
+    <div class="column is-half content">
+
+      <a href="{{ url('index') }}" class="logo"><img src="/static/img/logo.svg" alt="Give Food"></a>
+
+      <h1>Delete your data from the Give Food app</h1>
+
+      <p>Last updated <time datetime="2026-12-08">8 December 2026</time></p>
+
+      <p>The Give Food app for iPhone and Android is made by Give Food, a registered charity in England and Wales (1188192). You don't need an account to use it.</p>
+
+      <p>The only thing the app keeps about you on our servers is a record for each food bank you follow and each donation point you set a reminder for. Each record holds your device's ID, model, system and app versions, time zone and language, and which food bank or donation point you chose.</p>
+
+      <h2>Delete it in the app</h2>
+
+      <ol>
+        <li>Open the Give Food app and tap Following.</li>
+        <li>Tap each food bank, then tap Following at the top of its page to stop following it.</li>
+        <li>Tap each reminder, then tap Reminder on at the top of its page to turn it off.</li>
+      </ol>
+
+      <p>We delete each record when you do this, or the next time your phone is online. Do it before you delete the app: deleting the app on its own doesn't remove them.</p>
+
+      <h2>If you've already deleted the app</h2>
+
+      <p>Email <a href="mailto:mail@givefood.org.uk?subject=Delete%20my%20app%20data">mail@givefood.org.uk</a> with the subject "Delete my app data". Tell us whether you had an iPhone or an Android phone, its model if you know it, and the food banks you followed. We'll delete the records that match, and reply within one month.</p>
+
+      <h2>What we can't delete, and why</h2>
+
+      <ul>
+        <li><strong>App statistics</strong> and <strong>counts of needs viewed</strong> hold nothing that identifies you or your phone, so we can't find yours to delete them. We keep counts of needs viewed for 3 months. You can stop the app sending statistics with Share app statistics on the app's About page.</li>
+        <li><strong>Request logs</strong> are deleted after 7 days.</li>
+        <li><strong>Searches</strong> aren't saved.</li>
+        <li><strong>Notifications</strong> come through Google's Firebase. Unfollowing a food bank stops Firebase sending you its updates, and the code it holds to reach your phone stops working when you delete the app.</li>
+      </ul>
+
+      <p>Our <a href="{{ url('privacy') }}">privacy policy</a> has the full details, and says how to delete anything else we hold about you, such as email alerts.</p>
+
+    </div>
+
+  </div>
+
+
+
+
+{% endblock %}

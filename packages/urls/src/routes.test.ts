@@ -658,9 +658,12 @@ describe("I18N_SCOPED", () => {
     //   privacy/         -- the confirmed i18n_patterns exception
     //   whatsapp_hook/   -- a webhook, not a page
     //   md/, md/sitemap.xml -- the "Markdown versions" block
+    // Two more are new since the port, with no Django view, and English only
+    // like privacy/: privacy/delete/ (for Google Play) and terms/ (for
+    // Google's Connected Console). See routes/public/legalPages.ts.
     const unnamespaced = ALL_NAMES.filter((name) => !name.includes(":"));
     const unscoped = unnamespaced.filter((name) => !I18N_SCOPED.has(name)).sort();
-    expect(unscoped).toEqual(["md_index", "md_sitemap", "privacy", "whatsapp_hook"]);
+    expect(unscoped).toEqual(["md_index", "md_sitemap", "privacy", "privacy_delete", "terms", "whatsapp_hook"]);
   });
 
   it("scopes the names page.njk emits on every single page", () => {

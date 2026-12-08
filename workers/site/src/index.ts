@@ -47,6 +47,7 @@ import { whatsappHook } from "./routes/whatsappHook";
 import { publicIndex } from "./routes/public";
 import { publicAboutUs, publicApps, publicBot } from "./routes/public/contentPages";
 import { publicPrivacy } from "./routes/public/privacy";
+import { publicDeleteData, publicTerms } from "./routes/public/legalPages";
 import { publicDonate } from "./routes/public/donate";
 import { publicNews } from "./routes/public/news";
 import { publicRegisterFoodbank } from "./routes/public/registerFoodbank";
@@ -441,6 +442,9 @@ app.get("/bot/", publicBot);
 app.get("/donate/", publicDonate);
 app.get("/news/", publicNews);
 app.get("/privacy/", publicPrivacy);
+// Untranslated, like privacy: see routes/public/legalPages.ts.
+app.get("/privacy/delete/", publicDeleteData);
+app.get("/terms/", publicTerms);
 app.get("/aac/", addressAutocomplete);
 // Ticket 8: the speculative half of the autocomplete -- results for the
 // typed prefix plus each possible next character, so the next keystroke

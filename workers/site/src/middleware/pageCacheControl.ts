@@ -78,7 +78,7 @@ const WFBN_INDEX = at("needs/");
 // here would match a URL that does not exist.
 const MD_INDEX = /^\/md\/$/;
 const COUNTRY = at("(?:scotland|england|wales|northern-ireland)/");
-const WEEKLY_PAGES = at("(?:about-us|privacy|donate|colophon|bot|api|annual-reports|constituencies)/");
+const WEEKLY_PAGES = at("(?:about-us|privacy|privacy/delete|terms|donate|colophon|bot|api|annual-reports|constituencies)/");
 const ANNUAL_REPORT = at("(?:19|20)\\d{2}/");
 
 const SHARED_TTL: { test: (path: string) => boolean; ttl: number }[] = [
@@ -102,7 +102,8 @@ const SHARED_TTL: { test: (path: string) => boolean; ttl: number }[] = [
   // gfwfbn foodbank_nearby / md_foodbank_nearby -- @cache_page(SECONDS_IN_WEEK).
   { test: (p) => p.endsWith("/nearby/"), ttl: SECONDS_IN_WEEK },
   // givefood about_us/privacy/donate/colophon/bot/annual reports and
-  // gfwfbn constituencies -- all @cache_page(SECONDS_IN_WEEK).
+  // gfwfbn constituencies -- all @cache_page(SECONDS_IN_WEEK). privacy/delete
+  // and terms are new since the port, with no Django view, and get privacy's week.
   { test: (p) => WEEKLY_PAGES.test(p), ttl: SECONDS_IN_WEEK },
   { test: (p) => ANNUAL_REPORT.test(p), ttl: SECONDS_IN_WEEK },
 ];
