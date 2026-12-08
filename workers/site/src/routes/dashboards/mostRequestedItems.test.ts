@@ -359,7 +359,7 @@ describe("the two routes", () => {
   it("is English-only: no hreflang alternates, and no language-prefixed URL", async () => {
     const html = await body(PATH);
 
-    expect(html).toContain('<html lang="en" dir="ltr"');
+    expect(html).toContain('<html lang="en">');
     expect(html).not.toContain("hreflang");
     expect((await get(PATH)).headers.get("Content-Language")).toBe("en");
     expect((await get(`/cy${PATH}`)).status).toBe(404);

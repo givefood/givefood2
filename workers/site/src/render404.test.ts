@@ -271,7 +271,7 @@ describe("render404 -- the page behind app.notFound()", () => {
     // page.njk's, and a bare-string fallback (which this module's own comment
     // says it USED to return) has none of them.
     expect(html.startsWith("<!DOCTYPE html>")).toBe(true);
-    expect(html).toContain('<html lang="en" dir="ltr" class="txt-dir-ltr">');
+    expect(html).toContain('<html lang="en">');
     expect(html).toContain(`<link rel="stylesheet" href="/static/css/gf.css?v=${VERSION}">`);
     expect(html).toContain("<footer class=\"footer\">");
   });
@@ -469,7 +469,7 @@ describe("render404 -- the language of a dead link", () => {
       expect(res.headers.get("Content-Language"), locale).toBe(locale);
 
       const html = await res.text();
-      expect(html, locale).toContain(`<html lang="${locale}" dir="ltr" class="txt-dir-ltr">`);
+      expect(html, locale).toContain(`<html lang="${locale}">`);
       expect(html, locale).toContain(`<title>${expected.headline} - Give Food</title>`);
       expect(html, locale).toContain(`<h1>${expected.headline}</h1>`);
       expect(html, locale).toContain(`<p>${expected.apology}</p>`);
@@ -708,7 +708,7 @@ describe("render404 -- called directly", () => {
       requestStartTime: performance.now(),
     });
     expect(html).toContain("<h1>404 - Heb ei Ganfod</h1>");
-    expect(html).toContain('<html lang="cy" dir="ltr" class="txt-dir-ltr">');
+    expect(html).toContain('<html lang="cy">');
     // The canonical still comes from the request path, unprefixed -- proving
     // the two really are independent inputs rather than one derived from the
     // other.
@@ -756,7 +756,7 @@ describe("render404 -- called directly", () => {
     });
     expect(error).toBeUndefined();
     expect(html).toContain("<h1>404 - Not Found</h1>");
-    expect(html).toContain('<html lang="en" dir="ltr" class="txt-dir-ltr">');
+    expect(html).toContain('<html lang="en">');
     expect(alternates(html ?? "")).toEqual([]);
   });
 

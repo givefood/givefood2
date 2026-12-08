@@ -324,7 +324,7 @@ describe("the route", () => {
     const res = await get(PATH);
     const html = await res.text();
 
-    expect(html).toContain('<html lang="en" dir="ltr"');
+    expect(html).toContain('<html lang="en">');
     expect(html).not.toContain("hreflang");
     expect(res.headers.get("Content-Language")).toBe("en");
     expect((await get(`/cy${PATH}`)).status).toBe(404);
@@ -340,7 +340,7 @@ describe("the route", () => {
     const res = await get(PATH, { headers: { "Accept-Language": "cy" } });
 
     expect(res.headers.get("Content-Language")).toBe("en");
-    expect(await res.text()).toContain('<html lang="en" dir="ltr"');
+    expect(await res.text()).toContain('<html lang="en">');
   });
 
   // Django's APPEND_SLASH, via lib/appendSlash.ts, which answers it by

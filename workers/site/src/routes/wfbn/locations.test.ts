@@ -1423,7 +1423,7 @@ describe("the locale-aware half: full_name, the catalogue and the menu", () => {
   it("renders the surrounding page in Welsh, from the real .po catalogue", async () => {
     const html = await body("/cy/needs/at/salisbury/locations/");
 
-    expect(html).toContain('<html lang="cy" dir="ltr"');
+    expect(html).toContain('<html lang="cy">');
     expect(html).toContain('<li class="is-active"><a href="#" aria-current="page">Lleoliadau</a></li>');
     expect(html).toContain('<div class="deliveryarea"></div> Ardal gwasanaeth<br>');
     expect(html).toContain('<p class="serviceareadisclaimer">Mae\'r ardaloedd gwasanaeth yn fras. Dylech wirio gyda\'r banc bwyd</p>');

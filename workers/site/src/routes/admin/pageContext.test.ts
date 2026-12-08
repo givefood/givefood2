@@ -298,7 +298,6 @@ describe("the shape handed to every admin template", () => {
       "instance_id",
       "is_flag_page",
       "language_code",
-      "language_direction",
       "language_name",
       "languages",
       "page_translatable",

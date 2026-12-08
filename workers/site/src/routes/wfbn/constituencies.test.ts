@@ -898,7 +898,7 @@ describe("the constituencies index", () => {
     // Welsh page's alternates into /cy/cy/... -- so the assertion lives on the
     // /cy/ page, where the two spellings disagree.
     const cy = await body("/cy/needs/in/constituencies/");
-    expect(cy).toContain('<html lang="cy" dir="ltr"');
+    expect(cy).toContain('<html lang="cy">');
     expect(cy).toContain(`<link rel="alternate" hreflang="en" href="${ORIGIN}/needs/in/constituencies/">`);
     expect(cy).toContain(`<link rel="alternate" hreflang="cy" href="${ORIGIN}/cy/needs/in/constituencies/">`);
     expect(cy).toContain(`<link rel="alternate" hreflang="ga" href="${ORIGIN}/ga/needs/in/constituencies/">`);
@@ -1273,7 +1273,7 @@ describe("the constituency page: locale-aware need text", () => {
     // catalogue and the url() prefix). A mutant dropping the third argument
     // still produces lang="cy" with an English page, so both are asserted.
     const html = await body("/cy/needs/in/constituency/salisbury/");
-    expect(html).toContain('<html lang="cy" dir="ltr"');
+    expect(html).toContain('<html lang="cy">');
     expect(html).toContain("Banciau bwyd yn Salisbury");
     expect(html).toContain('<a href="/cy/" class="logo">');
     expect(html).toContain(`<link rel="alternate" hreflang="gd" href="${ORIGIN}/gd/needs/in/constituency/salisbury/">`);

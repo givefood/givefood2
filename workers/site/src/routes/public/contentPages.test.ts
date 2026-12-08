@@ -301,7 +301,7 @@ describe("publicAboutUs -- GET /about-us/", () => {
   it("renders Welsh from the real catalogue at /cy/about-us/, not English under lang=cy", async () => {
     const html = await body("/cy/about-us/");
 
-    expect(html).toContain('<html lang="cy" dir="ltr"');
+    expect(html).toContain('<html lang="cy">');
     expect(html).toContain("<title>Amdanom ni - Give Food</title>");
     expect(html).toContain("<h1>Amdanom ni</h1>");
     expect(html).toContain("<dd>Dosbarthiadau bwyd prawf cyntaf i fanciau bwyd</dd>");
@@ -485,7 +485,7 @@ describe("publicApps -- GET /apps/", () => {
     const html = await res.text();
 
     expect(res.status).toBe(200);
-    expect(html).toContain('<html lang="ga" dir="ltr"');
+    expect(html).toContain('<html lang="ga">');
     expect(html).toContain(`<link rel="canonical" href="${ORIGIN}/ga/apps/">`);
     // Body: still English, still the source strings.
     expect(html).toContain("<h1>Help your local food bank, right from your phone</h1>");

@@ -108,10 +108,6 @@
 .placephoto.is-pulled-right {
     margin-left:10px;
 }
-.txt-dir-rtl .placephoto {
-    margin-right:5px;
-    margin-left:0;
-}
 div.pluscode {
     margin-bottom:10px;
 }
@@ -148,15 +144,6 @@ a.pluscode {
 p.needs {
     border-left:2px solid #eee;
     padding:7px 0 7px 15px;
-}
-.txt-dir-rtl p.needs {
-    border-left:0;
-    border-right:2px solid #eee;
-    padding:7px 15px 7px 0;
-}
-.txt-dir-rtl .contacts a, .txt-dir-rtl a.pluscode {
-    padding:0 21px 2px 0;
-    background-position:right center;
 }
 .dayname {
     padding-right:20px;

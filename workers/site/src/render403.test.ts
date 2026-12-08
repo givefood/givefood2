@@ -392,7 +392,7 @@ describe("the language it renders in", () => {
     // all four are asserted in one test rather than settling for the first.
     const html = await page(`/cy${REFUSED}`);
 
-    expect(html).toContain('<html lang="cy" dir="ltr" class="txt-dir-ltr">');
+    expect(html).toContain('<html lang="cy">');
     expect(html).toContain("🌍 Language Cymraeg");
     expect(html).toContain("<title>403 - Gwaharddedig - Give Food</title>");
     expect(html).toContain("<h1>403 - Gwaharddedig</h1>");
@@ -523,7 +523,7 @@ describe("the middleware it silently depends on", () => {
     // is not.
     const html = await (await bare(REFUSED)).text();
 
-    expect(html).toContain('<html lang="en" dir="ltr" class="txt-dir-ltr">');
+    expect(html).toContain('<html lang="en">');
     expect(html).toContain("<h1>403 - Forbidden</h1>");
     expect(html).not.toContain('rel="alternate"');
   });

@@ -560,7 +560,7 @@ describe("the page the browser is handed", () => {
     // list, with the page in English and the logo linking back to the English
     // home page -- so all three are asserted together.
     const html = await (await post("/cy/human/", { ...SUBSCRIBE, target: "/cy/needs/at/salisbury/updates/subscribe/" })).text();
-    expect(html).toContain('<html lang="cy" dir="ltr"');
+    expect(html).toContain('<html lang="cy">');
     expect(html).toContain("<title>Gwiriad dynol - Give Food</title>");
     expect(html).toContain("<p>Mae'n ddrwg gennym, ond mae'n rhaid i ni wirio eich bod yn ddyn...</p>");
     expect(html).toContain('<a href="/cy/" class="logo">');
@@ -588,7 +588,7 @@ describe("the page the browser is handed", () => {
     // sentence on a page labelled lang="gd", with nothing failing. That is
     // why this locale gets a test of its own and not just a mention.
     const html = await (await post("/gd/human/", SUBSCRIBE)).text();
-    expect(html).toContain('<html lang="gd" dir="ltr"');
+    expect(html).toContain('<html lang="gd">');
     expect(html).toContain("<p>Duilich, ach feumaidh sinn dèanamh cinnteach gur e duine daonna a th’ annad...</p>");
     expect(html).toContain("<title>Sgrùdadh daonna - Give Food</title>");
   });
@@ -706,7 +706,7 @@ describe("the middlewares it depends on but does not declare", () => {
     // `lang` is undefined, so buildPageContext takes its `locale ?? "en"`
     // branch and emits NO alternates at all, despite pageTranslatable: true.
     expect(html).not.toContain('rel="alternate"');
-    expect(html).toContain('<html lang="en" dir="ltr"');
+    expect(html).toContain('<html lang="en">');
     // elapsedMs subtracts an unset requestStartTime. debugcomment.njk prints
     // the result verbatim, exactly as routes/admin/pageContext.ts's does.
     expect(html).toContain("⏱️ Took NaNms");

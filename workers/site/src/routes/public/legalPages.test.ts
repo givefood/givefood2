@@ -182,7 +182,7 @@ for (const page of PAGES) {
     it("has no other language forms, and 404s under every locale prefix", async () => {
       const html = await body(page.path, { "Accept-Language": "cy,gd;q=0.9,en;q=0.5" });
       expect(html).not.toContain('<link rel="alternate"');
-      expect(html).toContain('<html lang="en" dir="ltr" class="txt-dir-ltr">');
+      expect(html).toContain('<html lang="en">');
 
       for (const prefix of ["cy", "ga", "gd", "en"]) {
         expect((await get(`/${prefix}${page.path}`)).status, `/${prefix}${page.path}`).toBe(404);

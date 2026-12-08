@@ -1012,7 +1012,7 @@ describe("wfbnFoodbankNearby -- identity, locale and the page furniture", () => 
   it("renders the chrome, the breadcrumb and the row suffix from the real Welsh catalogue", async () => {
     const html = await body("/cy/needs/at/salisbury/nearby/");
 
-    expect(html).toContain('<html lang="cy" dir="ltr"');
+    expect(html).toContain('<html lang="cy">');
     expect(html).toContain('<li class="is-active"><a href="#" aria-current="page">Gerllaw</a></li>');
     expect(html).toContain('<a class="is-active" href="/cy/needs/at/salisbury/nearby/">Gerllaw</a>');
     expect(html).toContain("3.0mi i ffwrdd");

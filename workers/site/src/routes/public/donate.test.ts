@@ -407,7 +407,7 @@ describe("publicDonate -- translation", () => {
     expect(res.status).toBe(200);
 
     const html = await res.text();
-    expect(html).toContain(`<html lang="${loc.code}" dir="ltr"`);
+    expect(html).toContain(`<html lang="${loc.code}">`);
     expect(html).toContain(`<title>${loc.title}</title>`);
     expect(html).toContain(`<h1>${loc.h1}</h1>`);
     expect(html).toContain(`<h2>${loc.to}</h2>`);
