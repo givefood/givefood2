@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import bankHolidaysData from "../data/bank-holidays.json";
 import { isOpen, openingHoursDays, upcomingBankHolidays } from "./openingHours";
 
 // These two functions render the "Opening hours" fragment on every donation
@@ -347,11 +348,15 @@ describe("openingHoursDays", () => {
       expect(days[4]!.holiday?.title).toBe("New Year’s Day"); // Fri 1 Jan 2027
     });
 
-    // bank-holidays.json covers 2019-01-01..2028-12-26. Outside that the
-    // `.find()` simply misses; it must not throw and must not wrap round to
-    // a same-day-different-year match.
+    // bank-holidays.json is refreshed monthly from gov.uk, so its range moves.
+    // Outside that range the `.find()` simply misses; it must not throw and
+    // must not wrap round to a same-day-different-year match. The years are
+    // read from the data so a refresh doesn't break this test.
     it("returns no holidays for dates outside the shipped data range", () => {
-      for (const instant of ["2018-12-25T09:00:00Z", "2029-12-25T09:00:00Z"]) {
+      const dates = bankHolidaysData["england-and-wales"].events.map((e) => e.date).sort();
+      const firstYear = Number(dates[0]!.slice(0, 4));
+      const lastYear = Number(dates[dates.length - 1]!.slice(0, 4));
+      for (const instant of [`${firstYear - 1}-12-25T09:00:00Z`, `${lastYear + 1}-12-25T09:00:00Z`]) {
         const days = openingHoursDays(WEEK, "England", new Date(instant))!;
         expect(days).toHaveLength(7);
         expect(days.every((d) => d.holiday === null)).toBe(true);

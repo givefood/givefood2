@@ -1791,7 +1791,7 @@ describe("shaping", () => {
 
 // The dashboard page's own numbers, read off its HTML.
 function dashboardNumbers(html: string): { items: number; foodbanks: number; rows: Array<[string, number]> } {
-  const found = /Found (\d+) items from (\d+) food bank organisations/.exec(html)!;
+  const found = /Found (\d+) items from (\d+) (?:Trussell )?food bank organisations/.exec(html)!;
   const rows = [...html.matchAll(/<tr>\s*<td>([^<]*)<\/td>\s*<td>(\d+)<\/td>\s*<\/tr>/g)].map(
     (m): [string, number] => [m[1]!.replace(/&#39;/g, "'").replace(/&amp;/g, "&"), Number(m[2])],
   );
