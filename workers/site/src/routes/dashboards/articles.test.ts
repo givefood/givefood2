@@ -724,7 +724,7 @@ describe("gfdashArticles -- not a translated page", () => {
 
     expect(body).not.toContain("hreflang");
     expect(body).not.toContain("langswitcher");
-    expect(body).toContain('<html lang="en" dir="ltr"');
+    expect(body).toContain('<html lang="en">');
   });
 });
 

@@ -683,7 +683,7 @@ describe("publicIndex -- languages", () => {
   it("renders the Welsh homepage, with prefixed links and the Welsh geojson", async () => {
     const body = await getBody("/cy/");
 
-    expect(body).toContain('<html lang="cy" dir="ltr"');
+    expect(body).toContain('<html lang="cy">');
     expect(body).toContain("<h2>Diweddarwyd yn ddiweddar</h2>");
     expect(body).toContain("<h2>Edrychwyd arno fwyaf yr wythnos hon</h2>");
     expect(body).toContain('window.gfMapConfig = {"geojson":"/cy/needs/geo.json","lat":55.4,"lng":-4,"zoom":5,"location_marker":false};');

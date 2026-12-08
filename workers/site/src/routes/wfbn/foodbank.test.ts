@@ -983,7 +983,7 @@ describe("wfbnFoodbank -- the raw/translated split, which only shows in cy, ga a
   it("renders the surrounding page in Welsh, from the real .po catalogue", async () => {
     const html = await body("/cy/needs/at/salisbury/");
 
-    expect(html).toContain('<html lang="cy" dir="ltr"');
+    expect(html).toContain('<html lang="cy">');
     expect(html).toContain("Banc Bwyd Salisbury");
     expect(html).toContain('<li><a class="is-active" href="/cy/needs/at/salisbury/">Manylion</a></li>');
     expect(html).toContain("<p>Banc Bwyd Salisbury ar hyn o bryd yn gofyn i'r eitemau canlynol gael eu rhoi:</p>");

@@ -438,7 +438,7 @@ describe("the route", () => {
     const res = await get(PATH);
     const html = await res.text();
 
-    expect(html).toContain('<html lang="en" dir="ltr"');
+    expect(html).toContain('<html lang="en">');
     expect(html).not.toContain("hreflang");
     expect(res.headers.get("Content-Language")).toBe("en");
     expect((await get(`/cy${PATH}`)).status).toBe(404);

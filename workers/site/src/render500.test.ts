@@ -228,7 +228,7 @@ describe("render500 through index.ts's app.onError, its only caller", () => {
       // body: they come from two different places (page.njk's language_code
       // vs resolveLanguage's post-next() header) and only this file asserts
       // the pair on an error response.
-      expect(page.htmlTag, locale).toBe(`<html lang="${locale}" dir="ltr" class="txt-dir-ltr">`);
+      expect(page.htmlTag, locale).toBe(`<html lang="${locale}">`);
       expect(page.contentLanguage, locale).toBe(locale);
       // url('index') is locale-bound through render()'s catalogue argument,
       // so the logo goes to the Welsh homepage...
@@ -398,7 +398,7 @@ describe("render500 and the context it inherits from a request that already brok
 
     expect(res.status).toBe(500);
     expect(body).toContain("<h1>500 - Internal Server Error</h1>");
-    expect(body).toContain('<html lang="en" dir="ltr" class="txt-dir-ltr">');
+    expect(body).toContain('<html lang="en">');
     expect(body).not.toContain('rel="alternate"');
     // The path still comes through, so the flag link is still useful.
     expect(body).toContain(`<link rel="canonical" href="${ORIGIN}/cy/needs/">`);

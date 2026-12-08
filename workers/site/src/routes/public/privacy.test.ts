@@ -381,10 +381,9 @@ describe("publicPrivacy -- untranslated, and only at /privacy/", () => {
   it("renders English regardless of what the visitor's Accept-Language asks for", async () => {
     const html = await body("/privacy/", { "Accept-Language": "cy,gd;q=0.9,en;q=0.5" });
 
-    expect(html).toContain('<html lang="en" dir="ltr" class="txt-dir-ltr">');
+    expect(html).toContain('<html lang="en">');
     expect(html).toContain("🌍 Language English");
     expect(html).toContain("🌍 Language code en");
-    expect(html).toContain("🔣 Language direction ltr");
     // The body is untranslatable source text and the chrome resolves through
     // the same "en" catalogue, so both stay English. The flag link is the
     // chrome half: it is a `{{ _(...) }}` in page.njk and would come back as

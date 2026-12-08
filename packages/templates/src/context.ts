@@ -20,7 +20,6 @@ export interface PageContext {
   languages: Array<{ code: string; name: string; url: string }>;
   language_code: string;
   language_name: string;
-  language_direction: "ltr" | "rtl";
   headless: boolean;
   is_flag_page: boolean;
   // The Smart App Banner's app-argument (page.njk): this page's URL when
@@ -31,9 +30,8 @@ export interface PageContext {
 
 const SITE_DOMAIN = "https://www.givefood.org.uk";
 
-// §2.7.1: 4 languages, not Django's 21 -- none of the 4 are RTL (ur/ar,
-// the two RTL entries in Django's original LANGUAGES list, are among the
-// 17 dropped), so language_direction is always "ltr" for this app.
+// §2.7.1: 4 languages, not Django's 21. All are left-to-right; the site
+// no longer supports RTL languages, so pages carry no dir attribute.
 const LANGUAGE_NAMES: Record<Locale, string> = {
   en: "English",
   cy: "Cymraeg",
@@ -129,7 +127,6 @@ export function buildPageContext(options: PageContextOptions): PageContext {
     languages,
     language_code: locale,
     language_name: LANGUAGE_NAMES[locale],
-    language_direction: "ltr",
     headless: options.headless ?? false,
     is_flag_page: options.isFlagPage ?? false,
     app_argument: appLinkMatcher?.(options.path) ? flagPath : null,

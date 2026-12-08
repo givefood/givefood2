@@ -74,7 +74,7 @@ describe("the template name", () => {
     // ported template's English output.
     const html = await render("https://www.givefood.org.uk/no-such-page/");
 
-    expect(html.startsWith("<!DOCTYPE html>\n<html lang=\"en\" dir=\"ltr\"")).toBe(true);
+    expect(html.startsWith("<!DOCTYPE html>\n<html lang=\"en\">")).toBe(true);
     expect(html).toContain("<title>404 - Not Found - Give Food</title>");
     expect(html).toContain("<h1>404 - Not Found</h1>");
     expect(html).toContain(
@@ -182,7 +182,7 @@ describe("the locale", () => {
     // page whose links all carry /cy/ -- both plausible, both silent.
     const html = await render("https://www.givefood.org.uk/cy/no-such-page/");
 
-    expect(html).toContain('<html lang="cy" dir="ltr" class="txt-dir-ltr">');
+    expect(html).toContain('<html lang="cy">');
     // From packages/templates/src/generated/locales/cy.json.
     expect(html).toContain("<title>404 - Heb ei Ganfod - Give Food</title>");
     expect(html).toContain("<h1>404 - Heb ei Ganfod</h1>");
@@ -273,7 +273,7 @@ describe("the locale", () => {
     const html = await res.text();
 
     expect(res.status).toBe(200);
-    expect(html).toContain('<html lang="en" dir="ltr"');
+    expect(html).toContain('<html lang="en">');
     expect(html).toContain("<h1>404 - Not Found</h1>");
   });
 });

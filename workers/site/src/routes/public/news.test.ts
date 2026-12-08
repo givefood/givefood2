@@ -632,7 +632,7 @@ describe("publicNews -- languages", () => {
     const body = await getBody("/cy/news/");
     const row = newsItems(body)[1];
 
-    expect(body).toContain('<html lang="cy" dir="ltr"');
+    expect(body).toContain('<html lang="cy">');
     expect(body).toContain("<title>Newyddion - Give Food</title>");
     expect(body).toContain("<h1>Newyddion</h1>");
     expect(body).toContain('<link rel="canonical" href="https://www.givefood.org.uk/cy/news/">');

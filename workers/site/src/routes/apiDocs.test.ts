@@ -500,7 +500,7 @@ describe("api2Docs -- GET /api/2/docs/", () => {
   it("is English-only: no hreflang alternates, and no language-prefixed URL", async () => {
     const html = await body("/api/2/docs/");
 
-    expect(html).toContain('<html lang="en" dir="ltr"');
+    expect(html).toContain('<html lang="en">');
     expect(html).not.toContain("hreflang");
     expect((await get("/cy/api/2/docs/")).status).toBe(404);
   });

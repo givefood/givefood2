@@ -256,7 +256,7 @@ describe("annualReportIndex -- translation", () => {
   it("renders in Welsh, from the real .po catalogue, with Welsh links", async () => {
     const html = await body("/cy/annual-reports/");
 
-    expect(html).toContain('<html lang="cy" dir="ltr"');
+    expect(html).toContain('<html lang="cy">');
     expect(html).toContain("<title>Adroddiadau blynyddol - Give Food</title>");
     expect(html).toContain("<h1>Adroddiadau blynyddol</h1>");
     expect(html).toContain("<p>Dosbarthiadau cychwynnol, Nadolig</p>");
@@ -481,7 +481,7 @@ describe("annualReport -- translation", () => {
   it("renders Welsh chrome around an untranslated English report", async () => {
     const html = await body("/cy/2025/");
 
-    expect(html).toContain('<html lang="cy" dir="ltr"');
+    expect(html).toContain('<html lang="cy">');
     expect(html).toContain("<h1>2025 annual report</h1>"); // the report itself: English
     expect(html).toContain('<a href="/cy/" class="logo">'); // url() carries the prefix
     expect(html).toContain("Adroddiadau blynyddol"); // page.njk's footer nav: Welsh

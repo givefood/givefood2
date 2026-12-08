@@ -24,7 +24,7 @@ import { render } from "./env";
 // the test asserts what THIS code does and the comment says what Django did.
 // Two parity claims below were checked by RUNNING things rather than by
 // reasoning, and are marked where they appear:
-//   * the four language names and their direction, against Django 5.2.6's
+//   * the four language names, against Django 5.2.6's
 //     own django.conf.locale.LANG_INFO on this machine;
 //   * that no URL pattern in givefood/urls.py is gettext-wrapped, which is
 //     what makes Django's translate_url(path, current_language) an identity
@@ -320,7 +320,7 @@ describe("buildPageContext: the languages list", () => {
 });
 
 // ---------------------------------------------------------------------------
-// language_code / language_name / language_direction
+// language_code / language_name
 // ---------------------------------------------------------------------------
 
 describe("buildPageContext: the language fields", () => {
@@ -350,24 +350,6 @@ describe("buildPageContext: the language fields", () => {
     const ctx = buildPageContext({ path: "/api/1/" });
     expect(ctx.language_code).toBe("en");
     expect(ctx.language_name).toBe("English");
-    expect(ctx.language_direction).toBe("ltr");
-  });
-
-  it("is always ltr, for every one of the four languages", () => {
-    // Django computed this from get_language_info(code)['bidi'] and could
-    // return "rtl"; this port hardcodes "ltr" on the grounds that the only two
-    // RTL entries in Django's LANGUAGES (ur and ar) are among the 17 dropped.
-    // Checked rather than believed: LANG_INFO's `bidi` is False for all four
-    // of en/cy/ga/gd in the Django 5.2.6 installed here, so the constant is
-    // correct for every language this Worker can serve.
-    //
-    // It matters in two places beyond <html dir>: page.njk sets a
-    // `txt-dir-{{ language_direction }}` class, and langswitcher.njk picks
-    // is-pulled-right vs is-pulled-left off it. Add a fifth, RTL language to
-    // i18n.ts and this constant is what silently mis-renders.
-    for (const locale of ["en", "cy", "ga", "gd"] as Locale[]) {
-      expect(buildPageContext({ path: "/", locale, unprefixedPath: "/" }).language_direction).toBe("ltr");
-    }
   });
 
   it("PINNED, NOT ENDORSED: an out-of-range locale yields an undefined language_name", () => {
@@ -582,7 +564,6 @@ describe("buildPageContext: the object as a whole", () => {
       "instance_id",
       "is_flag_page",
       "language_code",
-      "language_direction",
       "language_name",
       "languages",
       "page_translatable",
@@ -624,7 +605,6 @@ describe("buildPageContext: the object as a whole", () => {
       ],
       language_code: "cy",
       language_name: "Cymraeg",
-      language_direction: "ltr",
       headless: false,
       is_flag_page: false,
       // No matcher registered in this unit test (the site worker registers
@@ -663,7 +643,6 @@ describe("the context as the templates read it", () => {
     expect(html).toContain("Using code 9b11b27");
     expect(html).toContain("Language Cymraeg");
     expect(html).toContain("Language code cy");
-    expect(html).toContain("Language direction ltr");
     expect(html).toContain("Code version https://github.com/givefood/givefood2/commit/9b11b27");
   });
 
@@ -724,7 +703,7 @@ describe("the context as the templates read it", () => {
     // The full base template, which is where three separate context fields
     // meet the markup that search engines read: canonical_path, the
     // languages/domain pair behind every hreflang, and
-    // language_code/language_direction on <html>. page.njk composes
+    // language_code on <html>. page.njk composes
     // `{{ domain }}{{ language.url }}` itself, so the alternates being
     // RELATIVE in the context and ABSOLUTE in the page is a contract between
     // these two files and nowhere else.
@@ -732,7 +711,7 @@ describe("the context as the templates read it", () => {
     const ctx = buildPageContext({ path: "/cy/needs/", pageTranslatable: true, locale: "cy", unprefixedPath: "/needs/" });
     const html = await render("page.njk", { ...ctx }, "cy");
 
-    expect(html.startsWith('<!DOCTYPE html>\n<html lang="cy" dir="ltr" class="txt-dir-ltr">')).toBe(true);
+    expect(html.startsWith('<!DOCTYPE html>\n<html lang="cy">')).toBe(true);
     expect(html).toContain(`<link rel="canonical" href="${DOMAIN}/cy/needs/">`);
     expect(html).toContain(`<link rel="alternate" hreflang="en" href="${DOMAIN}/needs/">`);
     expect(html).toContain(`<link rel="alternate" hreflang="cy" href="${DOMAIN}/cy/needs/">`);
