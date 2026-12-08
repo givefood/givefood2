@@ -30,6 +30,8 @@ export const ROUTES: Record<string, string> = {
   annual_report_index: "/annual-reports/",
   manifest: "/manifest.json",
   privacy: "/privacy/",
+  privacy_delete: "/privacy/delete/",
+  terms: "/terms/",
   "dash:index": "/dashboard/",
   // WP 4.5. gfdash/urls.py -- entirely outside i18n_patterns (the
   // "Untranslated apps" block, givefood/urls.py), so none of these go in

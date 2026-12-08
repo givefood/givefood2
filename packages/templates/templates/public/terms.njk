@@ -1,0 +1,65 @@
+{% extends "page.njk" %}
+
+{% block title %}Give Food terms of use{% endblock %}
+
+
+{% block body %}
+
+  <div class="columns is-centered">
+    <div class="column is-half content">
+
+      <a href="{{ url('index') }}" class="logo"><img src="/static/img/logo.svg" alt="Give Food"></a>
+
+      <h1>Terms of use</h1>
+
+      <p>Last updated <time datetime="2026-12-08">8 December 2026</time></p>
+
+      <p>Give Food is a registered charity in England and Wales (1188192). These terms cover the Give Food website, our iPhone and Android apps, including when you use them through an assistant such as Siri or Gemini, our alerts and our API. By using them, you agree to these terms.</p>
+
+      <h2>Using Give Food</h2>
+
+      <ul>
+        <li>Give Food is free, and you don't need an account.</li>
+        <li>Use it to find food banks, see what they need and help them.</li>
+        <li>Don't use it to break the law, send spam or harm other people, and don't send so many requests that it slows down for everyone else.</li>
+      </ul>
+
+      <h2>The information we show</h2>
+
+      <ul>
+        <li>Food banks' details and what they need come from their own websites and posts, and from other public sources. We check them often, but they change all the time, so they can be out of date or wrong.</li>
+        <li>Before a special trip, check with the food bank or the shop, such as when it's open.</li>
+        <li>Give Food doesn't run food banks, give out food or make referrals. If you need food, contact a food bank near you to find out how to get help.</li>
+        <li>If something is wrong, <a href="{{ url('flag') }}">tell us</a>.</li>
+      </ul>
+
+      <h2>Notifications and reminders</h2>
+
+      <p>We try to tell you when a food bank you follow needs something, and to remind you when you're near a donation point. We can't promise that every one will arrive, or arrive on time: your phone's settings, battery and signal all play a part.</p>
+
+      <h2>Using our data</h2>
+
+      <p>Our API and data follow the rules on our <a href="{{ url('api2:index') }}">API page</a>: do good with the data, and credit us with a link when you use it.</p>
+
+      <h2>Our responsibility</h2>
+
+      <p>We provide Give Food as it is. As far as the law allows, we aren't responsible for any loss caused by information that's wrong, or by Give Food not being available. Nothing in these terms takes away rights you have by law.</p>
+
+      <h2>Your information</h2>
+
+      <p>Our <a href="{{ url('privacy') }}">privacy policy</a> says what we collect and why.</p>
+
+      <h2>Changes to these terms</h2>
+
+      <p>We'll update this page when the terms change, and change the date at the top. These terms are under the law of England and Wales.</p>
+
+      <p>If you have a question, email us at <a href="mailto:mail@givefood.org.uk">mail@givefood.org.uk</a>.</p>
+
+    </div>
+
+  </div>
+
+
+
+
+{% endblock %}
