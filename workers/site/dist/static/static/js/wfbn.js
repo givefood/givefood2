@@ -116,6 +116,8 @@ function initMap() {
         return;
     }
 
+    localiseMapLabels(map);
+
     map.addControl(new maplibregl.AttributionControl({
         compact: true,
     }));
@@ -259,6 +261,26 @@ function initMap() {
     map.on('mouseleave', 'constituency', () => {
         map.getCanvas().style.cursor = '';
     });
+}
+
+function localiseMapLabels(map) {
+    const lang = document.documentElement.lang;
+    if (!lang || lang === 'en') return;
+
+    const apply = () => {
+        for (const layer of map.getStyle().layers) {
+            if (layer.type !== 'symbol') continue;
+            const field = map.getLayoutProperty(layer.id, 'text-field');
+            if (!field || !JSON.stringify(field).includes('name')) continue;
+            map.setLayoutProperty(layer.id, 'text-field', ['coalesce', ['get', 'name:' + lang], field]);
+        }
+    };
+
+    if (map.isStyleLoaded()) {
+        apply();
+    } else {
+        map.once('style.load', apply);
+    }
 }
 
 function handleServiceAreaClick(e) {
