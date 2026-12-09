@@ -10,3 +10,4 @@ __pycache__/
 tools/**/dist/
 packages/**/dist/
 packages/templates/src/generated/
+.cloudflare/
