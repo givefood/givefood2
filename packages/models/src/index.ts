@@ -131,7 +131,7 @@ export function charityRegisterUrl(charityNumber: string | null, country: string
     return `https://www.oscr.org.uk/about-charities/search-the-register/charity-details?number=${charityNumber}`;
   }
   if (country === "Northern Ireland") {
-    return `https://www.charitycommissionni.org.uk/charity-details/?regId=${charityNumber.replace(/NIC/g, "")}`;
+    return `https://www.charitycommissionni.org.uk/charity-search/charity-details-page/?regId=${charityNumber.replace(/NIC/g, "")}`;
   }
   if (country === "Wales" || country === "England") {
     return `https://register-of-charities.charitycommission.gov.uk/charity-details/?regid=${charityNumber}&subid=0`;

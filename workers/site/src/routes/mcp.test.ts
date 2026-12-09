@@ -1775,7 +1775,7 @@ describe("shaping", () => {
     expect(glasgow.charity.register_url).toBe("https://www.oscr.org.uk/about-charities/search-the-register/charity-details?number=SC012345");
     const belfast = (await ok("get_food_bank", { food_bank: "belfast" })).data;
     expect(belfast.charity.register_url).toBe(charityRegisterUrl("NIC100123", "Northern Ireland"));
-    expect(belfast.charity.register_url).toBe("https://www.charitycommissionni.org.uk/charity-details/?regId=100123");
+    expect(belfast.charity.register_url).toBe("https://www.charitycommissionni.org.uk/charity-search/charity-details-page/?regId=100123");
     // The site's charity page 404s outside the four UK countries (github #83).
     const jersey = (await ok("get_food_bank", { food_bank: "jersey" })).data;
     expect(jersey.charity).toEqual({ number: "JY0123", name: "Jersey Food Bank", register_url: null, url: null });

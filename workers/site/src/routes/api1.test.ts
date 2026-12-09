@@ -708,7 +708,7 @@ const WONKY_LIST_ENTRY = {
   // The "NIC" prefix is stripped from the query string but NOT from
   // charity_number itself -- models/foodbank.py does the replace inline in the
   // URL only.
-  charity_register_url: "https://www.charitycommissionni.org.uk/charity-details/?regId=101234",
+  charity_register_url: "https://www.charitycommissionni.org.uk/charity-search/charity-details-page/?regId=101234",
   closed: true,
   latt_long: "56.396,-3.437",
   network: "Trussell Trust",
@@ -826,7 +826,7 @@ const CSV_SALISBURY_RECORD = `"Trussell Trust, Salisbury",salisbury,https://sali
 
 const CSV_ST_MARYS_RECORD = `St. Mary's Foodbank,st-marys-foodbank,https://stmarys.invalid/,https://stmarys.invalid/list/,,hello@stmarys.invalid,"St Mary's Hall\r\nChurch Road\r\nSP10 1AA",SP10 1AA,,,,,,England,,,False,"51.2113,-1.4871",\r\n`;
 
-const CSV_WONKY_RECORD = `Wonky (Coordinates) Foodbank!,wonky-latlng,https://wonky.invalid/,https://wonky.invalid/list/,028 9024 0000,info@wonky.invalid,"3 Bridge Street\r\nBelfast\r\nBT1 1AA",BT1 1AA,Belfast South and Mid Down,Claire Hanna,SDLP,Botanic,Belfast,Northern Ireland,NIC101234,https://www.charitycommissionni.org.uk/charity-details/?regId=101234,True,"56.396,-3.437",Trussell Trust\r\n`;
+const CSV_WONKY_RECORD = `Wonky (Coordinates) Foodbank!,wonky-latlng,https://wonky.invalid/,https://wonky.invalid/list/,028 9024 0000,info@wonky.invalid,"3 Bridge Street\r\nBelfast\r\nBT1 1AA",BT1 1AA,Belfast South and Mid Down,Claire Hanna,SDLP,Botanic,Belfast,Northern Ireland,NIC101234,https://www.charitycommissionni.org.uk/charity-search/charity-details-page/?regId=101234,True,"56.396,-3.437",Trussell Trust\r\n`;
 
 const CSV_SHUT_RECORD = `Shut Foodbank,shut-foodbank,https://shut.invalid/,https://shut.invalid/list/,01624 000000,info@shut.invalid,"Old Depot\r\nDouglas\r\nIM1 1AA",IM1 1AA,,,,Douglas,Douglas Borough,Isle of Man,1234567,https://www.gov.im/about-the-government/offices/attorney-generals-chambers/crown-office/charities/index-of-charities-registered-in-the-isle-of-man/,True,"51.0688,-1.7945",\r\n`;
 

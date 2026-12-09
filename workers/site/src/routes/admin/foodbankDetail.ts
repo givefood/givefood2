@@ -44,7 +44,7 @@ function charityRegisterUrl(foodbank: FoodbankRow): string | null {
     case "Scotland":
       return `https://www.oscr.org.uk/about-charities/search-the-register/charity-details?number=${foodbank.charity_number}`;
     case "Northern Ireland":
-      return `https://www.charitycommissionni.org.uk/charity-details/?regId=${foodbank.charity_number.replace("NIC", "")}`;
+      return `https://www.charitycommissionni.org.uk/charity-search/charity-details-page/?regId=${foodbank.charity_number.replace("NIC", "")}`;
     case "Wales":
     case "England":
       return `https://register-of-charities.charitycommission.gov.uk/charity-details/?regid=${foodbank.charity_number}&subid=0`;

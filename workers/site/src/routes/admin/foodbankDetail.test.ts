@@ -1110,7 +1110,7 @@ describe("adminFoodbankDetail -- the external register links", () => {
       ["England", "1104521", "https://register-of-charities.charitycommission.gov.uk/charity-details/?regid=1104521&subid=0"],
       ["Wales", "1104522", "https://register-of-charities.charitycommission.gov.uk/charity-details/?regid=1104522&subid=0"],
       ["Scotland", "SC012345", "https://www.oscr.org.uk/about-charities/search-the-register/charity-details?number=SC012345"],
-      ["Northern Ireland", "NIC104523", "https://www.charitycommissionni.org.uk/charity-details/?regId=104523"],
+      ["Northern Ireland", "NIC104523", "https://www.charitycommissionni.org.uk/charity-search/charity-details-page/?regId=104523"],
       [
         "Isle of Man",
         "1234",
