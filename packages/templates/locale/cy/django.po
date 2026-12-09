@@ -1092,7 +1092,7 @@ msgstr "Ychwanegwyd pwyntiau rhoi banc bwyd at ein data"
 
 #: givefood/templates/public/about_us.html:100
 msgid ""
-"Rebuilt our email your MP tool to contact parlimentary candidates for the <a "
+"Rebuilt our email your MP tool to contact parliamentary candidates for the <a "
 "href=\"/2024/#general-election\">UK general election</a>"
 msgstr ""
 "Ailadeiladwyd ein teclyn e-bostio eich AS i gysylltu ag ymgeiswyr seneddol "
@@ -1121,6 +1121,22 @@ msgstr "<a href=\"/apps/\">Apiau symudol</a> wedi'u rhyddhau"
 #: givefood/templates/public/about_us.html:116
 msgid "Website now available in 20 languages"
 msgstr "Gwefan bellach ar gael mewn 20 iaith"
+
+#: templates/public/about_us.njk
+msgid "Made our 1,000th grocery delivery to a food bank"
+msgstr "Gwnaethom ein 1,000fed danfoniad bwyd i fanc bwyd"
+
+#: templates/public/about_us.njk
+msgid "Recorded our 25,000th food bank shopping list"
+msgstr "Cofnodwyd ein 25,000fed rhestr siopa banc bwyd"
+
+#: templates/public/about_us.njk
+msgid "Launched an <a href=\"/api/#mcp\">MCP server</a>"
+msgstr "Lansiwyd <a href=\"/api/#mcp\">gweinydd MCP</a>"
+
+#: templates/public/about_us.njk
+msgid "Released all-new <a href=\"/apps/\">iOS and Android apps</a>"
+msgstr "Rhyddhawyd <a href=\"/apps/\">apiau iOS ac Android</a> newydd sbon"
 
 #: givefood/templates/public/ar/index.html:5
 #: givefood/templates/public/ar/index.html:22

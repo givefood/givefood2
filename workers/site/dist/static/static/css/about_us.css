@@ -2,6 +2,17 @@
     position: relative;
     margin: 50px auto;
     padding: 0 0 20px 0;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+}
+
+/* Holds the top of the right-hand column empty, so each item starts
+   halfway down the one before it, on the other side of the line */
+.timeline::after {
+    content: '';
+    grid-column: 2;
+    grid-row: 1;
+    height: 2.5rem;
 }
 
 /* Vertical Center Line */
@@ -19,8 +30,8 @@
 /* Item Wrapper */
 .timeline-item {
     position: relative;
-    width: 50%;
-    padding: 0 30px; 
+    grid-row: span 2;
+    padding: 0 30px 10px;
     box-sizing: border-box;
 }
 
@@ -31,12 +42,13 @@
 
 /* Odd items (Left) */
 .timeline-item:nth-child(odd) {
+    grid-column: 1;
     text-align: right;
 }
 
 /* Even items (Right) */
 .timeline-item:nth-child(even) {
-    margin-left: auto; 
+    grid-column: 2;
     text-align: left;
 }
 

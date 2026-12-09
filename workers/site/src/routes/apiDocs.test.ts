@@ -272,7 +272,7 @@ describe("api2Index -- GET /api/2/", () => {
     expect(html).toContain('<li><a href="/api/1/">Old API</a></li>');
     // The MCP server (routes/mcp.ts), with its full address to copy: an
     // assistant's connector settings want the whole URL, not a path.
-    expect(html).toContain("<h2>MCP server</h2>");
+    expect(html).toContain('<h2 id="mcp">MCP server</h2>');
     expect(html).toContain('<input class="input" id="mcp_url" type="text" value="https://www.givefood.org.uk/mcp" readonly');
     expect(html).toContain('<button type="button" class="button" data-copy="mcp_url">');
     expect(html).toContain('<script src="/static/js/copy.js?v=');

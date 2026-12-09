@@ -1104,7 +1104,7 @@ msgstr "Puingean tabhartais banca bìdh air an cur ris an dàta againn"
 
 #: givefood/templates/public/about_us.html:100
 msgid ""
-"Rebuilt our email your MP tool to contact parlimentary candidates for the <a "
+"Rebuilt our email your MP tool to contact parliamentary candidates for the <a "
 "href=\"/2024/#general-election\">UK general election</a>"
 msgstr ""
 "Chaidh an inneal againn airson post-d a chur chun BP agad ath-thogail gus "
@@ -1136,6 +1136,22 @@ msgstr "<a href=\"/apps/\">Aplacaidean gluasadach</a> air an leigeil ma sgaoil"
 #: givefood/templates/public/about_us.html:116
 msgid "Website now available in 20 languages"
 msgstr "Làrach-lìn ri fhaighinn a-nis ann an 20 cànan"
+
+#: templates/public/about_us.njk
+msgid "Made our 1,000th grocery delivery to a food bank"
+msgstr "Rinn sinn an 1,000mh lìbhrigeadh grosaireachd againn gu banca bìdh"
+
+#: templates/public/about_us.njk
+msgid "Recorded our 25,000th food bank shopping list"
+msgstr "Chlàraich sinn an 25,000mh liosta-bhùthadh banca bìdh againn"
+
+#: templates/public/about_us.njk
+msgid "Launched an <a href=\"/api/#mcp\">MCP server</a>"
+msgstr "Chuir sinn air bhog <a href=\"/api/#mcp\">frithealaiche MCP</a>"
+
+#: templates/public/about_us.njk
+msgid "Released all-new <a href=\"/apps/\">iOS and Android apps</a>"
+msgstr "Chaidh <a href=\"/apps/\">aplacaidean iOS agus Android</a> ùra a leigeil ma sgaoil"
 
 #: givefood/templates/public/ar/index.html:5
 #: givefood/templates/public/ar/index.html:22
