@@ -324,6 +324,26 @@ describe("publicAboutUs -- GET /about-us/", () => {
     expect(html).not.toContain("&lt;a href=");
   });
 
+  // The charity and accounts links point at Give Food's OpenCharities page,
+  // in every language. The URLs sit inside blocktrans msgids, so a template
+  // edit that skips the .po files leaves cy/ga/gd falling back to English
+  // (msgid miss) -- or, if only the msgid is edited, still linking to the
+  // Charity Commission from the translated msgstr.
+  it.each(["/about-us/", "/cy/about-us/", "/ga/about-us/", "/gd/about-us/"])(
+    "links %s to OpenCharities for the charity, its registration and its accounts",
+    async (path) => {
+      const html = await body(path);
+      const hrefs = [...html.matchAll(/<a href="(https:\/\/opencharities\.uk\/[^"]*)">/g)].map((m) => m[1]);
+
+      expect(hrefs).toEqual([
+        "https://opencharities.uk/ew/1188192",
+        "https://opencharities.uk/ew/1188192#finances",
+        "https://opencharities.uk/ew/1188192",
+      ]);
+      expect(html).not.toContain('<a href="https://register-of-charities.charitycommission.gov.uk/');
+    },
+  );
+
   // url('index') is injected per render() call with the request's locale (see
   // env.ts), so the logo link on a prefixed page must stay inside that
   // language. A locale-blind url() sends every Welsh reader who clicks the logo

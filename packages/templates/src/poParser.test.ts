@@ -213,12 +213,11 @@ describe("parsePoFile: multi-line strings from the real catalogues", () => {
   });
 
   it("rejoins a URL split across a line boundary", () => {
-    // Inside ABOUT_US_MSGID the Charity Commission link is broken mid-domain
-    // (cy/django.po:922-923): "https://register-of-" + "charities.charity...".
+    // Inside ABOUT_US_MSGID the OpenCharities link is broken mid-path
+    // (cy/django.po:922-923): "https://opencharities.uk/ew/" + "1188192".
     // Any separator at all produces a dead link on the About page.
-    expect(ABOUT_US_MSGID).toContain(
-      "https://register-of-charities.charitycommission.gov.uk/en/charity-search/-/charity-details/5147019",
-    );
+    expect(CY_SOURCE).toContain('"                <p>We became a <a href=\\"https://opencharities.uk/ew/"\n"1188192');
+    expect(ABOUT_US_MSGID).toContain('<a href="https://opencharities.uk/ew/1188192">charity</a>');
   });
 
   it("appends continuations to an empty first line, not just to a non-empty one", () => {
@@ -241,8 +240,8 @@ describe("parsePoFile: multi-line strings from the real catalogues", () => {
     );
   });
 
-  it("concatenates the 50-line About-us block into one string with real newlines", () => {
-    // cy/django.po:907 -- 50 continuation lines, and the only entry in any
+  it("concatenates the 48-line About-us block into one string with real newlines", () => {
+    // cy/django.po:907 -- 48 continuation lines, and the only entry in any
     // catalogue whose msgid contains newlines (its \n escapes are the
     // paragraph breaks in the About page's HTML block). Exact lengths and
     // newline counts, because this is the one place where an off-by-one in
@@ -250,8 +249,9 @@ describe("parsePoFile: multi-line strings from the real catalogues", () => {
     // plausible-looking prose.
     // 2248 since the repo link moved from givefood to givefood2 -- exactly
     // one character longer, which is the whole point of pinning a length
-    // here rather than a shape.
-    expect(ABOUT_US_MSGID.length).toBe(2248);
+    // here rather than a shape. 2106 since the two Charity Commission links
+    // became OpenCharities ones: 63 + 79 characters shorter.
+    expect(ABOUT_US_MSGID.length).toBe(2106);
     expect(ABOUT_US_MSGID.split("\n").length - 1).toBe(24);
     expect(ABOUT_US_MSGID.startsWith("\n                <p>Give Food is a UK charity that uses data to highlight ")).toBe(true);
     expect(ABOUT_US_MSGID.endsWith('<a href="mailto:mail@givefood.org.uk">mail@givefood.org.uk</a>\n                </p>\n\n            ')).toBe(
@@ -259,7 +259,7 @@ describe("parsePoFile: multi-line strings from the real catalogues", () => {
     );
 
     const welsh = cy[ABOUT_US_MSGID]!;
-    expect(welsh.length).toBe(2141); // +1 with the repo link's move to givefood2, same as the msgid above
+    expect(welsh.length).toBe(1999); // 2141 before the OpenCharities links, same 142 shorter as the msgid above
     // The Welsh translator collapsed most of the source's whitespace, so the
     // msgstr has 3 newlines where the msgid has 24. Asserted because it is a
     // real difference between the two sides of one entry -- a parser that
