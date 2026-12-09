@@ -197,7 +197,7 @@
   <div class="columns is-centered">
     <div class="column is-three-quarters">
       <p class="annualreportteaser">
-        {{ _("Read our") }} <a href="{{ url('annual_report', '2025') }}">2025 {{ _("annual report") }}</a>
+        {% set ar_year = "2025" %}{% blocktrans with ar_url=url('annual_report', ar_year) year=ar_year %}Read our <a href="{{ ar_url }}">{{ year }} annual report</a>{% endblocktrans %}
       </p>
     </div>
   </div>

@@ -103,7 +103,7 @@
                     {% if location.type == "location" %}
                       {% set parent_url = url('wfbn:foodbank', location.foodbank_slug) %}<div class="parent_org">{% blocktrans with parent_url=parent_url foodbank_name=location.foodbank_name %}Part of <a href="{{ parent_url }}">{{ foodbank_name }}</a>{% endblocktrans %}</div>
                     {% endif %}
-                    <div class="distance">{{ location.distance_mi|floatformat(2) }}mi {% blocktrans %}away{% endblocktrans %}</div>
+                    <div class="distance">{% blocktrans with distance=location.distance_mi|floatformat(2) %}{{ distance }}mi away{% endblocktrans %}</div>
                   </td>
                   <td class="need_detail">
                     <div class="fb_needs">
@@ -116,9 +116,7 @@
                         {% endif %}
                         <img src="/static/img/email.svg" alt="{% blocktrans %}Email{% endblocktrans %}" class="contact-icon"> <a href="mailto:{{ location.contact_email }}">{{ location.contact_email }}</a>
                       {% elif location.latest_need_get_change_text == "Facebook" %}
-                        {% blocktrans %}Check the food bank's {% endblocktrans %}
-                        <a href="https://www.facebook.com/{{ location.facebook_page }}?ref=givefood.org.uk">{% blocktrans %}Facebook page{% endblocktrans %}</a>
-                        {% blocktrans %} for what they need{% endblocktrans %}
+                        {% set facebook_url = "https://www.facebook.com/" ~ location.facebook_page ~ "?ref=givefood.org.uk" %}{% blocktrans with facebook_url=facebook_url|escape %}Check the food bank's <a href="{{ facebook_url }}">Facebook page</a> for what they need{% endblocktrans %}
                       {% else %}
                         {{ location.latest_need_get_change_text|linebreaks }}
                       {% endif %}
@@ -155,7 +153,7 @@
                   <td>
                     <a href="{{ dp_url }}">{{ donationpoint.name }}</a>
                     {% set foodbank_url = url('wfbn:foodbank', donationpoint.foodbank_slug) %}<div class="parent_org">{% blocktrans with foodbank_url=foodbank_url foodbank_name=donationpoint.foodbank_name %}For <a href="{{ foodbank_url }}">{{ foodbank_name }}</a>{% endblocktrans %}</div>
-                    <div class="distance">{{ donationpoint.distance_mi|floatformat(2) }}mi {% blocktrans %}away{% endblocktrans %}</div>
+                    <div class="distance">{% blocktrans with distance=donationpoint.distance_mi|floatformat(2) %}{{ distance }}mi away{% endblocktrans %}</div>
                   </td>
                   <td>
                     {% if donationpoint.latest_need_get_change_text == "Nothing" %}
@@ -163,7 +161,7 @@
                     {% elif donationpoint.latest_need_get_change_text == "Unknown" %}
                       {% blocktrans %}Sorry. We don't know what's needed here, please contact the food bank{% endblocktrans %}
                     {% elif donationpoint.latest_need_get_change_text == "Facebook" %}
-                      Check the food bank's <a href="https://www.facebook.com/{{ donationpoint.facebook_page }}?ref=givefood.org.uk">Facebook page</a> for what they need
+                      {% set facebook_url = "https://www.facebook.com/" ~ donationpoint.facebook_page ~ "?ref=givefood.org.uk" %}{% blocktrans with facebook_url=facebook_url|escape %}Check the food bank's <a href="{{ facebook_url }}">Facebook page</a> for what they need{% endblocktrans %}
                     {% else %}
                       {{ donationpoint.latest_need_get_change_text|linebreaks }}
                     {% endif %}
@@ -203,7 +201,7 @@
                       {% if location.type == "location" %}
                         {% set parent_url = url('wfbn:foodbank', location.foodbank_slug) %}<div class="parent_org">{% blocktrans with parent_url=parent_url foodbank_name=location.foodbank_name %}Part of <a href="{{ parent_url }}">{{ foodbank_name }}</a>{% endblocktrans %}</div>
                       {% endif %}
-                      <div class="distance">{{ location.distance_mi|floatformat(2) }}mi {% blocktrans %}away{% endblocktrans %}</div>
+                      <div class="distance">{% blocktrans with distance=location.distance_mi|floatformat(2) %}{{ distance }}mi away{% endblocktrans %}</div>
                     </td>
                     <td class="need_detail">
                       <div class="fb_needs">
@@ -216,9 +214,7 @@
                           {% endif %}
                           <img src="/static/img/email.svg" alt="{% blocktrans %}Email{% endblocktrans %}" class="contact-icon"> <a href="mailto:{{ location.contact_email }}">{{ location.contact_email }}</a>
                         {% elif location.latest_need_get_change_text == "Facebook" %}
-                          {% blocktrans %}Check the food bank's {% endblocktrans %}
-                          <a href="https://www.facebook.com/{{ location.facebook_page }}?ref=givefood.org.uk">{% blocktrans %}Facebook page{% endblocktrans %}</a>
-                          {% blocktrans %} for what they need{% endblocktrans %}
+                          {% set facebook_url = "https://www.facebook.com/" ~ location.facebook_page ~ "?ref=givefood.org.uk" %}{% blocktrans with facebook_url=facebook_url|escape %}Check the food bank's <a href="{{ facebook_url }}">Facebook page</a> for what they need{% endblocktrans %}
                         {% else %}
                           {{ location.latest_need_get_change_text|linebreaks }}
                         {% endif %}

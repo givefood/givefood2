@@ -462,7 +462,9 @@ describe("the msgids production actually asks for", () => {
     ["rss item title", "items requested at"],
     // workers/site/src/lib/timesince.ts:141-142
     ["timesince, under a minute", "Under a minute ago"],
-    ["timesince suffix", "ago"],
+    ["timesince wrapper", "%(time)s ago"],
+    ["timesince unit, singular", "%(count)s day"],
+    ["timesince unit, plural", "%(count)s days"],
   ];
 
   it.each(TRANSLATED)("%s translates every msgid production passes to translate()", async (locale) => {

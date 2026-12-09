@@ -70,12 +70,22 @@ msgstr "Banciau bwyd yn etholaeth %(constituency_name)s"
 
 #: gfwfbn/templates/wfbn/constituency/constituency.html:58
 #, python-format
-msgid "%(constituency_name)s constituency is represented by"
-msgstr "Mae etholaeth %(constituency_name)s yn cael ei chynrychioli gan"
+msgid ""
+"%(constituency_name)s constituency is represented by <a "
+"href=\"%(mp_url)s\">%(mp)s MP</a> of the %(mp_party)s party."
+msgstr ""
+"Mae etholaeth %(constituency_name)s yn cael ei chynrychioli gan <a "
+"href=\"%(mp_url)s\">%(mp)s AS</a> o'r blaid %(mp_party)s."
 
 #: gfwfbn/templates/wfbn/constituency/constituency.html:60
-msgid "who is the Speaker of the House of Commons."
-msgstr "sy'n Llefarydd Tŷ'r Cyffredin."
+#, python-format
+msgid ""
+"%(constituency_name)s constituency is represented by <a "
+"href=\"%(mp_url)s\">%(mp)s MP</a> who is the Speaker of the House of "
+"Commons."
+msgstr ""
+"Mae etholaeth %(constituency_name)s yn cael ei chynrychioli gan <a "
+"href=\"%(mp_url)s\">%(mp)s AS</a>, sy'n Llefarydd Tŷ'r Cyffredin."
 
 #: gfwfbn/templates/wfbn/constituency/constituency.html:62
 #, python-format
@@ -113,20 +123,15 @@ msgstr "Ffôn"
 msgid "Email"
 msgstr "E-bost"
 
-#: gfwfbn/templates/wfbn/constituency/constituency.html:90
-#: gfwfbn/templates/wfbn/index.html:121 gfwfbn/templates/wfbn/index.html:221
-msgid "Check the food bank's "
-msgstr "Gwiriwch y banc bwyd"
-
 #: gfwfbn/templates/wfbn/constituency/constituency.html:91
 #: gfwfbn/templates/wfbn/index.html:122 gfwfbn/templates/wfbn/index.html:222
-msgid "Facebook page"
-msgstr "Tudalen Facebook"
-
-#: gfwfbn/templates/wfbn/constituency/constituency.html:92
-#: gfwfbn/templates/wfbn/index.html:123 gfwfbn/templates/wfbn/index.html:223
-msgid " for what they need"
-msgstr "am yr hyn sydd ei angen arnyn nhw"
+#, python-format
+msgid ""
+"Check the food bank's <a href=\"%(facebook_url)s\">Facebook page</a> for "
+"what they need"
+msgstr ""
+"Gwiriwch <a href=\"%(facebook_url)s\">dudalen Facebook</a> y banc bwyd i "
+"weld beth sydd ei angen arnyn nhw"
 
 #: gfwfbn/templates/wfbn/constituency/constituency.html:111
 msgid "Nearby Constituencies"
@@ -241,9 +246,11 @@ msgstr "Mae'r banc bwyd hwn ar gau"
 #: gfwfbn/templates/wfbn/foodbank/donationpoint.html:67
 #, python-format
 msgid ""
-"is a donation point for <a href=\"%(foodbank_url)s\">%(foodbank_name)s</a>"
+"%(name)s is a donation point for <a "
+"href=\"%(foodbank_url)s\">%(foodbank_name)s</a>"
 msgstr ""
-"yn bwynt rhoi ar gyfer <a href=\"%(foodbank_url)s\">%(foodbank_name)s</a>"
+"Mae %(name)s yn bwynt rhoi ar gyfer <a "
+"href=\"%(foodbank_url)s\">%(foodbank_name)s</a>"
 
 #: gfwfbn/templates/wfbn/foodbank/donationpoint.html:67
 msgid "Here they are requesting to have donated..."
@@ -313,8 +320,13 @@ msgid "Part of"
 msgstr "Rhan o"
 
 #: gfwfbn/templates/wfbn/foodbank/includes/charitynetwork.html:13
-msgid "is a registered charity in England &amp; Wales"
-msgstr "yn elusen gofrestredig yn Lloegr &amp; Cymru"
+#, python-format
+msgid ""
+"Salvation Army is a registered charity in England &amp; Wales "
+"%(ew_numbers)s, Scotland %(sc_numbers)s."
+msgstr ""
+"Mae Salvation Army yn elusen gofrestredig yng Nghymru a Lloegr "
+"(%(ew_numbers)s) ac yn yr Alban (%(sc_numbers)s)."
 
 #: gfwfbn/templates/wfbn/foodbank/includes/ctas.html:5
 #: givefood/templates/public/country.html:51
@@ -442,8 +454,9 @@ msgid "You can find out what is needed on the food bank's Facebook page:"
 msgstr "Gallwch ddarganfod beth sydd ei angen ar dudalen Facebook y banc bwyd:"
 
 #: gfwfbn/templates/wfbn/foodbank/index.html:73
-msgid "is currently requesting the following items to be donated:"
-msgstr "ar hyn o bryd yn gofyn i'r eitemau canlynol gael eu rhoi:"
+#, python-format
+msgid "%(name)s is currently requesting the following items to be donated:"
+msgstr "Mae %(name)s yn gofyn am roddion o'r eitemau canlynol ar hyn o bryd:"
 
 #: gfwfbn/templates/wfbn/foodbank/index.html:97
 #: gfwfbn/templates/wfbn/foodbank/index.html:99
@@ -472,8 +485,9 @@ msgstr "Lleoliad banc bwyd symudol"
 #: gfwfbn/templates/wfbn/foodbank/nearby.html:67
 #: gfwfbn/templates/wfbn/index.html:107 gfwfbn/templates/wfbn/index.html:154
 #: gfwfbn/templates/wfbn/index.html:207
-msgid "away"
-msgstr "i ffwrdd"
+#, python-format
+msgid "%(distance)smi away"
+msgstr "%(distance)s milltir i ffwrdd"
 
 #: gfwfbn/templates/wfbn/includes/need_text.html:3
 msgid ""
@@ -1191,23 +1205,23 @@ msgstr "Coloffon"
 #: givefood/templates/public/country.html:9
 #, python-format
 msgid ""
-"Find food banks in %(country)s, see what they need and how you can help by "
+"Find food banks %(in_country)s, see what they need and how you can help by "
 "donating or volunteering."
 msgstr ""
-"Dewch o hyd i fanciau bwyd yn %(country)s, gwelwch beth sydd ei angen arnyn "
+"Dewch o hyd i fanciau bwyd %(in_country)s, gwelwch beth sydd ei angen arnyn "
 "nhw a sut gallwch chi helpu trwy gyfrannu neu wirfoddoli."
 
 #: givefood/templates/public/country.html:13
 #, python-format
-msgid "Food banks in %(country)s"
-msgstr "Banciau bwyd yn %(country)s"
+msgid "Food banks %(in_country)s"
+msgstr "Banciau bwyd %(in_country)s"
 
 #: givefood/templates/public/country.html:14
 #, python-format
 msgid ""
-"Find food banks in %(country)s, see what they need and how you can help."
+"Find food banks %(in_country)s, see what they need and how you can help."
 msgstr ""
-"Dewch o hyd i fanciau bwyd yn %(country)s, gwelwch beth sydd ei angen arnyn "
+"Dewch o hyd i fanciau bwyd %(in_country)s, gwelwch beth sydd ei angen arnyn "
 "nhw a sut gallwch chi helpu."
 
 #: givefood/templates/public/country.html:49
@@ -1351,8 +1365,8 @@ msgstr "Sefydliad"
 #: givefood/templates/public/includes/maplegend.html:4
 #: givefood/templates/public/includes/maplegend.html:5
 #: givefood/templates/public/includes/maplegend.html:7
-msgid "marker"
-msgstr "marciwr"
+msgid "Organisation marker"
+msgstr "Marciwr sefydliad"
 
 #: givefood/templates/public/includes/maplegend.html:5
 msgid "Location"
@@ -1488,12 +1502,10 @@ msgid "Last updated"
 msgstr "Diweddarwyd ddiwethaf"
 
 #: givefood/templates/public/index.html:201
-msgid "Read our"
-msgstr "Darllenwch ein"
-
-#: givefood/templates/public/index.html:201
-msgid "annual report"
-msgstr "adroddiad blynyddol"
+#, python-format
+msgid "Read our <a href=\"%(ar_url)s\">%(year)s annual report</a>"
+msgstr ""
+"Darllenwch ein <a href=\"%(ar_url)s\">hadroddiad blynyddol %(year)s</a>"
 
 #: givefood/templates/public/page.html:40
 msgid "Something wrong in this page?"
@@ -1553,8 +1565,9 @@ msgid "Under a minute ago"
 msgstr "Llai na munud yn ôl"
 
 #: givefood/views.py:918
-msgid "ago"
-msgstr "yn ôl"
+#, python-format
+msgid "%(time)s ago"
+msgstr "%(time)s yn ôl"
 
 #: templates/includes/appbar.njk
 msgid "Give Food app"
@@ -1820,6 +1833,97 @@ msgstr "Dydd Sadwrn"
 #: templates/wfbn/foodbank/donationpoint_openinghours.njk
 msgid "Sunday"
 msgstr "Dydd Sul"
+
+#: templates/wfbn/foodbank/location.njk
+#, python-format
+msgid ""
+"You can find out what %(name)s is requesting to have donated on their "
+"Facebook page:"
+msgstr "Gallwch weld ar Facebook pa roddion mae %(name)s yn gofyn amdanyn nhw:"
+
+#: templates/includes/maplegend.njk
+msgid "Location marker"
+msgstr "Marciwr lleoliad"
+
+#: templates/includes/maplegend.njk
+msgid "Donation point marker"
+msgstr "Marciwr pwynt rhoi"
+
+#: templates/public/country.njk
+msgid "in England"
+msgstr "yn Lloegr"
+
+#: templates/public/country.njk
+msgid "in Scotland"
+msgstr "yn yr Alban"
+
+#: templates/public/country.njk
+msgid "in Wales"
+msgstr "yng Nghymru"
+
+#: templates/public/country.njk
+msgid "in Northern Ireland"
+msgstr "yng Ngogledd Iwerddon"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s year"
+msgstr "%(count)s flwyddyn"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s years"
+msgstr "%(count)s blynedd"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s month"
+msgstr "%(count)s mis"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s months"
+msgstr "%(count)s mis"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s week"
+msgstr "%(count)s wythnos"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s weeks"
+msgstr "%(count)s wythnos"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s day"
+msgstr "%(count)s diwrnod"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s days"
+msgstr "%(count)s diwrnod"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s hour"
+msgstr "%(count)s awr"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s hours"
+msgstr "%(count)s awr"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s minute"
+msgstr "%(count)s munud"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s minutes"
+msgstr "%(count)s munud"
 
 #~ msgid ""
 #~ "Register a food bank to be included in our database and allow users to "

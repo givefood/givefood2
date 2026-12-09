@@ -83,6 +83,10 @@ export async function publicCountry(c: Context<AppEnv>): Promise<Response> {
       // wfbn/index.njk's `{{ _(cat_label) }}` for the same dynamic-msgid
       // pattern already used elsewhere in this port).
       placeholder: COUNTRY_PLACEHOLDERS[countryName],
+      // "in Wales" as one msgid, so each language can put its own
+      // preposition and mutation in front of the name ("yng Nghymru",
+      // "sa Bhreatain Bheag", "anns a' Chuimrigh").
+      country_in: `in ${countryName}`,
       recently_updated: recentlyUpdated,
       most_viewed: mostViewed,
       enable_write: ENABLE_WRITE,

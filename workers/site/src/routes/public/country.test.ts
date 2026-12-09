@@ -931,6 +931,22 @@ describe("publicCountry -- languages", () => {
     expect((await get("/gd/scotland/")).status).toBe(200);
   });
 
+  // The country name goes into the meta strings as one "in Wales" msgid, so
+  // each language carries its own preposition and mutation ("yng Nghymru",
+  // "sa Bhreatain Bheag", "ann an Èirinn a Tuath"), and the heading, title
+  // and flag alt use the translated name.
+  it("puts the country into the page in each language's own grammar", async () => {
+    const cy = await getBody("/cy/wales/");
+    expect(cy).toContain('<meta property="og:title" content="Banciau bwyd yng Nghymru - Give Food">');
+    expect(cy).toContain("Dewch o hyd i fanciau bwyd yng Nghymru,");
+    expect(cy).toContain("Give Food Cymru</title>");
+    expect(cy).toContain('<img src="/static/img/flags/wales.svg" alt="Cymru">');
+
+    expect(await getBody("/ga/wales/")).toContain('<meta property="og:title" content="Bainceanna bia sa Bhreatain Bheag - Give Food">');
+    expect(await getBody("/gd/northern-ireland/")).toContain('<meta property="og:title" content="Bancaichean bìdh ann an Èirinn a Tuath - Give Food">');
+    expect(await getBody("/wales/")).toContain('<meta property="og:title" content="Food banks in Wales - Give Food">');
+  });
+
   // "en" is never a URL prefix (prefix_default_language=False in Django, and
   // resolveLanguage's PREFIXES set excludes it here), so /en/england/ is not a
   // second spelling of the page -- it is a 404, as it is in production.

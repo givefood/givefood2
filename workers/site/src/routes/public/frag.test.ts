@@ -580,38 +580,25 @@ describe("/frag/last-updated/", () => {
     expect(errors[0]?.[0]).toBe(`frag: KV write of ${FRAG_KV_KEY_LAST_UPDATED} failed`);
   });
 
-  // givefood/views.py wraps timesince() with two _() strings, and this route
-  // is inside i18n_patterns precisely so a Welsh page gets the Welsh wrapper.
-  // "yn ôl" is the real msgstr from packages/templates' cy catalogue.
-  //
-  // THE DOCUMENTED TRANSLATION GAP is visible in the same string: the unit
-  // word stays English, because Django's timesince() pulls its units from
-  // Django's own bundled catalogues, which were never extracted into this
-  // app's .po files (lib/timesince.ts says so at length). Asserted rather
-  // than left to be rediscovered as a rendering bug.
-  it("translates the wrapper word for a prefixed locale, leaving the unit in English", async () => {
+  // The unit words and "ago" both come from the app's own catalogue
+  // ("%(count)s hour", "%(time)s ago"), so a Welsh page gets a wholly Welsh
+  // fragment. Django left the units English: they came from its bundled core
+  // catalogues, which were never extracted into this app's .po files.
+  it("translates the unit and the wrapper for a prefixed locale", async () => {
     const res = await get("/cy/frag/last-updated/");
 
-    expect(await res.text()).toBe(`1${NB}hour yn ôl`);
+    expect(await res.text()).toBe(`1${NB}awr yn ôl`);
     expect(res.headers.get("Content-Language")).toBe("cy");
   });
 
-  // The "Under a minute ago" branch is DEAD in both codebases: timesince()
-  // returns "0<U+00A0>minutes" and both compare it against a literal built
-  // with an ASCII space (`"0 %s" % _("minutes")` in Django,
-  // `raw === "0 minutes"` here). lib/timesince.test.ts pins the unit; this
-  // pins what the ENDPOINT therefore serves, because that is the string a
-  // visitor actually sees seconds after an edit. Reported, not repaired --
-  // fixing it here alone would break parity with the site being replaced.
-  it("serves '0 minutes ago' for a just-edited food bank, never 'Under a minute ago' (Django's bug, ported)", async () => {
+  // Django's "Under a minute ago" branch never fired (it compared against
+  // "0 minutes" with an ASCII space; timesince() puts a U+00A0 there), so the
+  // old site served "0 minutes ago" seconds after an edit. This one doesn't.
+  it("serves 'Under a minute ago' for a just-edited food bank", async () => {
     kv.set(FRAG_KV_KEY_LAST_UPDATED, "2026-09-08 09:29:30.000000");
 
-    const out = await body("/frag/last-updated/");
-    expect(out).toBe(`0${NB}minutes ago`);
-    expect(out).not.toBe("Under a minute ago");
-    // Same on a locale that HAS the translation, which is what makes it
-    // visible as a bug rather than a missing string.
-    expect(await body("/cy/frag/last-updated/")).toBe(`0${NB}minutes yn ôl`);
+    expect(await body("/frag/last-updated/")).toBe("Under a minute ago");
+    expect(await body("/cy/frag/last-updated/")).toBe("Llai na munud yn ôl");
   });
 
   // MAX() over TEXT is a lexicographic comparison, and "T" (0x54) sorts above

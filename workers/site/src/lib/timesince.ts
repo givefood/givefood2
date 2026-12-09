@@ -136,8 +136,34 @@ export function timesince(dateInput: string | Date, now: Date = new Date()): str
 // is shape-only" -- the text is inherently time-varying between the
 // moment two implementations compute it, so byte parity was never
 // realistic regardless of translation completeness.
+// Each "N unit" part goes through the catalogue on its own ("%(count)s day"
+// / "%(count)s days"), then the joined parts through "%(time)s ago", so a
+// language can put the number, the unit and "ago" in its own order. The
+// space after the number stays a U+00A0, as in unitText().
+const UNIT_MSGIDS: Record<string, [string, string]> = {
+  year: ["%(count)s year", "%(count)s years"],
+  month: ["%(count)s month", "%(count)s months"],
+  week: ["%(count)s week", "%(count)s weeks"],
+  day: ["%(count)s day", "%(count)s days"],
+  hour: ["%(count)s hour", "%(count)s hours"],
+  minute: ["%(count)s minute", "%(count)s minutes"],
+};
+
+function translatePart(part: string, catalogue: Record<string, string>): string {
+  const m = /^(\d+)\u00A0(\w+?)s?$/.exec(part);
+  const unit = m ? UNITS.find((u) => u.key === m[2]) : undefined;
+  if (!m || !unit) return part;
+  const count = Number(m[1]);
+  const msgids = UNIT_MSGIDS[unit.key] as [string, string];
+  return translate(catalogue, msgids[count === 1 ? 0 : 1], { count }).replace(/^(\d+) /, "$1\u00A0");
+}
+
 export function timesinceAgo(modifiedIso: string, now: Date, catalogue: Record<string, string>): string {
   const raw = timesince(modifiedIso, now);
-  if (raw === "0 minutes") return translate(catalogue, "Under a minute ago");
-  return `${raw} ${translate(catalogue, "ago")}`;
+  if (raw === "0\u00A0minutes") return translate(catalogue, "Under a minute ago");
+  const time = raw
+    .split(", ")
+    .map((part) => translatePart(part, catalogue))
+    .join(", ");
+  return translate(catalogue, "%(time)s ago", { time });
 }

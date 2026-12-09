@@ -59,9 +59,9 @@
             {% if nearby %}
               {% for location in nearby %}
                 {% if location.type == "location" %}
-                  <a href="{{ url('wfbn:foodbank_location', location.foodbank_slug, location.slug) }}">{{ location.name }}</a> ({{ location.foodbank_name }}) <span class="is-size-7">{{ location.distance_mi|floatformat(1) }}mi {% blocktrans %}away{% endblocktrans %}</span><br>
+                  <a href="{{ url('wfbn:foodbank_location', location.foodbank_slug, location.slug) }}">{{ location.name }}</a> ({{ location.foodbank_name }}) <span class="is-size-7">{% blocktrans with distance=location.distance_mi|floatformat(1) %}{{ distance }}mi away{% endblocktrans %}</span><br>
                 {% else %}
-                  <a href="{{ url('wfbn:foodbank', location.foodbank_slug) }}">{{ location.name }}</a> <span class="is-size-7">{{ location.distance_mi|floatformat(1) }}mi {% blocktrans %}away{% endblocktrans %}</span><br>
+                  <a href="{{ url('wfbn:foodbank', location.foodbank_slug) }}">{{ location.name }}</a> <span class="is-size-7">{% blocktrans with distance=location.distance_mi|floatformat(1) %}{{ distance }}mi away{% endblocktrans %}</span><br>
                 {% endif %}
               {% endfor %}
             {% endif %}

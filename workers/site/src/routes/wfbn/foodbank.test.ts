@@ -986,7 +986,7 @@ describe("wfbnFoodbank -- the raw/translated split, which only shows in cy, ga a
     expect(html).toContain('<html lang="cy">');
     expect(html).toContain("Banc Bwyd Salisbury");
     expect(html).toContain('<li><a class="is-active" href="/cy/needs/at/salisbury/">Manylion</a></li>');
-    expect(html).toContain("<p>Banc Bwyd Salisbury ar hyn o bryd yn gofyn i'r eitemau canlynol gael eu rhoi:</p>");
+    expect(html).toContain("<p>Mae Banc Bwyd Salisbury yn gofyn am roddion o'r eitemau canlynol ar hyn o bryd:</p>");
   });
 });
 

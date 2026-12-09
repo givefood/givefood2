@@ -87,7 +87,7 @@
                 <select name="country" id="id_country" required>
                   <option value="">---------</option>
                   {% for country in countries %}
-                    <option value="{{ country }}"{% if form_values.country == country %} selected{% endif %}>{{ country }}</option>
+                    <option value="{{ country }}"{% if form_values.country == country %} selected{% endif %}>{{ _(country) }}</option>
                   {% endfor %}
                 </select>
               </div>

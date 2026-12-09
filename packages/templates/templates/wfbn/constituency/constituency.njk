@@ -53,11 +53,12 @@
 
           <div class="column is-6">
             {% if enable_write %}
-              <p>{% blocktrans with constituency_name=constituency.name %}{{ constituency_name }} constituency is represented by{% endblocktrans %} <a href="https://www.google.co.uk/search?q={{ constituency.mp|urlencode }}%20MP">{{ constituency.mp }} MP</a>
+              {% set mp_url = "https://www.google.co.uk/search?q=" ~ (constituency.mp|urlencode) ~ "%20MP" %}
+              <p>
                 {% if constituency.mp_party == "Speaker" %}
-                  {% blocktrans %}who is the Speaker of the House of Commons.{% endblocktrans %}
+                  {% blocktrans with constituency_name=constituency.name mp_url=mp_url|escape mp=constituency.mp|escape %}{{ constituency_name }} constituency is represented by <a href="{{ mp_url }}">{{ mp }} MP</a> who is the Speaker of the House of Commons.{% endblocktrans %}
                 {% else %}
-                  {% blocktrans with mp_party=constituency.mp_party %}of the {{ mp_party }} party.{% endblocktrans %}
+                  {% blocktrans with constituency_name=constituency.name mp_url=mp_url|escape mp=constituency.mp|escape mp_party=constituency.mp_party %}{{ constituency_name }} constituency is represented by <a href="{{ mp_url }}">{{ mp }} MP</a> of the {{ mp_party }} party.{% endblocktrans %}
                 {% endif %}
               </p>
               <a href="{{ url('write:index') }}" class="button is-light is-info">{% blocktrans %}Write{% endblocktrans %}</a><br><br>
@@ -84,9 +85,7 @@
                       {% endif %}
                     {% elif foodbank.get_change_text == "Facebook" %}
                       {% if foodbank.facebook_page %}
-                        {% blocktrans %}Check the food bank's {% endblocktrans %}
-                        <a href="https://www.facebook.com/{{ foodbank.facebook_page }}?ref=givefood.org.uk">{% blocktrans %}Facebook page{% endblocktrans %}</a>
-                        {% blocktrans %} for what they need{% endblocktrans %}
+                        {% set facebook_url = "https://www.facebook.com/" ~ foodbank.facebook_page ~ "?ref=givefood.org.uk" %}{% blocktrans with facebook_url=facebook_url|escape %}Check the food bank's <a href="{{ facebook_url }}">Facebook page</a> for what they need{% endblocktrans %}
                       {% else %}
                         {% set need_text = foodbank.get_change_text %}{% include "wfbn/includes/need_text.njk" %}
                       {% endif %}
