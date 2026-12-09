@@ -115,7 +115,7 @@ msgstr "E-bost"
 
 #: gfwfbn/templates/wfbn/constituency/constituency.html:90
 #: gfwfbn/templates/wfbn/index.html:121 gfwfbn/templates/wfbn/index.html:221
-msgid "Check the foodbank's "
+msgid "Check the food bank's "
 msgstr "Gwiriwch y banc bwyd"
 
 #: gfwfbn/templates/wfbn/constituency/constituency.html:91
@@ -438,7 +438,7 @@ msgid "Get WhatsApp updates"
 msgstr "Cael diweddariadau WhatsApp"
 
 #: gfwfbn/templates/wfbn/foodbank/index.html:70
-msgid "You can find out what is needed on the foodbank's Facebook page:"
+msgid "You can find out what is needed on the food bank's Facebook page:"
 msgstr "Gallwch ddarganfod beth sydd ei angen ar dudalen Facebook y banc bwyd:"
 
 #: gfwfbn/templates/wfbn/foodbank/index.html:73
@@ -535,7 +535,7 @@ msgstr "e.e. EX4 6PX neu Sheffield"
 
 #: gfwfbn/templates/wfbn/index.html:67
 #, python-format
-msgid "Foodbanks in %(location)s"
+msgid "Food banks in %(location)s"
 msgstr "Banciau bwyd yn %(location)s"
 
 #: gfwfbn/templates/wfbn/index.html:68
@@ -991,7 +991,7 @@ msgid "Apr"
 msgstr "Ebr"
 
 #: givefood/templates/public/about_us.html:56
-msgid "First test grocery deliveries to foodbanks"
+msgid "First test grocery deliveries to food banks"
 msgstr "Dosbarthiadau bwyd prawf cyntaf i fanciau bwyd"
 
 #: givefood/templates/public/about_us.html:59
@@ -1062,7 +1062,7 @@ msgid "Nov"
 msgstr "Tach"
 
 #: givefood/templates/public/about_us.html:84
-msgid "Started monitoring foodbank item excess in addition to shortages"
+msgid "Started monitoring food bank item excess in addition to shortages"
 msgstr "Dechreuodd fonitro gormod o eitemau banc bwyd yn ogystal â phrinder"
 
 #: givefood/templates/public/about_us.html:87
@@ -1221,10 +1221,6 @@ msgstr "Ysgrifennwch at eich AS"
 #: givefood/templates/public/page.html:59
 msgid "English"
 msgstr "Saesneg"
-
-#: givefood/templates/public/country.html:52
-msgid "Register a foodbank"
-msgstr "Cofrestru banc bwyd"
 
 #: givefood/templates/public/country.html:56
 #: givefood/templates/public/index.html:55

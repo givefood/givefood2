@@ -869,7 +869,7 @@ describe("wfbnFoodbank -- the Facebook branch", () => {
   it("embeds the food bank's Facebook page instead of a list", async () => {
     const html = await body("/needs/at/fb-town/");
 
-    expect(html).toContain("<p>You can find out what is needed on the foodbank's Facebook page:</p>");
+    expect(html).toContain("<p>You can find out what is needed on the food bank's Facebook page:</p>");
     expect(html).toContain('data-href="https://www.facebook.com/fbtownfoodbank"');
     expect(html).not.toContain("is currently requesting the following items to be donated:");
   });

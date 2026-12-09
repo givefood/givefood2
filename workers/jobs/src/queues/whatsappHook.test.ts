@@ -761,7 +761,7 @@ describe("handleWhatsappHookQueue -- subscribe", () => {
     await handleWhatsappHookQueue(batch, buildEnv());
 
     expect(replies()).toEqual([
-      "Sorry, we couldn't find a foodbank with the name 'salisberry'. Please check the spelling and try again.",
+      "Sorry, we couldn't find a food bank with the name 'salisberry'. Please check the spelling and try again.",
     ]);
     expect(subscriberRows()).toEqual([]);
     expect(statements()).toEqual(["SELECT id FROM foodbank WHERE slug = ?"]);
@@ -781,7 +781,7 @@ describe("handleWhatsappHookQueue -- subscribe", () => {
 
     expect(subscriberRows()).toHaveLength(1);
     expect(replies()[0]).toBe(
-      "Sorry, we couldn't find a foodbank with the name 'x'; delete from whatsappsubscriber; --'. " +
+      "Sorry, we couldn't find a food bank with the name 'x'; delete from whatsappsubscriber; --'. " +
         "Please check the spelling and try again.",
     );
   });
@@ -1053,7 +1053,7 @@ describe("handleWhatsappHookQueue -- unsubscribe", () => {
     await handleWhatsappHookQueue(batch, buildEnv());
 
     expect(replies()).toEqual([
-      "Sorry, we couldn't find a foodbank with the name 'salisberry'. Have a look on https://www.givefood.org.uk " +
+      "Sorry, we couldn't find a food bank with the name 'salisberry'. Have a look on https://www.givefood.org.uk " +
         "to find the correct foodbank.",
     ]);
     expect(statements()).toEqual(["SELECT id FROM foodbank WHERE slug = ?"]);

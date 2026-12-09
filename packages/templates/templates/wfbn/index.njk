@@ -63,7 +63,7 @@
           <input type="submit" class="button is-light is-info" value="{{ _("Go") }}">
         </form>
       {% else %}
-        <h1 class="placetitle">{% blocktrans with location=page_title %}Foodbanks in {{ location }}{% endblocktrans %}</h1>
+        <h1 class="placetitle">{% blocktrans with location=page_title %}Food banks in {{ location }}{% endblocktrans %}</h1>
         <p>{% blocktrans with location=page_title %}Find a food bank near {{ location }}, see what they need and how you can help by donating or volunteering.{% endblocktrans %}</p>
       {% endif %}
 
@@ -116,7 +116,7 @@
                         {% endif %}
                         <img src="/static/img/email.svg" alt="{% blocktrans %}Email{% endblocktrans %}" class="contact-icon"> <a href="mailto:{{ location.contact_email }}">{{ location.contact_email }}</a>
                       {% elif location.latest_need_get_change_text == "Facebook" %}
-                        {% blocktrans %}Check the foodbank's {% endblocktrans %}
+                        {% blocktrans %}Check the food bank's {% endblocktrans %}
                         <a href="https://www.facebook.com/{{ location.facebook_page }}?ref=givefood.org.uk">{% blocktrans %}Facebook page{% endblocktrans %}</a>
                         {% blocktrans %} for what they need{% endblocktrans %}
                       {% else %}
@@ -216,7 +216,7 @@
                           {% endif %}
                           <img src="/static/img/email.svg" alt="{% blocktrans %}Email{% endblocktrans %}" class="contact-icon"> <a href="mailto:{{ location.contact_email }}">{{ location.contact_email }}</a>
                         {% elif location.latest_need_get_change_text == "Facebook" %}
-                          {% blocktrans %}Check the foodbank's {% endblocktrans %}
+                          {% blocktrans %}Check the food bank's {% endblocktrans %}
                           <a href="https://www.facebook.com/{{ location.facebook_page }}?ref=givefood.org.uk">{% blocktrans %}Facebook page{% endblocktrans %}</a>
                           {% blocktrans %} for what they need{% endblocktrans %}
                         {% else %}

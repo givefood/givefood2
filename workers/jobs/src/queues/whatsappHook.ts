@@ -136,7 +136,7 @@ async function subscribe(env: Env, phone: string, slug: string): Promise<void> {
     await sendWhatsappText(
       env,
       phone,
-      `Sorry, we couldn't find a foodbank with the name '${slug}'. Please check the spelling and try again.`,
+      `Sorry, we couldn't find a food bank with the name '${slug}'. Please check the spelling and try again.`,
       LOG,
     );
     return;
@@ -168,7 +168,7 @@ async function unsubscribe(env: Env, phone: string, slug: string): Promise<void>
     await sendWhatsappText(
       env,
       phone,
-      `Sorry, we couldn't find a foodbank with the name '${slug}'. Have a look on https://www.givefood.org.uk ` +
+      `Sorry, we couldn't find a food bank with the name '${slug}'. Have a look on https://www.givefood.org.uk ` +
         `to find the correct foodbank.`,
       LOG,
     );
