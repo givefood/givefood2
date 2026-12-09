@@ -1662,20 +1662,17 @@ describe("wfbnFoodbankDonationpointOpeninghours", () => {
     expect(handlerQueries().some((q) => q.sql.includes("foodbankchangetranslation"))).toBe(false);
   });
 
-  // TRANSLATION IS HALF-DONE HERE, AND THAT IS THE CURRENT BEHAVIOUR. The
-  // module deliberately leaves day-name and "Closed" translation to the
-  // template's `_()`, but the catalogues carry "Closed" and not the seven day
-  // names (nor "Open", which is a blocktrans in the same file) -- so a Welsh
-  // reader gets "Wedi cau" beside "Tuesday". Checked directly against
-  // packages/templates/src/generated/locales/cy.json, which has no Monday..Sunday
-  // keys. Asserted as it stands rather than wished into shape.
-  it("translates Closed but not the day names on a Welsh fragment (suspect, pinned)", async () => {
+  // THE WHOLE FRAGMENT TRANSLATES ON A LOCALE PAGE. The module leaves the
+  // day names, "Open" and "Closed" to the template's `_()`/blocktrans, and the
+  // catalogues carry all of them (the day names as dynamic msgids, like the
+  // category dropdown's). The hours themselves stay as the source wrote them.
+  it("translates the day names, Open and Closed on a Welsh fragment", async () => {
     const html = await body("/cy/needs/at/salisbury/donationpoint/tesco-extra/openinghours/");
     const rows = hoursRows(html);
 
-    expect(rows[0]?.day).toBe("Tuesday");
-    expect(rows[1]).toEqual({ day: "Wednesday", text: "Wedi cau" });
-    expect(html).toContain('<span class="tag is-success is-pulled-right">Open</span>');
+    expect(rows[0]?.day).toBe("Dydd Mawrth");
+    expect(rows[1]).toEqual({ day: "Dydd Mercher", text: "Wedi cau" });
+    expect(html).toContain('<span class="tag is-success is-pulled-right">Ar agor</span>');
   });
 
   // THE FRAGMENT SETS ITS OWN TTL: a minute, browser and edge, with no

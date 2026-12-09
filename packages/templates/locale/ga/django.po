@@ -1599,6 +1599,257 @@ msgstr "Faigh fógraí faoi bhainc bia in aice leat"
 msgid "Close"
 msgstr "Dún"
 
+#: templates/public/flag.njk
+msgid "Your IP address:"
+msgstr "Do sheoladh IP:"
+
+#: templates/public/flag.njk
+msgid "Page"
+msgstr "Leathanach"
+
+#: templates/public/flag.njk
+msgid "Address of the page you're flagging"
+msgstr "Seoladh an leathanaigh atá á thuairisciú agat"
+
+#: templates/public/flag.njk
+msgid "Your email"
+msgstr "Do ríomhphost"
+
+#: templates/public/flag.njk
+msgid "Optional. Your email address"
+msgstr "Roghnach. Do sheoladh ríomhphoist"
+
+#: templates/public/flag.njk
+msgid "Explanation"
+msgstr "Míniú"
+
+#: templates/public/flag.njk
+msgid "Optional. Please explain why you're flagging this page"
+msgstr "Roghnach. Mínigh cén fáth a bhfuil tú ag tuairisciú an leathanaigh seo"
+
+#: templates/public/flag.njk
+msgid "Thanks! We'll try and get back to you within 24 hours."
+msgstr ""
+"Go raibh maith agat! Déanfaimid iarracht teacht ar ais chugat laistigh de "
+"24 uair an chloig."
+
+#: templates/public/flag.njk
+msgid "Sorry, something went wrong sending your report. Please try again."
+msgstr ""
+"Ár leithscéal, chuaigh rud éigin mícheart agus do thuairisc á seoladh. Bain "
+"triail eile as."
+
+#: templates/public/flag.njk templates/public/register_foodbank.njk
+msgid "Submit"
+msgstr "Seol"
+
+#: templates/public/flag.njk templates/public/register_foodbank.njk
+msgid "Sorry, please check the details below and try again."
+msgstr "Ár leithscéal, seiceáil na sonraí thíos agus bain triail eile as."
+
+#: templates/public/index.njk
+msgid "All news"
+msgstr "An nuacht ar fad"
+
+#: templates/public/register_foodbank.njk
+msgid "Name"
+msgstr "Ainm"
+
+#: templates/public/register_foodbank.njk
+msgid "E.g. 'Brixton', 'Sid Valley', or 'One Can Trust'"
+msgstr "M.sh. 'Brixton', 'Sid Valley', nó 'One Can Trust'"
+
+#: templates/public/register_foodbank.njk
+msgid "Address"
+msgstr "Seoladh"
+
+#: templates/public/register_foodbank.njk
+msgid "Country"
+msgstr "Tír"
+
+#: templates/public/register_foodbank.njk
+msgid "Network"
+msgstr "Líonra"
+
+#: templates/public/register_foodbank.njk
+msgid "A public email address, as this will be published"
+msgstr "Seoladh ríomhphoist poiblí, mar foilseofar é"
+
+#: templates/public/register_foodbank.njk
+msgid "Phone number"
+msgstr "Uimhir theileafóin"
+
+#: templates/public/register_foodbank.njk
+msgid "A public phone number, as this will be published"
+msgstr "Uimhir theileafóin phoiblí, mar foilseofar í"
+
+#: templates/public/register_foodbank.njk
+msgid "Optional. E.g. 1188192 or SC041954"
+msgstr "Roghnach. M.sh. 1188192 nó SC041954"
+
+#: templates/public/register_foodbank.njk
+msgid "Website"
+msgstr "Suíomh gréasáin"
+
+#: templates/public/register_foodbank.njk
+msgid "E.g. http://www.sidvalleyfoodbank.org.uk"
+msgstr "M.sh. http://www.sidvalleyfoodbank.org.uk"
+
+#: templates/public/register_foodbank.njk
+msgid "Shopping list link"
+msgstr "Nasc chuig an liosta siopadóireachta"
+
+#: templates/public/register_foodbank.njk
+msgid "Optional. E.g. http://www.sidvalleyfoodbank.org.uk/shopping-list/"
+msgstr "Roghnach. M.sh. http://www.sidvalleyfoodbank.org.uk/shopping-list/"
+
+#: templates/public/register_foodbank.njk
+msgid "Facebook"
+msgstr "Facebook"
+
+#: templates/public/register_foodbank.njk
+msgid "Optional. E.g. https://www.facebook.com/SidValleyFoodBank"
+msgstr "Roghnach. M.sh. https://www.facebook.com/SidValleyFoodBank"
+
+#: templates/public/register_foodbank.njk
+msgid "Thanks! We'll try and get back to you within a couple days."
+msgstr ""
+"Go raibh maith agat! Déanfaimid iarracht teacht ar ais chugat laistigh de "
+"chúpla lá."
+
+#: templates/public/register_foodbank.njk
+msgid ""
+"Sorry, something went wrong sending your registration. Please try again."
+msgstr ""
+"Ár leithscéal, chuaigh rud éigin mícheart agus do chlárú á sheoladh. Bain "
+"triail eile as."
+
+#: templates/public/register_foodbank.njk
+msgid ""
+"Please use this form to submit the details of a food bank to be included in "
+"our database."
+msgstr ""
+"Úsáid an fhoirm seo chun sonraí banc bia a sheoladh chugainn le go "
+"gcuirfear é inár mbunachar sonraí."
+
+#: templates/public/register_foodbank.njk
+#, python-format
+msgid ""
+"This will allow users to see what you are requesting to have donated in our "
+"<a href=\"%(needs_url)s\">tool</a>, as well as places our data is used."
+msgstr ""
+"Ligfidh sé seo do dhaoine na síntiúis atá á n-iarraidh agat a fheiceáil "
+"inár <a href=\"%(needs_url)s\">n-uirlis</a>, agus sna háiteanna eile a "
+"úsáidtear ár sonraí."
+
+#: templates/public/register_foodbank.njk
+msgid ""
+"The UK-based food bank must meet at least <strong>two</strong> of the "
+"following criteria:"
+msgstr ""
+"Ní mór don bhanc bia a bheith sa Ríocht Aontaithe agus <strong>dhá "
+"cheann</strong> ar a laghad de na critéir seo a leanas a chomhlíonadh:"
+
+#: templates/public/register_foodbank.njk
+msgid ""
+"Be a charity registered with Charity Commission for England and Wales, "
+"Office of the Scottish Charity Regulator, or Charity Commission for "
+"Northern Ireland. We also consider charities registered on the Isle Of Man "
+"and the Channel Islands."
+msgstr ""
+"A bheith ina charthanas cláraithe le Coimisiún Carthanas Shasana agus na "
+"Breataine Bige, le hOifig Rialtóir Carthanas na hAlban, nó le Coimisiún "
+"Carthanas Thuaisceart Éireann. Breithnímid freisin carthanais atá cláraithe "
+"in Oileán Mhanann agus in Oileáin Mhuir nIocht."
+
+#: templates/public/register_foodbank.njk
+msgid ""
+"Show that food recipients are referred to them by agencies such as a local "
+"authority, schools, Citizens Advice Bureau, Jobcentre, GPs, probation "
+"service or the police."
+msgstr ""
+"A léiriú go seolann gníomhaireachtaí daoine chucu le haghaidh bia, mar "
+"shampla údarás áitiúil, scoileanna, Citizens Advice, an Jobcentre, "
+"dochtúirí teaghlaigh, an tseirbhís promhaidh nó na póilíní."
+
+#: templates/public/register_foodbank.njk
+msgid ""
+"Have a published strategy for supporting the food recipient so as they do "
+"not become reliant on the food bank in the long term."
+msgstr ""
+"Straitéis fhoilsithe a bheith acu chun tacú le daoine a fhaigheann bia, "
+"ionas nach mbeidh siad ag brath ar an mbanc bia san fhadtéarma."
+
+#: templates/public/register_foodbank.njk
+msgid "Be a member of Trussell or IFAN."
+msgstr "A bheith ina bhall de Trussell nó IFAN."
+
+#: templates/public/register_foodbank.njk
+msgid ""
+"In order to use our service fully and for us to automatically discover what "
+"donations the food bank is requesting we will need a website address "
+"containing your shopping list."
+msgstr ""
+"Chun ár seirbhís a úsáid go hiomlán, agus le go mbeimid in ann na síntiúis "
+"atá á n-iarraidh ag an mbanc bia a aimsiú go huathoibríoch, beidh seoladh "
+"suímh ghréasáin ina bhfuil do liosta siopadóireachta de dhíth orainn."
+
+#: templates/public/register_foodbank.njk
+msgid "We hope to get back to you within 24 hours."
+msgstr "Tá súil againn teacht ar ais chugat laistigh de 24 uair an chloig."
+
+#: templates/wfbn/foodbank/donationpoint_openinghours.njk
+msgid "Open"
+msgstr "Oscailte"
+
+#: templates/wfbn/foodbank/includes/charitynetwork.njk
+#, python-format
+msgid "Charity Registration %(charity_number)s"
+msgstr "Uimhir charthanais %(charity_number)s"
+
+#: templates/wfbn/rss.njk
+msgid "News & donation requests from "
+msgstr "Nuacht agus iarratais ar shíntiúis: "
+
+#: templates/wfbn/rss.njk
+msgid "UK food banks"
+msgstr "Bainceanna bia na Ríochta Aontaithe"
+
+#. Day name from a donation point's opening hours, passed to _() at render time
+#: templates/wfbn/foodbank/donationpoint_openinghours.njk
+msgid "Monday"
+msgstr "Dé Luain"
+
+#. Day name from a donation point's opening hours, passed to _() at render time
+#: templates/wfbn/foodbank/donationpoint_openinghours.njk
+msgid "Tuesday"
+msgstr "Dé Máirt"
+
+#. Day name from a donation point's opening hours, passed to _() at render time
+#: templates/wfbn/foodbank/donationpoint_openinghours.njk
+msgid "Wednesday"
+msgstr "Dé Céadaoin"
+
+#. Day name from a donation point's opening hours, passed to _() at render time
+#: templates/wfbn/foodbank/donationpoint_openinghours.njk
+msgid "Thursday"
+msgstr "Déardaoin"
+
+#. Day name from a donation point's opening hours, passed to _() at render time
+#: templates/wfbn/foodbank/donationpoint_openinghours.njk
+msgid "Friday"
+msgstr "Dé hAoine"
+
+#. Day name from a donation point's opening hours, passed to _() at render time
+#: templates/wfbn/foodbank/donationpoint_openinghours.njk
+msgid "Saturday"
+msgstr "Dé Sathairn"
+
+#. Day name from a donation point's opening hours, passed to _() at render time
+#: templates/wfbn/foodbank/donationpoint_openinghours.njk
+msgid "Sunday"
+msgstr "Dé Domhnaigh"
+
 #~ msgid ""
 #~ "Register a food bank to be included in our database and allow users to "
 #~ "find you and what you need."

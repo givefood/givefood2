@@ -71,9 +71,9 @@ describe("parsePoFile: the three real catalogues", () => {
   // `msgid.length > 0` guard admits the PO header as a "" key (285/286/285),
   // and dropping `msgstr.length > 0` admits the untranslated entries.
   it.each([
-    ["cy", cy, 291],
-    ["ga", ga, 292],
-    ["gd", gd, 291],
+    ["cy", cy, 340],
+    ["ga", ga, 341],
+    ["gd", gd, 340],
   ] as const)("%s parses to exactly %i entries, matching GNU gettext", (_locale, catalogue, expected) => {
     expect(Object.keys(catalogue).length).toBe(expected);
   });

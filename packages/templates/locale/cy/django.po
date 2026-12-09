@@ -1573,6 +1573,254 @@ msgstr "Derbyn hysbysiadau am fanciau bwyd yn agos atoch"
 msgid "Close"
 msgstr "Cau"
 
+#: templates/public/flag.njk
+msgid "Your IP address:"
+msgstr "Eich cyfeiriad IP:"
+
+#: templates/public/flag.njk
+msgid "Page"
+msgstr "Tudalen"
+
+#: templates/public/flag.njk
+msgid "Address of the page you're flagging"
+msgstr "Cyfeiriad y dudalen rydych chi'n rhoi gwybod amdani"
+
+#: templates/public/flag.njk
+msgid "Your email"
+msgstr "Eich e-bost"
+
+#: templates/public/flag.njk
+msgid "Optional. Your email address"
+msgstr "Dewisol. Eich cyfeiriad e-bost"
+
+#: templates/public/flag.njk
+msgid "Explanation"
+msgstr "Esboniad"
+
+#: templates/public/flag.njk
+msgid "Optional. Please explain why you're flagging this page"
+msgstr "Dewisol. Esboniwch pam rydych chi'n rhoi gwybod am y dudalen hon"
+
+#: templates/public/flag.njk
+msgid "Thanks! We'll try and get back to you within 24 hours."
+msgstr "Diolch! Byddwn yn ceisio cysylltu â chi o fewn 24 awr."
+
+#: templates/public/flag.njk
+msgid "Sorry, something went wrong sending your report. Please try again."
+msgstr ""
+"Mae'n ddrwg gennym, aeth rhywbeth o'i le wrth anfon eich adroddiad. Rhowch "
+"gynnig arall arni."
+
+#: templates/public/flag.njk templates/public/register_foodbank.njk
+msgid "Submit"
+msgstr "Cyflwyno"
+
+#: templates/public/flag.njk templates/public/register_foodbank.njk
+msgid "Sorry, please check the details below and try again."
+msgstr ""
+"Mae'n ddrwg gennym, gwiriwch y manylion isod a rhowch gynnig arall arni."
+
+#: templates/public/index.njk
+msgid "All news"
+msgstr "Yr holl newyddion"
+
+#: templates/public/register_foodbank.njk
+msgid "Name"
+msgstr "Enw"
+
+#: templates/public/register_foodbank.njk
+msgid "E.g. 'Brixton', 'Sid Valley', or 'One Can Trust'"
+msgstr "E.e. 'Brixton', 'Sid Valley', neu 'One Can Trust'"
+
+#: templates/public/register_foodbank.njk
+msgid "Address"
+msgstr "Cyfeiriad"
+
+#: templates/public/register_foodbank.njk
+msgid "Country"
+msgstr "Gwlad"
+
+#: templates/public/register_foodbank.njk
+msgid "Network"
+msgstr "Rhwydwaith"
+
+#: templates/public/register_foodbank.njk
+msgid "A public email address, as this will be published"
+msgstr "Cyfeiriad e-bost cyhoeddus, gan y bydd yn cael ei gyhoeddi"
+
+#: templates/public/register_foodbank.njk
+msgid "Phone number"
+msgstr "Rhif ffôn"
+
+#: templates/public/register_foodbank.njk
+msgid "A public phone number, as this will be published"
+msgstr "Rhif ffôn cyhoeddus, gan y bydd yn cael ei gyhoeddi"
+
+#: templates/public/register_foodbank.njk
+msgid "Optional. E.g. 1188192 or SC041954"
+msgstr "Dewisol. E.e. 1188192 neu SC041954"
+
+#: templates/public/register_foodbank.njk
+msgid "Website"
+msgstr "Gwefan"
+
+#: templates/public/register_foodbank.njk
+msgid "E.g. http://www.sidvalleyfoodbank.org.uk"
+msgstr "E.e. http://www.sidvalleyfoodbank.org.uk"
+
+#: templates/public/register_foodbank.njk
+msgid "Shopping list link"
+msgstr "Dolen i'r rhestr siopa"
+
+#: templates/public/register_foodbank.njk
+msgid "Optional. E.g. http://www.sidvalleyfoodbank.org.uk/shopping-list/"
+msgstr "Dewisol. E.e. http://www.sidvalleyfoodbank.org.uk/shopping-list/"
+
+#: templates/public/register_foodbank.njk
+msgid "Facebook"
+msgstr "Facebook"
+
+#: templates/public/register_foodbank.njk
+msgid "Optional. E.g. https://www.facebook.com/SidValleyFoodBank"
+msgstr "Dewisol. E.e. https://www.facebook.com/SidValleyFoodBank"
+
+#: templates/public/register_foodbank.njk
+msgid "Thanks! We'll try and get back to you within a couple days."
+msgstr "Diolch! Byddwn yn ceisio cysylltu â chi o fewn diwrnod neu ddau."
+
+#: templates/public/register_foodbank.njk
+msgid ""
+"Sorry, something went wrong sending your registration. Please try again."
+msgstr ""
+"Mae'n ddrwg gennym, aeth rhywbeth o'i le wrth anfon eich cofrestriad. "
+"Rhowch gynnig arall arni."
+
+#: templates/public/register_foodbank.njk
+msgid ""
+"Please use this form to submit the details of a food bank to be included in "
+"our database."
+msgstr ""
+"Defnyddiwch y ffurflen hon i anfon manylion banc bwyd atom i'w gynnwys yn "
+"ein cronfa ddata."
+
+#: templates/public/register_foodbank.njk
+#, python-format
+msgid ""
+"This will allow users to see what you are requesting to have donated in our "
+"<a href=\"%(needs_url)s\">tool</a>, as well as places our data is used."
+msgstr ""
+"Bydd hyn yn galluogi pobl i weld pa roddion rydych chi'n gofyn amdanyn nhw "
+"yn ein <a href=\"%(needs_url)s\">teclyn</a>, ac yn y mannau eraill lle "
+"defnyddir ein data."
+
+#: templates/public/register_foodbank.njk
+msgid ""
+"The UK-based food bank must meet at least <strong>two</strong> of the "
+"following criteria:"
+msgstr ""
+"Rhaid i'r banc bwyd fod yn y DU a bodloni o leiaf <strong>dau</strong> o'r "
+"meini prawf canlynol:"
+
+#: templates/public/register_foodbank.njk
+msgid ""
+"Be a charity registered with Charity Commission for England and Wales, "
+"Office of the Scottish Charity Regulator, or Charity Commission for "
+"Northern Ireland. We also consider charities registered on the Isle Of Man "
+"and the Channel Islands."
+msgstr ""
+"Bod yn elusen sydd wedi'i chofrestru gyda'r Comisiwn Elusennau ar gyfer "
+"Cymru a Lloegr, Swyddfa Rheoleiddiwr Elusennau'r Alban, neu Gomisiwn "
+"Elusennau Gogledd Iwerddon. Rydym hefyd yn ystyried elusennau sydd wedi'u "
+"cofrestru ar Ynys Manaw ac Ynysoedd y Sianel."
+
+#: templates/public/register_foodbank.njk
+msgid ""
+"Show that food recipients are referred to them by agencies such as a local "
+"authority, schools, Citizens Advice Bureau, Jobcentre, GPs, probation "
+"service or the police."
+msgstr ""
+"Dangos bod pobl sy'n cael bwyd yn cael eu cyfeirio atynt gan asiantaethau "
+"fel awdurdod lleol, ysgolion, Cyngor ar Bopeth, y Ganolfan Byd Gwaith, "
+"meddygon teulu, y gwasanaeth prawf neu'r heddlu."
+
+#: templates/public/register_foodbank.njk
+msgid ""
+"Have a published strategy for supporting the food recipient so as they do "
+"not become reliant on the food bank in the long term."
+msgstr ""
+"Bod â strategaeth gyhoeddedig ar gyfer cefnogi pobl sy'n cael bwyd fel nad "
+"ydynt yn mynd yn ddibynnol ar y banc bwyd yn y tymor hir."
+
+#: templates/public/register_foodbank.njk
+msgid "Be a member of Trussell or IFAN."
+msgstr "Bod yn aelod o Trussell neu IFAN."
+
+#: templates/public/register_foodbank.njk
+msgid ""
+"In order to use our service fully and for us to automatically discover what "
+"donations the food bank is requesting we will need a website address "
+"containing your shopping list."
+msgstr ""
+"Er mwyn defnyddio ein gwasanaeth yn llawn, ac i ni allu canfod yn awtomatig "
+"pa roddion y mae'r banc bwyd yn gofyn amdanyn nhw, bydd angen cyfeiriad "
+"gwefan arnom sy'n cynnwys eich rhestr siopa."
+
+#: templates/public/register_foodbank.njk
+msgid "We hope to get back to you within 24 hours."
+msgstr "Rydym yn gobeithio cysylltu â chi o fewn 24 awr."
+
+#: templates/wfbn/foodbank/donationpoint_openinghours.njk
+msgid "Open"
+msgstr "Ar agor"
+
+#: templates/wfbn/foodbank/includes/charitynetwork.njk
+#, python-format
+msgid "Charity Registration %(charity_number)s"
+msgstr "Rhif elusen gofrestredig %(charity_number)s"
+
+#: templates/wfbn/rss.njk
+msgid "News & donation requests from "
+msgstr "Newyddion a cheisiadau am roddion: "
+
+#: templates/wfbn/rss.njk
+msgid "UK food banks"
+msgstr "Banciau bwyd y DU"
+
+#. Day name from a donation point's opening hours, passed to _() at render time
+#: templates/wfbn/foodbank/donationpoint_openinghours.njk
+msgid "Monday"
+msgstr "Dydd Llun"
+
+#. Day name from a donation point's opening hours, passed to _() at render time
+#: templates/wfbn/foodbank/donationpoint_openinghours.njk
+msgid "Tuesday"
+msgstr "Dydd Mawrth"
+
+#. Day name from a donation point's opening hours, passed to _() at render time
+#: templates/wfbn/foodbank/donationpoint_openinghours.njk
+msgid "Wednesday"
+msgstr "Dydd Mercher"
+
+#. Day name from a donation point's opening hours, passed to _() at render time
+#: templates/wfbn/foodbank/donationpoint_openinghours.njk
+msgid "Thursday"
+msgstr "Dydd Iau"
+
+#. Day name from a donation point's opening hours, passed to _() at render time
+#: templates/wfbn/foodbank/donationpoint_openinghours.njk
+msgid "Friday"
+msgstr "Dydd Gwener"
+
+#. Day name from a donation point's opening hours, passed to _() at render time
+#: templates/wfbn/foodbank/donationpoint_openinghours.njk
+msgid "Saturday"
+msgstr "Dydd Sadwrn"
+
+#. Day name from a donation point's opening hours, passed to _() at render time
+#: templates/wfbn/foodbank/donationpoint_openinghours.njk
+msgid "Sunday"
+msgstr "Dydd Sul"
+
 #~ msgid ""
 #~ "Register a food bank to be included in our database and allow users to "
 #~ "find you and what you need."
