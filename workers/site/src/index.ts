@@ -622,6 +622,26 @@ app.get("/write/to/:slug/email/done/", writeDone);
 app.get("/what-food-banks-need/", (c) => c.redirect("/needs/", 302));
 app.get("/wp-login.php", (c) => c.redirect("https://www.youtube.com/watch?v=dQw4w9WgXcQ", 302));
 
+// Google Ads display paths. A search ad shows a made-up path after the
+// domain (givefood.org.uk/food-banks/needs), and anyone who types that in
+// should still land where the ad's own final URL goes. One entry per path
+// used in the Ad Grants account; add the path here when an ad gets a new
+// one, and to the list in routes/public/adDisplayPaths.test.ts. 302, not
+// 301, so the target can move with the ad. The unslashed forms reach these
+// through lib/appendSlash.ts.
+const AD_DISPLAY_PATHS: Readonly<Record<string, string>> = {
+  "/food-banks/needs/": "/",
+  "/food-banks/near-you/": "/",
+  "/donate-food/near-you/": "/",
+  "/christmas/donations/": "/",
+  "/food-banks/n-ireland/": "/northern-ireland/",
+  "/scotland/food-banks/": "/scotland/",
+  "/wales/food-banks/": "/wales/",
+};
+for (const [path, target] of Object.entries(AD_DISPLAY_PATHS)) {
+  app.get(path, (c) => c.redirect(target, 302));
+}
+
 // OUT OF SCOPE -- 404, not 501, for the same reason /needs/at/place/ and
 // /dumps are: nothing is coming, so "not implemented" would be a standing
 // lie to every crawler that asks.
