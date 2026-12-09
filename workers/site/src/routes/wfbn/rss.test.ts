@@ -886,11 +886,11 @@ describe("the channel header, and the domain every URL is built from", () => {
   it("names the channel with the locale-aware full name, in the title, the description and an empty feed", async () => {
     const cy = await body("/cy/needs/at/caerdydd/rss.xml");
     expect(channel(cy, "title")).toBe("Pantri Bwyd Bae Caerdydd");
-    expect(channel(cy, "description")).toBe("News &amp; donation requests from Pantri Bwyd Bae Caerdydd");
+    expect(channel(cy, "description")).toBe("Newyddion a cheisiadau am roddion: Pantri Bwyd Bae Caerdydd");
 
     const gd = await body("/gd/needs/at/caerdydd/rss.xml");
     expect(channel(gd, "title")).toBe("Banca-bìdh Caerdydd");
-    expect(channel(gd, "description")).toBe("News &amp; donation requests from Banca-bìdh Caerdydd");
+    expect(channel(gd, "description")).toBe("Naidheachdan is iarrtasan airson tabhartasan: Banca-bìdh Caerdydd");
 
     // ga ignores alt_name and appends the English word, exactly as en does.
     expect(channel(await body("/ga/needs/at/caerdydd/rss.xml"), "title")).toBe("Caerdydd Foodbank");
@@ -949,30 +949,22 @@ describe("locales: what translates, what does not, and the lookup that pays for 
     expect(await body("/gd/needs/rss.xml")).toContain("2 nithean a chaidh iarraidh aig Banca-bìdh Caerdydd");
   });
 
-  // SUSPECT: THE CHANNEL DESCRIPTION NEVER TRANSLATES. Neither
-  // "News & donation requests from " nor "UK food banks" has a msgstr in any
-  // of the three catalogues, so translate() falls back to the msgid and a
-  // Welsh subscriber's reader shows an English channel description above
-  // Welsh item titles.
-  //
-  // This is a CATALOGUE gap rather than a code defect, and the same gap exists
-  // in Django's own catalogues: locale/{cy,ga,gd}/LC_MESSAGES/django.po each
-  // carry "items requested at" (cy:605, ga:609, gd:610) and NONE of the three
-  // carries either of these two msgids (grepped, zero matches each). So the
-  // port is faithful. Recorded here because the natural "fix" is to add it to
-  // the .po -- which is a translation job, not a code change, and this test
-  // will go red the day someone does it.
-  //
-  // Note also that the port's msgid carries a RAW ampersand where Django's
-  // template writes `{% trans "News &amp; donation requests from " %}` -- a
-  // different msgid, which is part of why neither catalogue matches. What
-  // Django's autoescape then does with that pre-escaped string is not settled
-  // here: no Python was run.
-  it("SUSPECT: leaves the channel title and description in English in every locale", async () => {
+  // THE CHANNEL DESCRIPTION TRANSLATES; THE TITLE STAYS "Give Food". Both
+  // halves of the description ("News & donation requests from " and "UK food
+  // banks") have a msgstr in all three catalogues. The translations use a
+  // colon ("...: Banciau bwyd y DU") rather than a preposition, so a food
+  // bank's name after it never needs a mutation. Django's catalogues never
+  // carried these two msgids, so this is ahead of the old site on purpose.
+  it("translates the channel description, and keeps the brand as the title, in every locale", async () => {
+    const expected: Record<string, string> = {
+      cy: "Newyddion a cheisiadau am roddion: Banciau bwyd y DU",
+      ga: "Nuacht agus iarratais ar shíntiúis: Bainceanna bia na Ríochta Aontaithe",
+      gd: "Naidheachdan is iarrtasan airson tabhartasan: Bancaichean bìdh na RA",
+    };
     for (const locale of ["cy", "ga", "gd"]) {
       const xml = await body(`/${locale}/needs/rss.xml`);
       expect(channel(xml, "title")).toBe("Give Food");
-      expect(channel(xml, "description")).toBe("News &amp; donation requests from UK food banks");
+      expect(channel(xml, "description")).toBe(expected[locale]);
     }
   });
 
