@@ -374,7 +374,7 @@ describe("the rendered table", () => {
     expect(table(await page())).toBe(
       '<table class="table is-narrow is-fullwidth">\n' +
         "            <tr>\n" +
-        "                <th>Foodbank</th>\n" +
+        "                <th>Food bank</th>\n" +
         "                <th>Excess</th>\n" +
         "                <th>Found</th>\n" +
         "            </tr>\n" +
@@ -403,7 +403,7 @@ describe("the rendered table", () => {
     expect(table(html)).toBe(
       '<table class="table is-narrow is-fullwidth">\n' +
         "            <tr>\n" +
-        "                <th>Foodbank</th>\n" +
+        "                <th>Food bank</th>\n" +
         "                <th>Excess</th>\n" +
         "                <th>Found</th>\n" +
         "            </tr>\n" +

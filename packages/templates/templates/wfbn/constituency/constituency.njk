@@ -84,7 +84,7 @@
                       {% endif %}
                     {% elif foodbank.get_change_text == "Facebook" %}
                       {% if foodbank.facebook_page %}
-                        {% blocktrans %}Check the foodbank's {% endblocktrans %}
+                        {% blocktrans %}Check the food bank's {% endblocktrans %}
                         <a href="https://www.facebook.com/{{ foodbank.facebook_page }}?ref=givefood.org.uk">{% blocktrans %}Facebook page{% endblocktrans %}</a>
                         {% blocktrans %} for what they need{% endblocktrans %}
                       {% else %}

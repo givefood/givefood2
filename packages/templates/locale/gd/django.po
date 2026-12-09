@@ -116,7 +116,7 @@ msgstr "Post-d"
 
 #: gfwfbn/templates/wfbn/constituency/constituency.html:90
 #: gfwfbn/templates/wfbn/index.html:121 gfwfbn/templates/wfbn/index.html:221
-msgid "Check the foodbank's "
+msgid "Check the food bank's "
 msgstr "Thoir sùil air a’ bhanca-bìdh"
 
 #: gfwfbn/templates/wfbn/constituency/constituency.html:91
@@ -441,7 +441,7 @@ msgid "Get WhatsApp updates"
 msgstr "Faigh ùrachaidhean WhatsApp"
 
 #: gfwfbn/templates/wfbn/foodbank/index.html:70
-msgid "You can find out what is needed on the foodbank's Facebook page:"
+msgid "You can find out what is needed on the food bank's Facebook page:"
 msgstr ""
 "Gheibh sibh a-mach dè a tha a dhìth air duilleag Facebook a’ bhanca-bìdh:"
 
@@ -539,7 +539,7 @@ msgstr "e.g. EH12 5PJ no Glasgow"
 
 #: gfwfbn/templates/wfbn/index.html:67
 #, python-format
-msgid "Foodbanks in %(location)s"
+msgid "Food banks in %(location)s"
 msgstr "Bancaichean bìdh ann an %(location)s"
 
 #: gfwfbn/templates/wfbn/index.html:68
@@ -1001,7 +1001,7 @@ msgid "Apr"
 msgstr "Giblean"
 
 #: givefood/templates/public/about_us.html:56
-msgid "First test grocery deliveries to foodbanks"
+msgid "First test grocery deliveries to food banks"
 msgstr "A’ chiad deuchainn air lìbhrigeadh grosaireachd gu bancaichean bìdh"
 
 #: givefood/templates/public/about_us.html:59
@@ -1072,7 +1072,7 @@ msgid "Nov"
 msgstr "Samhain"
 
 #: givefood/templates/public/about_us.html:84
-msgid "Started monitoring foodbank item excess in addition to shortages"
+msgid "Started monitoring food bank item excess in addition to shortages"
 msgstr ""
 "Thòisich iad a’ cumail sùil air cus stuthan banca-bìdh a bharrachd air "
 "gainnead"
@@ -1238,10 +1238,6 @@ msgstr "Sgrìobh chun BP agad"
 #: givefood/templates/public/page.html:59
 msgid "English"
 msgstr "Beurla"
-
-#: givefood/templates/public/country.html:52
-msgid "Register a foodbank"
-msgstr "Clàraich banca bìdh"
 
 #: givefood/templates/public/country.html:56
 #: givefood/templates/public/index.html:55
