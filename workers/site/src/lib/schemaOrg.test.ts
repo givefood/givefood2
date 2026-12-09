@@ -477,7 +477,7 @@ describe("buildFoodbankSchemaOrg", () => {
       );
       const ni = buildFoodbankSchemaOrg(foodbankFixture({ country: "Northern Ireland", charity_number: "NIC101234" }), FULL_NAME);
       // charityRegisterUrl strips the "NIC" prefix for the CCNI register.
-      expect(ni.sameAs).toContain("https://www.charitycommissionni.org.uk/charity-details/?regId=101234");
+      expect(ni.sameAs).toContain("https://www.charitycommissionni.org.uk/charity-search/charity-details-page/?regId=101234");
     });
 
     it("omits the register link when the country has no register URL, rather than pushing null", () => {
