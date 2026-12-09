@@ -88,9 +88,9 @@ const MSGID = "Use Give Food's tool to find what food banks near you are request
 // exactly, which is the parity claim worth making: the port's catalogues
 // carry Django's translations, not new ones.
 const TRANSLATED: Record<string, string> = {
-  cy: "Defnyddiwch offeryn Give Food i ddarganfod pa fanciau bwyd yn eich ardal chi y mae'n gofyn iddynt fod wedi'u rhoi",
-  ga: "Bain úsáid as uirlis Give Food chun a fháil amach cé na bainc bia in aice leat atá ag iarraidh go ndéanfaí deontas orthu",
-  gd: "Cleachd inneal Give Food gus faighinn a-mach dè na bancaichean bìdh faisg ort a tha ag iarraidh a thoirt seachad",
+  cy: "Defnyddiwch declyn Give Food i weld beth mae banciau bwyd yn eich ardal yn gofyn amdano",
+  ga: "Bain úsáid as uirlis Give Food chun a fháil amach cad atá á iarraidh mar shíntiúis ag bainc bia in aice leat",
+  gd: "Cleachd inneal Give Food gus faighinn a-mach dè tha a dhìth air bancaichean bìdh faisg ort",
 };
 
 // givefood/views.py:857-897, transcribed field by field. This is the

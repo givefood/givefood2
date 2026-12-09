@@ -132,9 +132,9 @@ describe("loadCatalogue: the three translated catalogues", () => {
   // would still return "an object with translations in it" for ga and gd,
   // and every shape-only assertion would pass while Irish readers got Welsh.
   it("returns that language's own translations, not another's", async () => {
-    expect((await loadCatalogue("cy"))["Home"]).toBe("Cartref");
+    expect((await loadCatalogue("cy"))["Home"]).toBe("Hafan");
     expect((await loadCatalogue("ga"))["Home"]).toBe("Baile");
-    expect((await loadCatalogue("gd"))["Home"]).toBe("Dachaidh");
+    expect((await loadCatalogue("gd"))["Home"]).toBe("Dachaigh");
   });
 
   it("carries the multi-word strings too, not just the one-word labels", async () => {
@@ -196,7 +196,7 @@ describe("loadCatalogue: the module-scope cache", () => {
     const fresh = await import("./i18n");
     const first = await fresh.loadCatalogue("cy");
     expect(await fresh.loadCatalogue("cy")).toBe(first);
-    expect(first["Home"]).toBe("Cartref");
+    expect(first["Home"]).toBe("Hafan");
   });
 
   // Two concurrent requests for the same cold locale both miss the cache
@@ -233,20 +233,20 @@ describe("loadCatalogue: the module-scope cache", () => {
       // this file, and vitest gives no per-test module isolation.
       catalogue["Home"] = original!;
     }
-    expect((await loadCatalogue("gd"))["Home"]).toBe("Dachaidh");
+    expect((await loadCatalogue("gd"))["Home"]).toBe("Dachaigh");
   });
 });
 
 describe("translate: catalogue lookup", () => {
   it("returns the translation when the msgid is in the catalogue", () => {
-    expect(translate({ Home: "Cartref" }, "Home")).toBe("Cartref");
+    expect(translate({ Home: "Hafan" }, "Home")).toBe("Hafan");
   });
 
   // The gettext contract, and the reason a missing translation is invisible
   // to an English reader: the msgid IS the English string, so falling
   // through renders a correct page in the wrong language.
   it("falls through to the msgid when the catalogue has no entry", () => {
-    expect(translate({ Home: "Cartref" }, "Donate")).toBe("Donate");
+    expect(translate({ Home: "Hafan" }, "Donate")).toBe("Donate");
   });
 
   // gettext's own behaviour for an untranslated entry, kept explicitly
@@ -307,9 +307,9 @@ describe("translate: %(name)s interpolation", () => {
   // which is the entire reason gettext uses named rather than positional
   // placeholders. Real cy entry from locale/cy/django.po.
   it("substitutes into the msgstr, at the msgstr's own placeholder position", () => {
-    const catalogue = { "Food banks in %(constituency_name)s": "Banciau bwyd yn %(constituency_name)s" };
+    const catalogue = { "Food banks in %(constituency_name)s": "Banciau bwyd yn etholaeth %(constituency_name)s" };
     expect(translate(catalogue, "Food banks in %(constituency_name)s", { constituency_name: "Ceredigion" })).toBe(
-      "Banciau bwyd yn Ceredigion",
+      "Banciau bwyd yn etholaeth Ceredigion",
     );
   });
 
@@ -483,7 +483,7 @@ describe("the msgids production actually asks for", () => {
     const straight = "Use Give Food's tool to find what food banks near you are requesting to have donated";
     const curly = "Use Give Food’s tool to find what food banks near you are requesting to have donated";
     expect(translate(catalogue, straight)).toBe(
-      "Defnyddiwch offeryn Give Food i ddarganfod pa fanciau bwyd yn eich ardal chi y mae'n gofyn iddynt fod wedi'u rhoi",
+      "Defnyddiwch declyn Give Food i weld beth mae banciau bwyd yn eich ardal yn gofyn amdano",
     );
     expect(translate(catalogue, curly)).toBe(curly);
   });

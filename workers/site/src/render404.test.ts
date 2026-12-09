@@ -437,10 +437,10 @@ describe("render404 -- the language of a dead link", () => {
   // perfectly and says nothing about having failed.
   const TRANSLATIONS = {
     cy: {
-      headline: "404 - Heb ei Ganfod",
+      headline: "404 - Heb ei ganfod",
       apology:
         "Mae&#39;n ddrwg gennym, ni allwn ddod o hyd i&#39;r dudalen honno. Efallai ei bod wedi&#39;i thynnu neu efallai eich bod wedi nodi URL anghywir.",
-      homepage: "Hafanddalen",
+      homepage: "Hafan",
     },
     ga: {
       headline: "404 - Níor aimsíodh",
@@ -485,12 +485,12 @@ describe("render404 -- the language of a dead link", () => {
   it("keeps 404.njk's hardcoded links English even on a translated page", async () => {
     // Django's 404.html hardcodes href="/" and href="/needs/", so the LINK
     // TEXT translates and the DESTINATION does not: a Welsh visitor is offered
-    // "Hafanddalen" pointing at the English homepage, while the logo directly
+    // "Hafan" pointing at the English homepage, while the logo directly
     // above it goes through url('index') and points at /cy/. Faithfully
     // ported, and asserted so that nobody "fixes" one half of it by accident.
     const html = await body("/cy/no-such-page/");
     expect(bodyLinks(html)).toEqual([
-      "/|Hafanddalen",
+      "/|Hafan",
       "/needs/|Dod o hyd i&#39;r hyn sydd ei angen ar fanciau bwyd",
       "mailto:mail@givefood.org.uk|mail@givefood.org.uk",
     ]);
@@ -628,7 +628,7 @@ describe("render404 -- what reaches this page and what must not", () => {
     // English page would be a real regression and an easy one to miss.
     const cases: Array<[string, string]> = [
       ["/needs/at/place/devon/exeter/", "404 - Not Found"],
-      ["/cy/needs/at/place/devon/exeter/", "404 - Heb ei Ganfod"],
+      ["/cy/needs/at/place/devon/exeter/", "404 - Heb ei ganfod"],
       ["/dumps/", "404 - Not Found"],
       ["/dumps/2026/all.json", "404 - Not Found"],
       ["/sitemap_places.xml", "404 - Not Found"],
@@ -707,7 +707,7 @@ describe("render404 -- called directly", () => {
       pathAfterPrefix: "/no-such-page/",
       requestStartTime: performance.now(),
     });
-    expect(html).toContain("<h1>404 - Heb ei Ganfod</h1>");
+    expect(html).toContain("<h1>404 - Heb ei ganfod</h1>");
     expect(html).toContain('<html lang="cy">');
     // The canonical still comes from the request path, unprefixed -- proving
     // the two really are independent inputs rather than one derived from the
@@ -802,7 +802,7 @@ describe("render404 -- called directly", () => {
     const res = await harness.fetch(new Request(`${ORIGIN}/cy/no-such-page/`), env(), execCtx);
     expect(res.status).toBe(404);
     const html = await res.text();
-    expect(html).toContain("<h1>404 - Heb ei Ganfod</h1>");
+    expect(html).toContain("<h1>404 - Heb ei ganfod</h1>");
     expect(html).toMatch(/⏱️ Took \d+ms/);
   });
 });

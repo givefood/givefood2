@@ -414,7 +414,7 @@ describe("the language it renders in", () => {
     const ga = await page(`/ga${REFUSED}`);
     expect(ga).toContain("<h1>403 - Toirmiscthe</h1>");
     expect(ga).toContain(
-      "<p>Tá brón orainn, ach tá rud éigin imithe amú ansin agus ní féidir linn an leathanach sin a sheirbheáil. Tá an earráid seo logáilte agus féachfaimid uirthi.</p>",
+      "<p>Tá brón orainn, chuaigh rud éigin mícheart agus ní féidir linn an leathanach sin a thaispeáint. Tá an earráid logáilte agus fiosróimid í.</p>",
     );
 
     const gd = await page(`/gd${REFUSED}`);

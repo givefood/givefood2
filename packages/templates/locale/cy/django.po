@@ -41,7 +41,7 @@ msgstr "Dympiau"
 #: gfwfbn/templates/wfbn/foodbank/updates.html:40
 #: givefood/templates/public/page.html:56
 msgid "Home"
-msgstr "Cartref"
+msgstr "Hafan"
 
 #: gfdumps/templates/gfdumps/dumps.html:67
 msgid "Date"
@@ -66,7 +66,7 @@ msgstr "Etholaethau"
 #: gfwfbn/templates/wfbn/constituency/constituency.html:48
 #, python-format
 msgid "Food banks in %(constituency_name)s"
-msgstr "Banciau bwyd yn %(constituency_name)s"
+msgstr "Banciau bwyd yn etholaeth %(constituency_name)s"
 
 #: gfwfbn/templates/wfbn/constituency/constituency.html:58
 #, python-format
@@ -80,7 +80,7 @@ msgstr "sy'n Llefarydd Tŷ'r Cyffredin."
 #: gfwfbn/templates/wfbn/constituency/constituency.html:62
 #, python-format
 msgid "of the %(mp_party)s party."
-msgstr "o blaid %(mp_party)s."
+msgstr "o'r blaid %(mp_party)s."
 
 #: gfwfbn/templates/wfbn/constituency/constituency.html:65
 msgid "Write"
@@ -93,7 +93,7 @@ msgid ""
 "Here is what they are requesting to have donated."
 msgstr ""
 "Mae'r banciau bwyd canlynol yn gweithredu yn etholaeth "
-"%(constituency_name)s. Dyma beth maen nhw'n gofyn i'w rhoi."
+"%(constituency_name)s. Dyma beth maen nhw'n gofyn amdano."
 
 #: gfwfbn/templates/wfbn/constituency/constituency.html:75
 #, python-format
@@ -130,20 +130,20 @@ msgstr "am yr hyn sydd ei angen arnyn nhw"
 
 #: gfwfbn/templates/wfbn/constituency/constituency.html:111
 msgid "Nearby Constituencies"
-msgstr "Etholaethau Cyfagos"
+msgstr "Etholaethau cyfagos"
 
 #: gfwfbn/templates/wfbn/constituency/index.html:32
 #: gfwfbn/templates/wfbn/constituency/index.html:36
 msgid "Parliamentary Constituencies"
-msgstr "Etholaethau Seneddol"
+msgstr "Etholaethau seneddol"
 
 #: gfwfbn/templates/wfbn/constituency/index.html:42
 msgid ""
 "Find which food banks operate in your parliamentary constituency, then "
 "donate or take action."
 msgstr ""
-"Darganfyddwch pa fanciau bwyd sy'n gweithredu yn eich etholaeth seneddol, "
-"yna cyfrannwch neu gweithredwch."
+"Dewch o hyd i'r banciau bwyd sy'n gweithredu yn eich etholaeth seneddol, "
+"yna cyfrannwch neu weithredwch."
 
 #: gfwfbn/templates/wfbn/constituency/index.html:46
 msgid "Sorry, we didn't recognise this postcode. Could you try again?"
@@ -157,7 +157,7 @@ msgstr "Chwilio yn ôl cod post"
 
 #: gfwfbn/templates/wfbn/constituency/index.html:51
 msgid "Postcode"
-msgstr "Côd Post"
+msgstr "Cod post"
 
 #: gfwfbn/templates/wfbn/constituency/index.html:52
 #: gfwfbn/templates/wfbn/index.html:64 gfwfbn/templates/wfbn/index.html:195
@@ -247,7 +247,7 @@ msgstr ""
 
 #: gfwfbn/templates/wfbn/foodbank/donationpoint.html:67
 msgid "Here they are requesting to have donated..."
-msgstr "Yma maen nhw'n gofyn am gyfrannu..."
+msgstr "Dyma beth maen nhw'n gofyn amdano..."
 
 #: gfwfbn/templates/wfbn/foodbank/donationpoint.html:75
 #: gfwfbn/templates/wfbn/foodbank/index.html:78
@@ -261,15 +261,15 @@ msgstr "Oriau agor"
 
 #: gfwfbn/templates/wfbn/foodbank/donationpoint.html:91
 msgid "Only accepts in-store purchases as donations"
-msgstr "Dim ond fel rhoddion y mae'n derbyn pryniannau yn y siop"
+msgstr "Dim ond nwyddau a brynwyd yn y siop y mae'n eu derbyn fel rhoddion"
 
 #: gfwfbn/templates/wfbn/foodbank/donationpoint.html:92
 msgid ""
 "Although, sometimes you can add items marked as not from the store. Best to "
 "check."
 msgstr ""
-"Er, weithiau gallwch ychwanegu eitemau sydd wedi'u nodi fel rhai nad ydynt "
-"o'r siop. Gorau i wirio."
+"Serch hynny, weithiau gallwch ychwanegu eitemau nad ydynt o'r siop. Gwell "
+"holi'n gyntaf."
 
 #: gfwfbn/templates/wfbn/foodbank/donationpoint.html:97
 msgid "Wheelchair accessible"
@@ -290,14 +290,14 @@ msgstr "Gall oriau amrywio oherwydd"
 #: gfwfbn/templates/wfbn/foodbank/donationpoints.html:58
 #: gfwfbn/templates/wfbn/foodbank/locations.html:61
 msgid "Main"
-msgstr "Prif"
+msgstr "Prif gyfeiriad"
 
 #: gfwfbn/templates/wfbn/foodbank/donationpoints.html:66
 #: gfwfbn/templates/wfbn/foodbank/index.html:152
 #: gfwfbn/templates/wfbn/foodbank/location.html:142
 #: gfwfbn/templates/wfbn/foodbank/locations.html:70
 msgid "Delivery"
-msgstr "Danfoniadau"
+msgstr "Cyfeiriad danfon"
 
 #: gfwfbn/templates/wfbn/foodbank/includes/charitynetwork.html:6
 #, python-format
@@ -305,7 +305,7 @@ msgid ""
 "Charity Registration <a href=\"%(charity_url)s\" "
 "id=\"charity_link\">%(charity_number)s</a>"
 msgstr ""
-"Cofrestru Elusen <a href=\"%(charity_url)s\" "
+"Rhif elusen gofrestredig <a href=\"%(charity_url)s\" "
 "id=\"charity_link\">%(charity_number)s</a>"
 
 #: gfwfbn/templates/wfbn/foodbank/includes/charitynetwork.html:8
@@ -323,7 +323,7 @@ msgstr "yn elusen gofrestredig yn Lloegr &amp; Cymru"
 #: givefood/templates/public/index.html:50
 #: givefood/templates/public/page.html:61
 msgid "Donate"
-msgstr "Cefnogi"
+msgstr "Cyfrannu"
 
 #: gfwfbn/templates/wfbn/foodbank/includes/ctas.html:6
 msgid "Food, money or your time"
@@ -398,7 +398,7 @@ msgstr ""
 
 #: gfwfbn/templates/wfbn/foodbank/includes/subscribe.html:37
 msgid "Have this web browser notify when the shopping list changes"
-msgstr "Cael y porwr gwe hwn i hysbysu pan fydd y rhestr siopa yn newid"
+msgstr "Cael hysbysiad yn y porwr hwn pan fydd y rhestr siopa'n newid"
 
 #: gfwfbn/templates/wfbn/foodbank/includes/subscribe.html:39
 msgid "Get browser notifications"
@@ -494,7 +494,7 @@ msgstr ""
 
 #: gfwfbn/templates/wfbn/index.html:10
 msgid "What Food Banks Need"
-msgstr "Beth sydd ei angen ar Fanciau Bwyd"
+msgstr "Beth sydd ei angen ar fanciau bwyd"
 
 #: gfwfbn/templates/wfbn/index.html:11 gfwfbn/templates/wfbn/index.html:12
 #: givefood/views.py:736
@@ -502,8 +502,8 @@ msgid ""
 "Use Give Food's tool to find what food banks near you are requesting to have "
 "donated"
 msgstr ""
-"Defnyddiwch offeryn Give Food i ddarganfod pa fanciau bwyd yn eich ardal chi "
-"y mae'n gofyn iddynt fod wedi'u rhoi"
+"Defnyddiwch declyn Give Food i weld beth mae banciau bwyd yn eich ardal yn "
+"gofyn amdano"
 
 #: gfwfbn/templates/wfbn/index.html:14
 msgid "Map of UK food banks"
@@ -511,7 +511,7 @@ msgstr "Map o fanciau bwyd y DU"
 
 #: gfwfbn/templates/wfbn/index.html:32 gfwfbn/templates/wfbn/index.html:40
 msgid "Find Food Banks To Help"
-msgstr "Dod o hyd i Fanciau Bwyd i Helpu"
+msgstr "Dod o hyd i fanciau bwyd i'w helpu"
 
 #: gfwfbn/templates/wfbn/index.html:35 gfwfbn/templates/wfbn/index.html:38
 msgid "food banks"
@@ -536,7 +536,7 @@ msgstr "e.e. EX4 6PX neu Sheffield"
 #: gfwfbn/templates/wfbn/index.html:67
 #, python-format
 msgid "Food banks in %(location)s"
-msgstr "Banciau bwyd yn %(location)s"
+msgstr "Banciau bwyd ger %(location)s"
 
 #: gfwfbn/templates/wfbn/index.html:68
 #, python-format
@@ -544,8 +544,8 @@ msgid ""
 "Find a food bank near %(location)s, see what they need and how you can help "
 "by donating or volunteering."
 msgstr ""
-"Dewch o hyd i fanc bwyd ger %(location)s, gweld beth sydd ei angen arnynt a "
-"sut gallwch chi helpu trwy roi neu wirfoddoli."
+"Dewch o hyd i fanc bwyd ger %(location)s, gwelwch beth sydd ei angen arnyn "
+"nhw a sut gallwch chi helpu trwy gyfrannu neu wirfoddoli."
 
 #: gfwfbn/templates/wfbn/index.html:72
 msgid "Sorry, we couldn't use that location. Is it inside the United Kingdom?"
@@ -584,7 +584,7 @@ msgstr "Ar gyfer <a href=\"%(foodbank_url)s\">%(foodbank_name)s</a>"
 #: gfwfbn/templates/wfbn/index.html:161
 msgid "Sorry. We don't know what's needed here, please contact the food bank"
 msgstr ""
-"Mae'n ddrwg gennyf. Nid ydym yn gwybod beth sydd ei angen yma, cysylltwch "
+"Mae'n ddrwg gennym. Dydyn ni ddim yn gwybod beth sydd ei angen yma, cysylltwch "
 "â'r banc bwyd"
 
 #: gfwfbn/templates/wfbn/index.html:178
@@ -627,7 +627,7 @@ msgstr "Cig tun"
 
 #: givefood/const/item_types.py:6
 msgid "Tinned Vegetarian"
-msgstr "Llysieuol tun"
+msgstr "Bwyd llysieuol tun"
 
 #: givefood/const/item_types.py:7
 msgid "Tinned Pasta"
@@ -744,7 +744,7 @@ msgstr "Llysiau"
 
 #: givefood/const/item_types.py:31
 msgid "Instant Mash"
-msgstr "Stwns sydyn"
+msgstr "Tatws stwnsh sydyn"
 
 #: givefood/const/item_types.py:32
 msgid "Dessert"
@@ -784,7 +784,7 @@ msgstr "Sebon"
 
 #: givefood/const/item_types.py:38
 msgid "Dental"
-msgstr "Deintyddol"
+msgstr "Gofal dannedd"
 
 #: givefood/const/item_types.py:39
 msgid "Deodorant"
@@ -817,7 +817,7 @@ msgstr "Cewynnau"
 
 #: givefood/const/item_types.py:45
 msgid "Wipes"
-msgstr "Clytiau gwlyb"
+msgstr "Cadachau gwlyb"
 
 #: givefood/const/item_types.py:46
 msgid "Kitchen Roll"
@@ -865,14 +865,13 @@ msgid ""
 "Sorry, something has gone wrong there and we can't serve that page. This "
 "error has been logged and we'll look into it."
 msgstr ""
-"Mae'n ddrwg gennym, mae rhywbeth wedi mynd o'i le yno ac ni allwn "
-"wasanaethu'r dudalen honno. Mae'r gwall hwn wedi'i gofnodi a byddwn yn "
-"edrych arno."
+"Mae'n ddrwg gennym, mae rhywbeth wedi mynd o'i le yno ac ni allwn ddangos y "
+"dudalen honno. Mae'r gwall hwn wedi'i gofnodi a byddwn yn ymchwilio iddo."
 
 #: givefood/templates/403.html:28 givefood/templates/404.html:28
 #: givefood/templates/500.html:28
 msgid "Homepage"
-msgstr "Hafanddalen"
+msgstr "Hafan"
 
 #: givefood/templates/403.html:29 givefood/templates/404.html:29
 #: givefood/templates/500.html:29
@@ -881,7 +880,7 @@ msgstr "Dod o hyd i'r hyn sydd ei angen ar fanciau bwyd"
 
 #: givefood/templates/404.html:4 givefood/templates/404.html:19
 msgid "404 - Not Found"
-msgstr "404 - Heb ei Ganfod"
+msgstr "404 - Heb ei ganfod"
 
 #: givefood/templates/404.html:25
 msgid ""
@@ -958,7 +957,7 @@ msgstr ""
 "                <p>Mae Give Food yn elusen yn y DU sy'n defnyddio data i "
 "amlygu ansicrwydd bwyd lleol a strwythurol, yna'n darparu offer i helpu i'w "
 "liniaru.</p><p> Rydym yn rhedeg yr unig <a href=\"/needs/\">gronfa ddata "
-"gyhoeddus genedlaethol o fanciau bwyd</a> , gan olrhain mewn amser real yr "
+"gyhoeddus genedlaethol o fanciau bwyd</a>, gan olrhain mewn amser real yr "
 "hyn maen nhw'n gofyn am ei gael wedi'i roi.</p><p> Gan weithio gydag "
 "amrywiaeth eang o sefydliadau cyhoeddus a phreifat, gan gynnwys llawer o "
 "elusennau eraill, rydym yn rhannu ein data gyda miliynau o ddefnyddwyr bob "
@@ -969,7 +968,7 @@ msgstr ""
 "sefydliadau lleddfu ansicrwydd bwyd lleol gan gyflenwi cannoedd o dunelli o "
 "gyflenwadau hanfodol.</p><p> Er enghraifft, yn ystod y pandemig fe wnaethon "
 "ni ddanfon <a href=\"/2020/#ppe-supplies\">1.2 miliwn o eitemau o PPE</a> i "
-"helpu i gadw banciau bwyd o Penzance i Lerwick mor ddiogel â phosibl wrth "
+"helpu i gadw banciau bwyd o Benzance i Lerwick mor ddiogel â phosibl wrth "
 "barhau i gefnogi eu cymunedau.</p><p> Rydym yn helpu'r cyhoedd i weithredu "
 "ar ansicrwydd bwyd drwy ddefnyddio ein data i ddangos pa fanciau bwyd sydd "
 "yn eu hetholaeth seneddol, a darparu <a href=\"/write/\">teclyn i anfon e-"
@@ -981,7 +980,7 @@ msgstr ""
 "1188192#finances\">chyfrifon</a> ac <a href=\"/annual-reports/\">adroddiadau "
 "blynyddol</a> ar gael i'w gweld.</p><p> Mae croeso i chi gysylltu â ni gydag "
 "unrhyw awgrymiadau, sylwadau, beirniadaeth neu anogaeth.</p><p> "
-"<em>Ymddiriedolwyr Rhoi Bwyd</em></p><p> <a "
+"<em>Ymddiriedolwyr Give Food</em></p><p> <a "
 "href=\"mailto:mail@givefood.org.uk\">mail@givefood.org.uk</a></p>\n"
 "\n"
 "            "
@@ -1001,7 +1000,7 @@ msgstr "Meh"
 
 #: givefood/templates/public/about_us.html:60
 msgid "Formed Give Food"
-msgstr "Ffurfiwyd Rhoi Bwyd"
+msgstr "Sefydlu Give Food"
 
 #: givefood/templates/public/about_us.html:63
 msgid "Jan"
@@ -1036,8 +1035,8 @@ msgid ""
 "Open sourced <a href=\"https://github.com/givefood/\">much of our code and "
 "versioned data</a>"
 msgstr ""
-"Mae <a href=\"https://github.com/givefood/\">llawer o'n cod a'n data wedi'u "
-"fersiynu</a> yn ffynhonnell agored"
+"Rhyddhau <a href=\"https://github.com/givefood/\">llawer o'n cod a'n data "
+"fersiynol</a> fel ffynhonnell agored"
 
 #: givefood/templates/public/about_us.html:75
 msgid "Oct"
@@ -1063,7 +1062,7 @@ msgstr "Tach"
 
 #: givefood/templates/public/about_us.html:84
 msgid "Started monitoring food bank item excess in addition to shortages"
-msgstr "Dechreuodd fonitro gormod o eitemau banc bwyd yn ogystal â phrinder"
+msgstr "Dechrau monitro gwarged eitemau banciau bwyd yn ogystal â phrinder"
 
 #: givefood/templates/public/about_us.html:87
 #: givefood/templates/public/about_us.html:99
@@ -1075,8 +1074,8 @@ msgid ""
 "Selected to be part of British Library's <a href=\"https://"
 "www.webarchive.org.uk/\">UK Web Archive</a>"
 msgstr ""
-"Wedi'i ddewis i fod yn rhan o <a href=\"https://www.webarchive.org.uk/"
-"\">Archif We'r Llyfrgell Brydeinig yn y DU</a>"
+"Ein dewis i fod yn rhan o <a href=\"https://www.webarchive.org.uk/\">Archif "
+"We y DU</a> y Llyfrgell Brydeinig"
 
 #: givefood/templates/public/about_us.html:92
 msgid "First used AI to augment our data processing"
@@ -1107,8 +1106,8 @@ msgid ""
 "Launched our site in <a href=\"/cy/\">Welsh</a> and <a href=\"/gd/\">Scots "
 "Gaelic</a>"
 msgstr ""
-"Lansiwyd ein gwefan yn <a href=\"/cy/\">y Gymraeg</a> a <a href=\"/gd/"
-"\">Gaeleg yr Alban</a>"
+"Lansio ein gwefan yn <a href=\"/cy/\">Gymraeg</a> ac yn <a "
+"href=\"/gd/\">Gaeleg yr Alban</a>"
 
 #: givefood/templates/public/about_us.html:108
 msgid "Data now includes charity financial information"
@@ -1128,7 +1127,7 @@ msgstr "Gwnaethom ein 1,000fed danfoniad bwyd i fanc bwyd"
 
 #: templates/public/about_us.njk
 msgid "Recorded our 25,000th food bank shopping list"
-msgstr "Cofnodwyd ein 25,000fed rhestr siopa banc bwyd"
+msgstr "Cofnodi ein 25,000fed restr siopa banc bwyd"
 
 #: templates/public/about_us.njk
 msgid "Launched an <a href=\"/api/#mcp\">MCP server</a>"
@@ -1169,7 +1168,7 @@ msgstr "Ailfrandio, adnewyddu, ailysgrifennu &amp; categoreiddio"
 
 #: givefood/templates/public/ar/index.html:34
 msgid "Write to your MP tool, surplus monitoring, data audits"
-msgstr "Ysgrifennwch at eich offeryn AS, monitro gwarged, archwiliadau data"
+msgstr "Teclyn ysgrifennu at eich AS, monitro gwarged, archwiliadau data"
 
 #: givefood/templates/public/ar/index.html:37
 msgid "Data &amp; UX review, dashboards, charity reporting"
@@ -1187,7 +1186,7 @@ msgstr "Dosbarthiadau cychwynnol, Nadolig"
 #: givefood/templates/public/colophon.html:19
 #: givefood/templates/public/page.html:63
 msgid "Colophon"
-msgstr "Colophon"
+msgstr "Coloffon"
 
 #: givefood/templates/public/country.html:9
 #, python-format
@@ -1195,8 +1194,8 @@ msgid ""
 "Find food banks in %(country)s, see what they need and how you can help by "
 "donating or volunteering."
 msgstr ""
-"Dewch o hyd i fanciau bwyd yn %(country)s, gweld beth sydd ei angen arnyn "
-"nhw a sut allwch chi helpu trwy gyfrannu neu wirfoddoli."
+"Dewch o hyd i fanciau bwyd yn %(country)s, gwelwch beth sydd ei angen arnyn "
+"nhw a sut gallwch chi helpu trwy gyfrannu neu wirfoddoli."
 
 #: givefood/templates/public/country.html:13
 #, python-format
@@ -1208,8 +1207,8 @@ msgstr "Banciau bwyd yn %(country)s"
 msgid ""
 "Find food banks in %(country)s, see what they need and how you can help."
 msgstr ""
-"Dewch o hyd i fanciau bwyd yn %(country)s, gweld beth sydd ei angen arnyn "
-"nhw a sut allwch chi helpu."
+"Dewch o hyd i fanciau bwyd yn %(country)s, gwelwch beth sydd ei angen arnyn "
+"nhw a sut gallwch chi helpu."
 
 #: givefood/templates/public/country.html:49
 #: givefood/templates/public/index.html:48
@@ -1230,11 +1229,11 @@ msgstr "Diweddarwyd yn ddiweddar"
 #: givefood/templates/public/country.html:62
 #: givefood/templates/public/index.html:62
 msgid "Most viewed this week"
-msgstr "Edrychwyd arno fwyaf yr wythnos hon"
+msgstr "Y mwyaf poblogaidd yr wythnos hon"
 
 #: givefood/templates/public/donate.html:27
 msgid "To"
-msgstr "At"
+msgstr "I"
 
 #: givefood/templates/public/donate.html:28
 msgid ""
@@ -1258,8 +1257,8 @@ msgid ""
 "Use our tool to find a local food bank and see what they need. Then donate "
 "food, household supplies, toiletries, money or your time."
 msgstr ""
-"Defnyddiwch ein hofferyn i ddod o hyd i fanc bwyd lleol a gweld beth sydd ei "
-"angen arnynt. Yna cyfrannwch fwyd, cyflenwadau cartref, pethau ymolchi, "
+"Defnyddiwch ein teclyn i ddod o hyd i fanc bwyd lleol a gweld beth sydd ei "
+"angen arnyn nhw. Yna cyfrannwch fwyd, nwyddau cartref, nwyddau ymolchi, "
 "arian neu'ch amser."
 
 #: givefood/templates/public/donate.html:34
@@ -1287,14 +1286,14 @@ msgstr ""
 
 #: givefood/templates/public/flag.html:5 givefood/templates/public/flag.html:23
 msgid "Flag something wrong"
-msgstr "Baner rhywbeth o'i le"
+msgstr "Rhoi gwybod am rywbeth o'i le"
 
 #: givefood/templates/public/flag.html:31
 msgid ""
 "Sorry that you've found something wrong. We'll review your report within 24 "
 "hours, usually quicker."
 msgstr ""
-"Mae'n ddrwg gennyf eich bod wedi dod o hyd i rywbeth o'i le. Byddwn yn "
+"Mae'n ddrwg gennym eich bod wedi dod o hyd i rywbeth o'i le. Byddwn yn "
 "adolygu eich adroddiad o fewn 24 awr, fel arfer yn gyflymach."
 
 #: givefood/templates/public/human.html:4
@@ -1303,7 +1302,7 @@ msgstr "Gwiriad dynol"
 
 #: givefood/templates/public/human.html:21
 msgid "Sorry, but we just have to check you are a human..."
-msgstr "Mae'n ddrwg gennym, ond mae'n rhaid i ni wirio eich bod yn ddyn..."
+msgstr "Mae'n ddrwg gennym, ond mae'n rhaid i ni wirio eich bod yn berson go iawn..."
 
 #: givefood/templates/public/includes/appbadges.html:4
 msgid "Download on the App Store"
@@ -1323,7 +1322,7 @@ msgstr "Cymru"
 
 #: givefood/templates/public/includes/country.html:4
 msgid "Scotland"
-msgstr "Alban"
+msgstr "Yr Alban"
 
 #: givefood/templates/public/includes/country.html:5
 msgid "Northern Ireland"
@@ -1361,7 +1360,7 @@ msgstr "Lleoliad"
 
 #: givefood/templates/public/includes/maplegend.html:6
 msgid "Service area"
-msgstr "Ardal gwasanaeth"
+msgstr "Ardal wasanaeth"
 
 #: givefood/templates/public/includes/maplegend.html:7
 msgid "Donation point"
@@ -1369,7 +1368,7 @@ msgstr "Pwynt rhoi"
 
 #: givefood/templates/public/includes/serviceareadisclaimer.html:3
 msgid "Service areas are approximate. You should check with the food bank"
-msgstr "Mae'r ardaloedd gwasanaeth yn fras. Dylech wirio gyda'r banc bwyd"
+msgstr "Brasamcan yw'r ardaloedd gwasanaeth. Dylech wirio gyda'r banc bwyd"
 
 #: givefood/templates/public/index.html:9
 msgid ""
@@ -1394,7 +1393,7 @@ msgid ""
 "how you can help by donating or volunteering."
 msgstr ""
 "Defnyddiwch ein cronfa ddata unigryw i ddod o hyd i fanc bwyd yn eich ymyl, "
-"gweld beth sydd ei angen arnyn nhw a sut allwch chi helpu trwy gyfrannu neu "
+"gweld beth sydd ei angen arnyn nhw a sut gallwch chi helpu trwy gyfrannu neu "
 "wirfoddoli."
 
 #: givefood/templates/public/index.html:51
@@ -1435,7 +1434,7 @@ msgid ""
 "Free websites, entry in our data and open data services to support your "
 "important work."
 msgstr ""
-"Gwefannau am ddim, mynediad i'n data a gwasanaethau data agored i gefnogi "
+"Gwefannau am ddim, cofnod yn ein data a gwasanaethau data agored i gefnogi "
 "eich gwaith pwysig."
 
 #: givefood/templates/public/index.html:133
@@ -1502,7 +1501,7 @@ msgstr "Rhywbeth o'i le ar y dudalen hon?"
 
 #: givefood/templates/public/page.html:46
 msgid "food bank needs viewed this week"
-msgstr "edrych ar anghenion banc bwyd yr wythnos hon"
+msgstr "edrychiad ar anghenion banciau bwyd yr wythnos hon"
 
 #: givefood/templates/public/page.html:49
 msgid "Give Food is a registered charity in England & Wales"
@@ -1514,11 +1513,11 @@ msgstr "Wedi cofrestru gyda'r"
 
 #: givefood/templates/public/page.html:51
 msgid "ICO Data Protection Registration"
-msgstr "ICO Cofrestru Diogelu Data"
+msgstr "Cofrestriad Diogelu Data yr ICO"
 
 #: givefood/templates/public/page.html:58
 msgid "Dashboards"
-msgstr "Byrddau Gwaith"
+msgstr "Dangosfyrddau"
 
 #: givefood/templates/public/page.html:64
 msgid "Privacy policy"
@@ -1551,7 +1550,7 @@ msgstr "munud"
 
 #: givefood/views.py:916
 msgid "Under a minute ago"
-msgstr "O dan funud yn ôl"
+msgstr "Llai na munud yn ôl"
 
 #: givefood/views.py:918
 msgid "ago"

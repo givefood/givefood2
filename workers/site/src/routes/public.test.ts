@@ -685,7 +685,7 @@ describe("publicIndex -- languages", () => {
 
     expect(body).toContain('<html lang="cy">');
     expect(body).toContain("<h2>Diweddarwyd yn ddiweddar</h2>");
-    expect(body).toContain("<h2>Edrychwyd arno fwyaf yr wythnos hon</h2>");
+    expect(body).toContain("<h2>Y mwyaf poblogaidd yr wythnos hon</h2>");
     expect(body).toContain('window.gfMapConfig = {"geojson":"/cy/needs/geo.json","lat":55.4,"lng":-4,"zoom":5,"location_marker":false};');
     expect(body).toContain('<link rel="canonical" href="https://www.givefood.org.uk/cy/">');
     expect(panel(body, "recently-updated")[1]?.href).toBe("/cy/needs/at/salisbury-foodbank/");

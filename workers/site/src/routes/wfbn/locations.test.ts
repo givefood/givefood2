@@ -1425,8 +1425,8 @@ describe("the locale-aware half: full_name, the catalogue and the menu", () => {
 
     expect(html).toContain('<html lang="cy">');
     expect(html).toContain('<li class="is-active"><a href="#" aria-current="page">Lleoliadau</a></li>');
-    expect(html).toContain('<div class="deliveryarea"></div> Ardal gwasanaeth<br>');
-    expect(html).toContain('<p class="serviceareadisclaimer">Mae\'r ardaloedd gwasanaeth yn fras. Dylech wirio gyda\'r banc bwyd</p>');
+    expect(html).toContain('<div class="deliveryarea"></div> Ardal wasanaeth<br>');
+    expect(html).toContain('<p class="serviceareadisclaimer">Brasamcan yw\'r ardaloedd gwasanaeth. Dylech wirio gyda\'r banc bwyd</p>');
   });
 
   // `section` is the only thing distinguishing these two pages' menus, and it

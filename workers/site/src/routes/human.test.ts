@@ -562,7 +562,7 @@ describe("the page the browser is handed", () => {
     const html = await (await post("/cy/human/", { ...SUBSCRIBE, target: "/cy/needs/at/salisbury/updates/subscribe/" })).text();
     expect(html).toContain('<html lang="cy">');
     expect(html).toContain("<title>Gwiriad dynol - Give Food</title>");
-    expect(html).toContain("<p>Mae'n ddrwg gennym, ond mae'n rhaid i ni wirio eich bod yn ddyn...</p>");
+    expect(html).toContain("<p>Mae'n ddrwg gennym, ond mae'n rhaid i ni wirio eich bod yn berson go iawn...</p>");
     expect(html).toContain('<a href="/cy/" class="logo">');
 
     // AND the alternates are still the four /human/ URLs, not /cy/cy/human/.

@@ -210,9 +210,9 @@ describe("render500 through index.ts's app.onError, its only caller", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
 
     const expected = [
-      { locale: "cy", h1: "500 - Gwall Gweinydd Mewnol", homepage: "Hafanddalen" },
-      { locale: "ga", h1: "500 - Earráid Freastalaí Inmheánach", homepage: "Leathanach baile" },
-      { locale: "gd", h1: "500 - Mearachd Frithealaiche a-staigh", homepage: "Duilleag-dhachaigh" },
+      { locale: "cy", h1: "500 - Gwall Gweinydd Mewnol", homepage: "Hafan" },
+      { locale: "ga", h1: "500 - Earráid inmheánach freastalaí", homepage: "Leathanach baile" },
+      { locale: "gd", h1: "500 - Mearachd an fhrithealaiche", homepage: "Duilleag-dhachaigh" },
     ] as const;
 
     for (const { locale, h1, homepage } of expected) {

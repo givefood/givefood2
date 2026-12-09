@@ -97,13 +97,13 @@ describe("parsePoFile: the three real catalogues", () => {
     // passes every count assertion above; these are the actual words on the
     // page. Each triple was read out of the .mo GNU built, so they are also
     // the parity check.
-    expect(cy["Home"]).toBe("Cartref");
+    expect(cy["Home"]).toBe("Hafan");
     expect(ga["Home"]).toBe("Baile");
-    expect(gd["Home"]).toBe("Dachaidh");
+    expect(gd["Home"]).toBe("Dachaigh");
 
     expect(cy["Constituencies"]).toBe("Etholaethau");
-    expect(ga["Constituencies"]).toBe("Dáilcheantair");
-    expect(gd["Constituencies"]).toBe("Sgìrean-taghaidh");
+    expect(ga["Constituencies"]).toBe("Toghcheantair");
+    expect(gd["Constituencies"]).toBe("Roinnean-pàrlamaid");
 
     expect(cy["About us"]).toBe("Amdanom ni");
     expect(ga["About us"]).toBe("Fúinn");
@@ -120,8 +120,8 @@ describe("parsePoFile: the three real catalogues", () => {
     // unescapePoString could plausibly do to a string it mis-bounded -- the
     // placeholder would render literally as "%(constituency_name)s" on the
     // page instead of the constituency's name.
-    expect(cy["Food banks in %(constituency_name)s"]).toBe("Banciau bwyd yn %(constituency_name)s");
-    expect(ga["Food banks in %(constituency_name)s"]).toBe("Bainceanna bia i %(constituency_name)s");
+    expect(cy["Food banks in %(constituency_name)s"]).toBe("Banciau bwyd yn etholaeth %(constituency_name)s");
+    expect(ga["Food banks in %(constituency_name)s"]).toBe("Bainc bia i dtoghcheantar %(constituency_name)s");
     expect(gd["Food banks in %(constituency_name)s"]).toBe("Bancaichean bìdh ann an %(constituency_name)s");
   });
 });
@@ -259,7 +259,7 @@ describe("parsePoFile: multi-line strings from the real catalogues", () => {
     );
 
     const welsh = cy[ABOUT_US_MSGID]!;
-    expect(welsh.length).toBe(1999); // 2141 before the OpenCharities links, same 142 shorter as the msgid above
+    expect(welsh.length).toBe(1998); // 2141 before the OpenCharities links (142 shorter, as the msgid above), then 1 shorter when a stray space before a comma went
     // The Welsh translator collapsed most of the source's whitespace, so the
     // msgstr has 3 newlines where the msgid has 24. Asserted because it is a
     // real difference between the two sides of one entry -- a parser that
@@ -374,8 +374,8 @@ msgstr "Ewch"
     // continuation regex tests the raw line, where a leading quote is still
     // at index 0, so CRLF survives that too. A .po round-tripped through a
     // Windows editor must not silently produce keys ending in \r.
-    const po = 'msgid "Home"\r\nmsgstr "Cartref"\r\n\r\nmsgid "Date"\r\n"s"\r\nmsgstr "Dyddiad"\r\n"au"\r\n';
-    expect(parsePoFile(po)).toEqual({ Home: "Cartref", Dates: "Dyddiadau" });
+    const po = 'msgid "Home"\r\nmsgstr "Hafan"\r\n\r\nmsgid "Date"\r\n"s"\r\nmsgstr "Dyddiad"\r\n"au"\r\n';
+    expect(parsePoFile(po)).toEqual({ Home: "Hafan", Dates: "Dyddiadau" });
   });
 
   it("takes the last of two entries with the same msgid", () => {
@@ -398,8 +398,8 @@ msgstr "Ewch"
     expect(a).toEqual(b);
     expect(a).not.toBe(b);
     a["Home"] = "mutated";
-    expect(b["Home"]).toBe("Cartref");
-    expect(cy["Home"]).toBe("Cartref");
+    expect(b["Home"]).toBe("Hafan");
+    expect(cy["Home"]).toBe("Hafan");
   });
 });
 
@@ -419,12 +419,12 @@ msgstr[0] "%(count)s banc bwyd"
 msgstr[1] "%(count)s banc bwyd"
 
 msgid "Home"
-msgstr "Cartref"
+msgstr "Hafan"
 `;
     // The entry after the plural one still parses -- the defensive skip does
     // not desynchronise the loop, which is the failure that would turn one
     // unsupported entry into a lost tail of the file.
-    expect(parsePoFile(po)).toEqual({ Home: "Cartref" });
+    expect(parsePoFile(po)).toEqual({ Home: "Hafan" });
 
     // And a `msgstr[0]` sitting directly after the msgid must not be taken
     // for a msgstr either. The trailing space in startsWith("msgstr ") is the
@@ -445,13 +445,13 @@ msgstr "Cartref"
     // zero msgctxt, asserted above); recorded here so it is a known quantity
     // if a context is ever added.
     const po = `${HEADER}msgid "Home"
-msgstr "Cartref"
+msgstr "Hafan"
 
 msgctxt "menu"
 msgid "Home"
-msgstr "Cartref (dewislen)"
+msgstr "Hafan (dewislen)"
 `;
-    expect(parsePoFile(po)).toEqual({ Home: "Cartref (dewislen)" });
+    expect(parsePoFile(po)).toEqual({ Home: "Hafan (dewislen)" });
   });
 
   it("includes a fuzzy entry that msgfmt would exclude", () => {
@@ -465,9 +465,9 @@ msgstr "Cartref (dewislen)"
     // that entry is dropped for having an empty msgid regardless.
     const po = `${HEADER}#, fuzzy
 msgid "Home"
-msgstr "Cartref-ish"
+msgstr "Hafan-ish"
 `;
-    expect(parsePoFile(po)).toEqual({ Home: "Cartref-ish" });
+    expect(parsePoFile(po)).toEqual({ Home: "Hafan-ish" });
   });
 
   it("does not resurrect an obsolete #~ entry", () => {
@@ -480,9 +480,9 @@ msgstr "Cartref-ish"
 #~ msgstr "Llinyn wedi'i dynnu"
 
 msgid "Home"
-msgstr "Cartref"
+msgstr "Hafan"
 `;
-    expect(parsePoFile(po)).toEqual({ Home: "Cartref" });
+    expect(parsePoFile(po)).toEqual({ Home: "Hafan" });
   });
 });
 
@@ -652,7 +652,7 @@ describe("parsePoFile: malformed input", () => {
     }
     // Sanity: the sweep really did reach the whole file, so a bad slice()
     // cannot make this pass vacuously over 1,595 empty strings.
-    expect(parsePoFile(lines.join("\n"))["Home"]).toBe("Cartref");
+    expect(parsePoFile(lines.join("\n"))["Home"]).toBe("Hafan");
   });
 
   it("terminates on adversarial repetition of the shapes that skip forward", () => {
@@ -691,7 +691,7 @@ describe("parsePoFile: the returned object", () => {
     // .replace() on it and THROWS "template.replace is not a function"
     // (confirmed by running it on 2026-09-08). No template uses `_(
     // "constructor")`, so this is latent rather than live.
-    const catalogue = parsePoFile('msgid "Home"\nmsgstr "Cartref"\n');
+    const catalogue = parsePoFile('msgid "Home"\nmsgstr "Hafan"\n');
     expect(Object.getPrototypeOf(catalogue)).toBe(Object.prototype);
     expect(Object.hasOwn(catalogue, "constructor")).toBe(false);
     expect(typeof catalogue["constructor"]).toBe("function");
@@ -716,6 +716,6 @@ describe("parsePoFile: the returned object", () => {
     for (const [, catalogue] of REAL) {
       expect(JSON.parse(JSON.stringify(catalogue))).toEqual(catalogue);
     }
-    expect(JSON.parse(JSON.stringify(cy))["Home"]).toBe("Cartref");
+    expect(JSON.parse(JSON.stringify(cy))["Home"]).toBe("Hafan");
   });
 });
