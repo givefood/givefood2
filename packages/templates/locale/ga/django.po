@@ -1102,7 +1102,7 @@ msgstr "Cuireadh pointí síntiús bainc bia lenár sonraí"
 
 #: givefood/templates/public/about_us.html:100
 msgid ""
-"Rebuilt our email your MP tool to contact parlimentary candidates for the <a "
+"Rebuilt our email your MP tool to contact parliamentary candidates for the <a "
 "href=\"/2024/#general-election\">UK general election</a>"
 msgstr ""
 "Rinneamar ár n-uirlis ríomhphoist a sheoladh chuig do Theachta Parlaiminte a "
@@ -1132,6 +1132,22 @@ msgstr "<a href=\"/apps/\">Aipeanna soghluaiste</a> eisithe"
 #: givefood/templates/public/about_us.html:116
 msgid "Website now available in 20 languages"
 msgstr "Suíomh Gréasáin ar fáil anois i 20 teanga"
+
+#: templates/public/about_us.njk
+msgid "Made our 1,000th grocery delivery to a food bank"
+msgstr "Rinneamar ár 1,000ú seachadadh grósaera chuig banc bia"
+
+#: templates/public/about_us.njk
+msgid "Recorded our 25,000th food bank shopping list"
+msgstr "Thaifeadamar ár 25,000ú liosta siopadóireachta banc bia"
+
+#: templates/public/about_us.njk
+msgid "Launched an <a href=\"/api/#mcp\">MCP server</a>"
+msgstr "Seoladh <a href=\"/api/#mcp\">freastalaí MCP</a>"
+
+#: templates/public/about_us.njk
+msgid "Released all-new <a href=\"/apps/\">iOS and Android apps</a>"
+msgstr "Eisíodh <a href=\"/apps/\">aipeanna iOS agus Android</a> úrnua"
 
 #: givefood/templates/public/ar/index.html:5
 #: givefood/templates/public/ar/index.html:22
