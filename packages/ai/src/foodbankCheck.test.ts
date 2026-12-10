@@ -450,9 +450,9 @@ function seedFoodbank(seed: FoodbankSeed = {}): void {
        network, phone_number, contact_email, charity_number, charity_just_foodbank,
        facebook_page, bankuet_slug, url, shopping_list_url,
        rss_url, news_url, donation_points_url, locations_url, contacts_url,
-       delivery_address, network_id, address_is_administrative, is_closed, no_locations,
+       delivery_address, network_id, address_is_administrative, is_closed,
        days_between_needs, created, modified
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, '51.0688,-1.7945', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 14, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, '51.0688,-1.7945', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 14, ?, ?)`,
   ).run(
     seed.id ?? SALISBURY,
     `uuid-${seed.slug ?? "salisbury"}`,

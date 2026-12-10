@@ -156,9 +156,7 @@ CREATE TABLE foodbank (
   parliamentary_constituency_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
   is_closed INTEGER NOT NULL, is_school INTEGER,
-  no_locations INTEGER NOT NULL, no_donation_points INTEGER,
-  days_between_needs INTEGER NOT NULL, footprint INTEGER,
-  bounds_north REAL, bounds_south REAL, bounds_east REAL, bounds_west REAL,
+  days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT, last_need TEXT, last_rfi TEXT, last_crawl TEXT,
   last_social_media_check TEXT, last_discrepancy_check TEXT,
@@ -324,9 +322,9 @@ function seedFoodbank({ id, slug, name, network = "Trussell Trust", latestNeedId
        id, uuid, name, alt_name, slug, address, postcode, country, lat_lng,
        network, charity_number, charity_just_foodbank, contact_email,
        phone_number, secondary_phone_number, url, shopping_list_url,
-       address_is_administrative, is_closed, no_locations, days_between_needs,
+       address_is_administrative, is_closed, days_between_needs,
        latest_need_id, created, modified
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 0, 0, 0, 14, ?, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 0, 0, 14, ?, ?, ?)`,
   ).run(
     id,
     `${slug.replace(/-/g, "")}00000000000000000000000000`.slice(0, 32),

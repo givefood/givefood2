@@ -220,8 +220,6 @@ interface FoodbankSeed {
   latLng?: string;
   deliveryAddress?: string | null;
   deliveryLatLng?: string | null;
-  noLocations?: number;
-  noDonationPoints?: number | null;
 }
 
 /** Fills every NOT NULL column the real `foodbank` table declares. */
@@ -231,9 +229,9 @@ function seedFoodbank(seed: FoodbankSeed): void {
        id, uuid, name, slug, address, postcode, country, lat_lng,
        delivery_address, delivery_lat_lng,
        charity_just_foodbank, contact_email, url, shopping_list_url,
-       address_is_administrative, is_closed, no_locations, no_donation_points,
+       address_is_administrative, is_closed,
        days_between_needs, created, modified
-     ) VALUES (?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', ?, ?, ?, 0, ?, ?, ?, 0, 0, ?, ?, 14, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', ?, ?, ?, 0, ?, ?, ?, 0, 0, 14, ?, ?)`,
   ).run(
     seed.id,
     `uuid-${seed.slug}`,
@@ -245,8 +243,6 @@ function seedFoodbank(seed: FoodbankSeed): void {
     `info@${seed.slug}.example`,
     `https://${seed.slug}.example/`,
     `https://${seed.slug}.example/shopping-list/`,
-    seed.noLocations ?? 0,
-    seed.noDonationPoints === undefined ? 0 : seed.noDonationPoints,
     "2020-01-01 00:00:00.000000",
     "2026-08-01 09:15:22.412000",
   );
@@ -620,7 +616,7 @@ describe("backfillMapImage: food bank map markers", () => {
   // main_markers (views.py:481-484); reordering them here would hide the red pin
   // under a donation point at any zoom where they overlap, which is most of them.
   it("appends donation points, then locations, then the food bank -- so the red pin draws on top", async () => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury", latLng: SALISBURY_LAT_LNG, noLocations: 1, noDonationPoints: 1 });
+    seedFoodbank({ id: SALISBURY, slug: "salisbury", latLng: SALISBURY_LAT_LNG });
     seedLocation({ id: 501, foodbankId: SALISBURY, slug: "branch-street", latLng: "51.0700,-1.7800" });
     seedDonationPoint({ id: 601, foodbankId: SALISBURY, name: "Tesco Southampton Road", latLng: "51.0600,-1.8100" });
 
@@ -639,7 +635,7 @@ describe("backfillMapImage: food bank map markers", () => {
   // Google tolerates it. Pinned separately from the ordering test so that
   // "tidying" it away is a visible change rather than a silent one.
   it("keeps Django's trailing pipe on the location and donation-point marker sets", async () => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury", noLocations: 2, noDonationPoints: 2 });
+    seedFoodbank({ id: SALISBURY, slug: "salisbury" });
     seedLocation({ id: 501, foodbankId: SALISBURY, slug: "one", latLng: "51.01,-1.01" });
     seedLocation({ id: 502, foodbankId: SALISBURY, slug: "two", latLng: "51.02,-1.02" });
     seedDonationPoint({ id: 601, foodbankId: SALISBURY, name: "Aldi", latLng: "51.11,-1.11" });
@@ -660,7 +656,7 @@ describe("backfillMapImage: food bank map markers", () => {
   // the image itself, but it is what makes the generated URL -- and therefore
   // Google's own cache key -- stable across backfills.
   it("orders donation-point markers by name, not by insertion", async () => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury", noDonationPoints: 3 });
+    seedFoodbank({ id: SALISBURY, slug: "salisbury" });
     seedDonationPoint({ id: 601, foodbankId: SALISBURY, name: "Waitrose Castle Street", latLng: "51.31,-1.31" });
     seedDonationPoint({ id: 602, foodbankId: SALISBURY, name: "Aldi Brown Street", latLng: "51.11,-1.11" });
     seedDonationPoint({ id: 603, foodbankId: SALISBURY, name: "Morrisons Bridge Street", latLng: "51.21,-1.21" });
@@ -676,8 +672,8 @@ describe("backfillMapImage: food bank map markers", () => {
   // coordinates 5 degrees away, so if either leaked into Salisbury's map the
   // string below changes AND the resulting image would be zoomed out to Scotland.
   it("excludes another food bank's locations and donation points", async () => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury", latLng: SALISBURY_LAT_LNG, noLocations: 1, noDonationPoints: 1 });
-    seedFoodbank({ id: DUNDEE, slug: "dundee", latLng: DUNDEE_LAT_LNG, noLocations: 1, noDonationPoints: 1 });
+    seedFoodbank({ id: SALISBURY, slug: "salisbury", latLng: SALISBURY_LAT_LNG });
+    seedFoodbank({ id: DUNDEE, slug: "dundee", latLng: DUNDEE_LAT_LNG });
     seedLocation({ id: 501, foodbankId: SALISBURY, slug: "branch-street", latLng: "51.0700,-1.7800" });
     seedLocation({ id: 502, foodbankId: DUNDEE, slug: "lochee", latLng: "56.4700,-3.0200" });
     seedDonationPoint({ id: 601, foodbankId: SALISBURY, name: "Tesco", latLng: "51.0600,-1.8100" });
@@ -690,50 +686,19 @@ describe("backfillMapImage: food bank map markers", () => {
     expect(markers.join("|")).not.toContain("56.4"); // no Dundee coordinate anywhere
   });
 
-  // `no_locations` and `no_donation_points` are denormalised counters, and the
-  // port gates the QUERY on them exactly as Django gates the marker string
-  // (views.py:456, :464). A zero counter means the rows are never even read --
-  // so a counter that has drifted out of step with reality silently drops pins.
-  // Seeding rows that MUST be excluded is the only way to see the gate at all.
-  it("skips the satellite queries entirely when the denormalised counters are zero", async () => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury", latLng: SALISBURY_LAT_LNG, noLocations: 0, noDonationPoints: 0 });
-    seedLocation({ id: 501, foodbankId: SALISBURY, slug: "branch-street", latLng: "51.0700,-1.7800" });
-    seedDonationPoint({ id: 601, foodbankId: SALISBURY, name: "Tesco", latLng: "51.0600,-1.8100" });
+  // The port gates the QUERY on `no_locations` / `no_donation_points` exactly
+  // as Django gates the marker string (views.py:456, :464). Since 0028 those
+  // are live counts of OPEN rows from foodbank_full, so a food bank whose
+  // children are all closed never reads them -- seeding closed rows is the only
+  // way to see the gate at all.
+  it("skips the satellite queries entirely when the food bank has no open locations or donation points", async () => {
+    seedFoodbank({ id: SALISBURY, slug: "salisbury", latLng: SALISBURY_LAT_LNG });
+    seedLocation({ id: 501, foodbankId: SALISBURY, slug: "branch-street", latLng: "51.0700,-1.7800", isClosed: 1 });
+    seedDonationPoint({ id: 601, foodbankId: SALISBURY, name: "Tesco", latLng: "51.0600,-1.8100", isClosed: 1 });
 
     await backfillMapImage(env, "media/needs/at/salisbury/map.png");
 
     // The rows exist and are correctly attributed -- they are simply not asked for.
-    expect(requestParams().getAll("markers")).toEqual([`${RED}|${SALISBURY_LAT_LNG}`]);
-  });
-
-  // DIVERGENCE. Django writes `if foodbank.no_donation_points != 0`, and
-  // `no_donation_points` is NULLABLE (0001_core.sql declares it so, unlike
-  // `no_locations`). In Python `None != 0` is True, so Django would go looking;
-  // in JS `if (foodbank.no_donation_points)` is falsy for null, so the port does
-  // not. The location gate is written `!== 0`, which DOES match Django -- the two
-  // sit four lines apart and are written differently.
-  //
-  // In practice a NULL counter with live donation points is a broken row either
-  // way; pinned as the port's behaviour, not endorsed, and reported.
-  it("SUSPECT: a NULL no_donation_points drops the blue pins, where Django's != 0 would keep them", async () => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury", latLng: SALISBURY_LAT_LNG, noDonationPoints: null });
-    seedDonationPoint({ id: 601, foodbankId: SALISBURY, name: "Tesco", latLng: "51.0600,-1.8100" });
-
-    await backfillMapImage(env, "media/needs/at/salisbury/map.png");
-
-    expect(requestParams().getAll("markers")).toEqual([`${RED}|${SALISBURY_LAT_LNG}`]);
-  });
-
-  // DIVERGENCE, and this one is the port fixing Django. Django emits the icon
-  // prefix as soon as the counter is non-zero, so a food bank whose counter says
-  // 3 but whose rows are gone gets `markers=icon:...blue.png|` -- a marker set
-  // with no coordinates, which Google answers 400 for. The port checks
-  // `length > 0` and omits the parameter, so the map still renders.
-  it("omits a marker set whose rows have gone, where Django would send a bare icon", async () => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury", latLng: SALISBURY_LAT_LNG, noLocations: 4, noDonationPoints: 3 });
-
-    await backfillMapImage(env, "media/needs/at/salisbury/map.png");
-
     expect(requestParams().getAll("markers")).toEqual([`${RED}|${SALISBURY_LAT_LNG}`]);
   });
 
@@ -743,7 +708,7 @@ describe("backfillMapImage: food bank map markers", () => {
   // "obviously we should hide closed ones" is a conversation rather than a
   // silent edit.
   it("includes a CLOSED location's marker, matching Django's unfiltered locations()", async () => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury", latLng: SALISBURY_LAT_LNG, noLocations: 2 });
+    seedFoodbank({ id: SALISBURY, slug: "salisbury", latLng: SALISBURY_LAT_LNG });
     seedLocation({ id: 501, foodbankId: SALISBURY, slug: "open-one", latLng: "51.0700,-1.7800", isClosed: 0 });
     seedLocation({ id: 502, foodbankId: SALISBURY, slug: "shut-one", latLng: "51.0900,-1.7600", isClosed: 1 });
 
@@ -815,7 +780,7 @@ describe("backfillMapImage: food bank map markers", () => {
 
 describe("backfillMapImage: location map request", () => {
   beforeEach(() => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury", latLng: SALISBURY_LAT_LNG, noLocations: 1, noDonationPoints: 1 });
+    seedFoodbank({ id: SALISBURY, slug: "salisbury", latLng: SALISBURY_LAT_LNG });
     seedLocation({ id: 501, foodbankId: SALISBURY, slug: "branch-street", latLng: "51.0777,-1.7833" });
     // Satellites that a location map must NOT pick up. The two branches share a
     // module and a message type but not a marker list.
@@ -921,7 +886,7 @@ describe("backfillMapImage: location map request", () => {
   // Location slugs are only unique per food bank, so without that filter this
   // would serve Dundee's Lochee map at Salisbury's URL.
   it("does not accept a location slug that belongs to a different food bank", async () => {
-    seedFoodbank({ id: DUNDEE, slug: "dundee", latLng: DUNDEE_LAT_LNG, noLocations: 1 });
+    seedFoodbank({ id: DUNDEE, slug: "dundee", latLng: DUNDEE_LAT_LNG });
     seedLocation({ id: 502, foodbankId: DUNDEE, slug: "lochee", latLng: "56.4700,-3.0200" });
 
     await expect(backfillMapImage(env, "media/needs/at/salisbury/lochee/map.png")).rejects.toThrow(
@@ -969,7 +934,7 @@ describe("backfillMapImage: boundary polygon", () => {
   const PATH_PREFIX = "fillcolor:0xf7a72333|color:0xf7a723ff|weight:1";
 
   function seedBoundary(raw: string): void {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury", latLng: SALISBURY_LAT_LNG, noLocations: 1 });
+    seedFoodbank({ id: SALISBURY, slug: "salisbury", latLng: SALISBURY_LAT_LNG });
     seedLocation({ id: 501, foodbankId: SALISBURY, slug: "branch-street", latLng: "51.0777,-1.7833", boundaryGeojson: raw });
   }
 
@@ -1241,7 +1206,7 @@ describe("backfillMapImage: boundary polygon", () => {
 
 describe("backfillMapImage: failure and redelivery", () => {
   beforeEach(() => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury", latLng: SALISBURY_LAT_LNG, noLocations: 1 });
+    seedFoodbank({ id: SALISBURY, slug: "salisbury", latLng: SALISBURY_LAT_LNG });
     seedLocation({ id: 501, foodbankId: SALISBURY, slug: "branch-street", latLng: "51.0777,-1.7833" });
   });
 
@@ -1348,7 +1313,6 @@ describe("backfillMapImage: failure and redelivery", () => {
   // caches for a week -- and it is pinned so that "just catch and continue" is a
   // visible decision.
   it("fails the whole map when the donation-point query fails, rather than dropping the pins", async () => {
-    db.prepare("UPDATE foodbank SET no_donation_points = 1 WHERE id = ?").run(SALISBURY);
     seedDonationPoint({ id: 601, foodbankId: SALISBURY, name: "Tesco", latLng: "51.0600,-1.8100" });
     failIf = (sql) => (sql.includes("foodbankdonationpoint_full") ? new Error("D1_ERROR: Network connection lost") : null);
 

@@ -200,10 +200,9 @@ function seedFoodbank(s: FoodbankSeed): void {
     `INSERT INTO foodbank (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng,
        latitude, longitude, network, charity_number, charity_just_foodbank, charity_name,
        charity_type, charity_reg_date, charity_objectives, charity_purpose, contact_email,
-       url, shopping_list_url, rss_url, news_url, address_is_administrative, is_closed,
-       no_locations, no_donation_points, days_between_needs, latest_need_id, created, modified)
+       url, shopping_list_url, rss_url, news_url, address_is_administrative, is_closed, days_between_needs, latest_need_id, created, modified)
      VALUES (?, ?, ?, ?, ?, '12 High Street\r\nHarnham', 'SP2 8LZ', ?, '51.0688,-1.7945',
-       51.0688, -1.7945, 'Trussell', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, NULL, 14, NULL,
+       51.0688, -1.7945, 'Trussell', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 14, NULL,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
@@ -407,7 +406,7 @@ beforeEach(async () => {
   // migration 0019, `foodbanklocation` is here only for the route-ordering
   // trap below, and `slugredirect` is read by the slugRedirect middleware on
   // every /needs/at/ URL whether these routes want it or not.
-  db.exec(schemaFor("foodbank", "charityyear", "foodbankchange", "foodbankchange_full", "foodbankarticle", "foodbanklocation", "foodbanklocation_full", "slugredirect", "foodbank_full", "parliamentaryconstituency"));
+  db.exec(schemaFor("foodbank", "charityyear", "foodbankchange", "foodbankchange_full", "foodbankarticle", "foodbanklocation", "foodbanklocation_full", "slugredirect", "foodbank_full", "parliamentaryconstituency", "foodbankdonationpoint"));
   seed();
   prepared = [];
   sessions = 0;
@@ -1397,7 +1396,6 @@ describe("both markdown routes -- registration order and the mirror's own rules"
   it("serves the news and charity pages, not a location that happens to be slugged news or charity", async () => {
     seedTrapLocation({ id: 501, foodbankId: 1, name: "Trap News Centre", slug: "news" });
     seedTrapLocation({ id: 502, foodbankId: 1, name: "Trap Charity Centre", slug: "charity" });
-    db.prepare("UPDATE foodbank SET no_locations = 2 WHERE slug = 'salisbury'").run();
 
     const news = await body("/md/needs/at/salisbury/news/");
     expect(news.startsWith("# News - Salisbury Foodbank\n")).toBe(true);

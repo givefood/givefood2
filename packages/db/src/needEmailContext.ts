@@ -99,14 +99,7 @@ export async function buildNeedEmailContext(
       published_date: djangoDate(article.published_date, "N j, Y, P"),
     })),
     // `!= 0` in BOTH templates (notification.txt line 16, notification.html
-    // line 25), and in Python `None != 0` is TRUE -- so a food bank whose
-    // donation-point count has never been computed still gets the line.
-    // Reproduced with an explicit `!== 0` on a nullable column.
-    //
-    // This deliberately DIFFERS from routes/wfbn/updates.ts's
-    // confirmedEmailBodies, which uses plain truthiness for the *confirmed*
-    // email (and so hides the line when the count is NULL). Both match their
-    // own Django original; do not "harmonise" them.
+    // line 25). The count is live and never NULL since 0028.
     show_donation_points: foodbank.no_donation_points !== 0,
     // gfadmin/views.py:2035 passes ONLY {need} -- never {subscriber} -- so
     // the preview genuinely renders "...you subscribed to them at

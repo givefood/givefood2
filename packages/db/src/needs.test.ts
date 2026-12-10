@@ -149,11 +149,11 @@ function seedFoodbank(fb: FoodbankSeed): void {
     `INSERT INTO foodbank (
        id, uuid, name, alt_name, slug, network, address, postcode, country, lat_lng,
        charity_just_foodbank, contact_email, url, shopping_list_url,
-       address_is_administrative, is_closed, no_locations, days_between_needs,
+       address_is_administrative, is_closed, days_between_needs,
        created, modified, latest_need_id
      ) VALUES (?, ?, ?, ?, ?, ?, 'Address', 'SP2 9DY', 'England', '51.06,-1.79',
        0, 'info@example.org', 'https://example.org/', 'https://example.org/list/',
-       0, ?, 0, 7,
+       0, ?, 7,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000', ?)`,
   ).run(
     fb.id,
@@ -213,7 +213,6 @@ function seedNeed(need: NeedSeed): void {
 interface LineSeed {
   id: number;
   need_id: number; // FK to foodbankchange.id -- an INTEGER, not the need_id UUID
-  foodbank_id: number;
   item?: string;
   type?: string;
   category?: string;
@@ -223,12 +222,11 @@ interface LineSeed {
 
 function seedLine(line: LineSeed): void {
   db.prepare(
-    `INSERT INTO foodbankchangeline (id, need_id, foodbank_id, item, type, category, group_name, created)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO foodbankchangeline (id, need_id, item, type, category, group_name, created)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     line.id,
     line.need_id,
-    line.foodbank_id,
     line.item ?? "Pasta",
     line.type ?? "need",
     line.category ?? "Pasta",
@@ -1055,9 +1053,9 @@ describe("getFoodbankIdsByCategory", () => {
     seedNeed({ id: 501, foodbank_id: 1, created: at(5) });
     seedNeed({ id: 502, foodbank_id: 2, created: at(5) });
 
-    seedLine({ id: 1, need_id: 500, foodbank_id: 1, item: "Pasta", category: "Pasta" });
-    seedLine({ id: 2, need_id: 501, foodbank_id: 1, item: "Penne", category: "Pasta" });
-    seedLine({ id: 3, need_id: 502, foodbank_id: 2, item: "Nappies", category: "Baby" });
+    seedLine({ id: 1, need_id: 500, item: "Pasta", category: "Pasta" });
+    seedLine({ id: 2, need_id: 501, item: "Penne", category: "Pasta" });
+    seedLine({ id: 3, need_id: 502, item: "Nappies", category: "Baby" });
   });
 
   it("returns the food bank whose CURRENT need asks for the category", async () => {
@@ -1076,8 +1074,8 @@ describe("getFoodbankIdsByCategory", () => {
     seedFoodbank({ id: 3, name: "Wilton Foodbank", slug: "wilton", latest_need_id: 504 });
     seedNeed({ id: 503, foodbank_id: 3, created: at(1) });
     seedNeed({ id: 504, foodbank_id: 3, created: at(5) });
-    seedLine({ id: 4, need_id: 503, foodbank_id: 3, item: "Fusilli", category: "Pasta" });
-    seedLine({ id: 5, need_id: 504, foodbank_id: 3, item: "Soup", category: "Tinned Soup" });
+    seedLine({ id: 4, need_id: 503, item: "Fusilli", category: "Pasta" });
+    seedLine({ id: 5, need_id: 504, item: "Soup", category: "Tinned Soup" });
 
     expect(await getFoodbankIdsByCategory(session, "Pasta")).toEqual([1]);
   });
@@ -1090,7 +1088,7 @@ describe("getFoodbankIdsByCategory", () => {
   it("excludes closed food banks", async () => {
     seedFoodbank({ id: 4, name: "Closed Foodbank", slug: "closed", latest_need_id: 505, is_closed: 1 });
     seedNeed({ id: 505, foodbank_id: 4, created: at(5) });
-    seedLine({ id: 6, need_id: 505, foodbank_id: 4, item: "Spaghetti", category: "Pasta" });
+    seedLine({ id: 6, need_id: 505, item: "Spaghetti", category: "Pasta" });
 
     expect(await getFoodbankIdsByCategory(session, "Pasta")).toEqual([1]);
   });
@@ -1102,7 +1100,7 @@ describe("getFoodbankIdsByCategory", () => {
   it("ignores 'excess' lines, which mean the opposite of a need", async () => {
     seedFoodbank({ id: 5, name: "Amesbury Foodbank", slug: "amesbury", latest_need_id: 506 });
     seedNeed({ id: 506, foodbank_id: 5, created: at(5) });
-    seedLine({ id: 7, need_id: 506, foodbank_id: 5, item: "Beans", category: "Pasta", type: "excess" });
+    seedLine({ id: 7, need_id: 506, item: "Beans", category: "Pasta", type: "excess" });
 
     expect(await getFoodbankIdsByCategory(session, "Pasta")).toEqual([1]);
   });
@@ -1118,7 +1116,7 @@ describe("getFoodbankIdsByCategory", () => {
     // Line rows exist for it, and still must not match -- an accidental
     // cross join, or a join moved onto foodbank_id, would return id 6.
     seedNeed({ id: 507, foodbank_id: 6, created: at(5) });
-    seedLine({ id: 8, need_id: 507, foodbank_id: 6, item: "Macaroni", category: "Pasta" });
+    seedLine({ id: 8, need_id: 507, item: "Macaroni", category: "Pasta" });
 
     expect(await getFoodbankIdsByCategory(session, "Pasta")).toEqual([1]);
   });
@@ -1129,8 +1127,8 @@ describe("getFoodbankIdsByCategory", () => {
   // would be invisible there -- but the row count crossing the wire, which
   // is what D1 bills, would multiply.
   it("returns one id per food bank however many lines share the category", async () => {
-    seedLine({ id: 9, need_id: 501, foodbank_id: 1, item: "Spaghetti", category: "Pasta" });
-    seedLine({ id: 10, need_id: 501, foodbank_id: 1, item: "Fusilli", category: "Pasta" });
+    seedLine({ id: 9, need_id: 501, item: "Spaghetti", category: "Pasta" });
+    seedLine({ id: 10, need_id: 501, item: "Fusilli", category: "Pasta" });
 
     expect(await getFoodbankIdsByCategory(session, "Pasta")).toEqual([1]);
   });
@@ -1161,7 +1159,7 @@ describe("getFoodbankIdsByCategory", () => {
   it("matches the type exactly, so a near-miss discriminator does not count as a need", async () => {
     seedFoodbank({ id: 10, name: "Downton Foodbank", slug: "downton", latest_need_id: 510 });
     seedNeed({ id: 510, foodbank_id: 10, created: at(5) });
-    seedLine({ id: 13, need_id: 510, foodbank_id: 10, item: "Linguine", category: "Pasta", type: "needs" });
+    seedLine({ id: 13, need_id: 510, item: "Linguine", category: "Pasta", type: "needs" });
 
     expect(await getFoodbankIdsByCategory(session, "Pasta")).toEqual([1]);
   });
@@ -1180,7 +1178,7 @@ describe("getFoodbankIdsByCategory", () => {
     for (let n = 100; n < 220; n++) {
       seedFoodbank({ id: n, name: `Foodbank ${n}`, slug: `foodbank-${n}`, latest_need_id: 1000 + n });
       seedNeed({ id: 1000 + n, foodbank_id: n, created: at(5) });
-      seedLine({ id: 1000 + n, need_id: 1000 + n, foodbank_id: n, item: "Penne", category: "Pasta" });
+      seedLine({ id: 1000 + n, need_id: 1000 + n, item: "Penne", category: "Pasta" });
     }
 
     const matched = await getFoodbankIdsByCategory(session, "Pasta");
@@ -1190,34 +1188,21 @@ describe("getFoodbankIdsByCategory", () => {
     expect(executed[0]!.params).toEqual(["Pasta"]);
   });
 
-  // SUSPECT -- PINNED AS-IS, NOT FIXED. The SELECT list is
-  // `foodbankchangeline.foodbank_id`, but the row was CHOSEN by joining
-  // `foodbank.latest_need_id`; Django's equivalent returns the FOODBANK's id
-  // (`Foodbank.objects...values_list('id', flat=True)`, geo.py:347-356). The
-  // two disagree whenever a line's cached foodbank_id has drifted from its
-  // need's, which needAdmin.ts:291 makes reachable: reassigning a need to a
-  // different food bank updates foodbankchange.foodbank_id and leaves every
-  // foodbankchangeline.foodbank_id behind at the old value. Nothing
-  // repairs them.
-  //
-  // The consequence is silent and wrong-in-both-directions:
-  // findLocationsByCategory tests these ids against FOOD BANK ids
-  // (`categoryIds.has(coord.id)`), so the reassigned food bank drops off the
-  // "by item" map and the food bank that no longer has that need appears on
-  // it. Selecting `foodbank.id` would be a one-word fix; this test asserts
-  // the CURRENT behaviour so the suite stays honest, and would fail loudly
-  // the moment someone makes that change -- at which point the fix is to
-  // update this test, deliberately.
-  it("returns the LINE's foodbank_id, not the joined food bank's, when the two disagree", async () => {
+  // A NEED MOVED TO ANOTHER FOOD BANK counts for the food bank it belongs to
+  // now. Lines used to carry their own copy of the food bank, which a need
+  // reassignment (needAdmin.ts's updateNeedRawFields) left behind, so the
+  // "by item" map showed the old food bank and dropped the new one. Migration
+  // 0028 dropped the copy; the id now comes from the joined food bank, as
+  // Django's did (geo.py:347-356).
+  it("returns the food bank the need belongs to now, after the need is moved", async () => {
     seedFoodbank({ id: 7, name: "Tisbury Foodbank", slug: "tisbury", latest_need_id: 508 });
-    // Need 508 belongs to food bank 7 now -- but its line still carries the
-    // food bank it was scraped under, exactly as a reassignment leaves it.
-    seedNeed({ id: 508, foodbank_id: 7, created: at(5) });
-    seedLine({ id: 11, need_id: 508, foodbank_id: 8, item: "Rigatoni", category: "Pasta" });
+    seedFoodbank({ id: 8, name: "Wilton Foodbank", slug: "wilton" });
+    // Scraped under food bank 8, then reassigned to 7.
+    seedNeed({ id: 508, foodbank_id: 8, created: at(5) });
+    seedLine({ id: 11, need_id: 508, item: "Rigatoni", category: "Pasta" });
+    db.prepare("UPDATE foodbankchange SET foodbank_id = 7 WHERE id = 508").run();
 
-    // 8 -- the stale line value -- not 7, the food bank the join matched.
-    // Food bank 8 does not even exist.
-    expect(ascending(await getFoodbankIdsByCategory(session, "Pasta"))).toEqual([1, 8]);
+    expect(ascending(await getFoodbankIdsByCategory(session, "Pasta"))).toEqual([1, 7]);
   });
 
   // No ORDER BY in the statement, so the order is whatever the planner
@@ -1228,7 +1213,7 @@ describe("getFoodbankIdsByCategory", () => {
   it("makes no ordering promise, so callers must not rely on one", async () => {
     seedFoodbank({ id: 9, name: "Andover Foodbank", slug: "andover", latest_need_id: 509 });
     seedNeed({ id: 509, foodbank_id: 9, created: at(5) });
-    seedLine({ id: 12, need_id: 509, foodbank_id: 9, item: "Penne", category: "Pasta" });
+    seedLine({ id: 12, need_id: 509, item: "Penne", category: "Pasta" });
 
     expect(ascending(await getFoodbankIdsByCategory(session, "Pasta"))).toEqual([1, 9]);
     expect(executed[0]!.sql).not.toContain("ORDER BY");

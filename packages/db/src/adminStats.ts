@@ -122,12 +122,9 @@ export async function getEditStats(session: Session): Promise<EditStats> {
               -- treats NULL and "" identically as "no". The port follows the
               -- model, so "Headline DP" comes out LOWER than Django's.
               SUM(CASE WHEN delivery_address IS NOT NULL AND delivery_address != '' THEN 1 ELSE 0 END) AS with_delivery_address,
-              -- views.py:2406's .exclude(no_donation_points=0). Django's model
-              -- declares the column non-nullable so its SQL is a bare
-              -- NOT (col = 0); D1 declares it NULLABLE (0001_core.sql:38),
-              -- where a bare != 0 would silently drop the NULL rows. COALESCE
-              -- restores the model's default=0 semantics.
-              SUM(CASE WHEN COALESCE(no_donation_points, 0) != 0 THEN 1 ELSE 0 END) AS fb_with_dp,
+              -- views.py:2406's .exclude(no_donation_points=0), over the
+              -- live count foodbank_full computes (0028).
+              SUM(CASE WHEN no_donation_points != 0 THEN 1 ELSE 0 END) AS fb_with_dp,
               -- views.py:2398-2399 uses order_by("-edited")[:1][0] /
               -- order_by("edited")[:1][0]. "edited" is nullable
               -- (givefood/models/base.py:34) and Postgres defaults to NULLS
@@ -139,7 +136,7 @@ export async function getEditStats(session: Session): Promise<EditStats> {
               -- IndexError on an empty table.
               MIN(edited) AS oldest_edit,
               MAX(edited) AS newest_edit
-       FROM foodbank`,
+       FROM foodbank_full`,
     ),
     // views.py:2392/2396. is_donation_point is NULLABLE (0001_core.sql:71);
     // `= 1` excludes NULLs, exactly as Django's filter(is_donation_point=True)

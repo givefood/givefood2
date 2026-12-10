@@ -70,14 +70,11 @@ export interface FoodbankRow {
   address_is_administrative: boolean;
   is_closed: boolean;
   is_school: boolean | null;
+  // Live counts of OPEN locations / donation points, computed by the
+  // foodbank_full view (0028) -- not columns of `foodbank`.
   no_locations: number;
-  no_donation_points: number | null;
+  no_donation_points: number;
   days_between_needs: number;
-  footprint: number | null;
-  bounds_north: number | null;
-  bounds_south: number | null;
-  bounds_east: number | null;
-  bounds_west: number | null;
   latest_need_id: number | null;
   last_order: string | null;
   last_need: string | null;
@@ -134,7 +131,7 @@ export interface FoodbankSitemapRow {
   slug: string;
   days_between_needs: number;
   no_locations: number;
-  no_donation_points: number | null; // nullable in production, unlike no_locations -- see sitemaps.ts's own comment
+  no_donation_points: number;
   rss_url: string | null;
   news_url: string | null;
   charity_name: string | null;
@@ -143,7 +140,7 @@ export async function getAllOpenFoodbanksForSitemap(session: Session): Promise<F
   const result = await session
     .prepare(
       "SELECT slug, days_between_needs, no_locations, no_donation_points, rss_url, news_url, charity_name " +
-        "FROM foodbank WHERE is_closed = 0",
+        "FROM foodbank_full WHERE is_closed = 0",
     )
     .all();
   return result.results as unknown as FoodbankSitemapRow[];
@@ -289,6 +286,53 @@ const SERVICE_AREA_COUNT_BY_SLUG_SQL =
 export interface FoodbankBySlugWithServiceArea {
   foodbank: FoodbankWithLatestNeed | null;
   hasServiceArea: boolean;
+  // Only when the caller asked for it (`wantBounds`); null otherwise.
+  bounds: FoodbankBounds | null;
+}
+
+// THE MAP VIEWPORT: the box around the food bank's own pin and its OPEN
+// locations and donation points. It used to be stored on `foodbank`
+// (bounds_*), recomputed by Django's save() and by nothing in the Workers
+// port, so it drifted (0028). Computing it costs a MIN/MAX over a handful of
+// rows found by the (foodbank_id, slug) indexes, so it rides in the page's
+// existing batch instead of being stored.
+export interface FoodbankBounds {
+  north: number;
+  south: number;
+  east: number;
+  west: number;
+}
+
+const FOODBANK_BOUNDS_BY_SLUG_SQL =
+  "SELECT MAX(lat) AS north, MIN(lat) AS south, MAX(lng) AS east, MIN(lng) AS west FROM (" +
+  "SELECT latitude AS lat, longitude AS lng FROM foodbank WHERE slug = ?1 " +
+  "UNION ALL SELECT l.latitude, l.longitude FROM foodbanklocation l " +
+  "WHERE l.foodbank_id = (SELECT id FROM foodbank WHERE slug = ?1) AND l.is_closed = 0 " +
+  "UNION ALL SELECT d.latitude, d.longitude FROM foodbankdonationpoint d " +
+  "WHERE d.foodbank_id = (SELECT id FROM foodbank WHERE slug = ?1) AND d.is_closed = 0)";
+
+// MIN/MAX over no rows (unknown slug) or only NULL coordinates is one row of
+// NULLs, which is "no bounds", the same as a NULL bounds_north used to be.
+function mapBoundsRow(row: unknown): FoodbankBounds | null {
+  const b = row as { north: number | null; south: number | null; east: number | null; west: number | null } | undefined;
+  if (!b || b.north === null || b.south === null || b.east === null || b.west === null) return null;
+  return { north: b.north, south: b.south, east: b.east, west: b.west };
+}
+
+// getFoodbankBySlug plus the map viewport, in the same round trip -- for
+// wfbn/locations.ts, the one page with a map that has no service-area count
+// to send alongside.
+export async function getFoodbankBySlugWithBounds(
+  session: Session,
+  slug: string,
+): Promise<{ foodbank: FoodbankWithLatestNeed | null; bounds: FoodbankBounds | null }> {
+  const statements = foodbankBySlugStatements(session, slug);
+  statements.push(session.prepare(FOODBANK_BOUNDS_BY_SLUG_SQL).bind(slug));
+  const results = await session.batch(statements);
+  return {
+    foodbank: mapFoodbankBySlugResults(results[0]!.results, results[1]!.results),
+    bounds: mapBoundsRow(results[2]!.results[0]),
+  };
 }
 
 // getFoodbankBySlug plus `has_service_area`, in the SAME round trip.
@@ -311,37 +355,24 @@ export interface FoodbankBySlugWithServiceArea {
 // FoodbankWithLatestNeed is the row shape ~50 sites spread into API response
 // bodies. A key that appeared there would leak into serialised output.
 //
-// THE GUARD, AND IT IS NOT NEGOTIABLE. Django's has_service_area()
-// (givefood/models/foodbank.py:296-302) is:
+// THE GUARD. Django's has_service_area() (givefood/models/foodbank.py:296-302)
+// checks the food bank's location counter before counting boundaries. Since
+// 0028 that counter is a live count of OPEN locations (foodbank_full), so the
+// guard now reads "has an open location": a food bank whose only boundary
+// belongs to a closed location renders without a service area. wfbn/
+// locations.ts applies the same guard to the same flag on the sibling page.
 //
-//     def has_service_area(self):
-//         if self.no_locations == 0:
-//             return False
-//         locations = FoodbankLocation.objects.filter(foodbank = self)...count()
-//         if locations == 0:
-//             return False
-//         return True
-//
-// The cached counter is checked FIRST and the query is not issued at all. The
-// count now always travels (it has to -- no_locations is a column of the very
-// row this batch is fetching, so nothing can be decided before it lands), but
-// the ANSWER still short-circuits on it, which is the half that is observable.
-// A food bank whose no_locations is a stale 0 while it owns a location with a
-// boundary must render WITHOUT a service area, exactly as Django's does.
-// Deleting `foodbank.no_locations !== 0` below would diverge from the Python
-// on that state, and would also split this port against itself: wfbn/
-// locations.ts:174 applies the same guard to the same flag on the sibling page.
-//
-// There is no such food bank in production today -- 0 of 1,070 rows have
-// no_locations = 0 while owning any location -- so this is parity insurance
-// against a state the admin can create, not a live rendering difference. That
-// is precisely why it needs a test rather than an eyeball.
+// `wantBounds` adds the map viewport as a fourth statement: the food bank page
+// draws a map, the location and donation point detail pages do not, so only
+// the first pays its rows_read.
 export async function getFoodbankBySlugWithServiceArea(
   session: Session,
   slug: string,
+  wantBounds = false,
 ): Promise<FoodbankBySlugWithServiceArea> {
   const statements = foodbankBySlugStatements(session, slug);
   statements.push(session.prepare(SERVICE_AREA_COUNT_BY_SLUG_SQL).bind(slug));
+  if (wantBounds) statements.push(session.prepare(FOODBANK_BOUNDS_BY_SLUG_SQL).bind(slug));
   const results = await session.batch(statements);
   const foodbank = mapFoodbankBySlugResults(results[0]!.results, results[1]!.results);
   // COUNT(*) always returns exactly one row, even for an unknown slug (the
@@ -352,6 +383,7 @@ export async function getFoodbankBySlugWithServiceArea(
   return {
     foodbank,
     hasServiceArea: foodbank !== null && foodbank.no_locations !== 0 && count > 0,
+    bounds: wantBounds ? mapBoundsRow(results[3]!.results[0]) : null,
   };
 }
 

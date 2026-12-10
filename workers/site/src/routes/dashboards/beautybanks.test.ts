@@ -177,9 +177,9 @@ function seedFoodbank(id: number, slug: string, name: string, postcode: string, 
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng, network,
        charity_just_foodbank, contact_email, url, shopping_list_url, address_is_administrative,
-       is_closed, no_locations, days_between_needs, created, modified)
+       is_closed, days_between_needs, created, modified)
      VALUES (?, ?, ?, ?, '1 High Street', ?, 'England', ?, 'Trussell',
-       0, ?, ?, ?, 0, 0, 0, 14, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
+       0, ?, ?, ?, 0, 0, 14, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     id,
     String(id).padStart(32, "a"),
@@ -267,7 +267,7 @@ beforeEach(() => {
   // schemaFor rather than hand-written DDL: the query JOINs foodbank to
   // foodbankchange, and foodbank_name_uniq / foodbank_slug_uniq / need_need_id_uniq
   // are real constraints this fixture has to keep satisfying.
-  db.exec(schemaFor("foodbank", "foodbankchange", "foodbank_full", "parliamentaryconstituency"));
+  db.exec(schemaFor("foodbank", "foodbankchange", "foodbank_full", "parliamentaryconstituency", "foodbanklocation", "foodbankdonationpoint"));
   seed();
   prepared = [];
   sessionModes = [];

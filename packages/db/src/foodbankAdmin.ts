@@ -16,7 +16,10 @@ import { pyNow } from "@givefood/models";
 export async function deleteFoodbankCascade(session: Session, foodbankId: number): Promise<void> {
   await session.batch([
     session.prepare("DELETE FROM foodbankhit WHERE foodbank_id = ?").bind(foodbankId),
-    session.prepare("DELETE FROM foodbankchangeline WHERE foodbank_id = ?").bind(foodbankId),
+    // Lines and translations carry no food bank of their own (migration
+    // 0028), so they go by their need, and before the needs themselves.
+    session.prepare("DELETE FROM foodbankchangeline WHERE need_id IN (SELECT id FROM foodbankchange WHERE foodbank_id = ?)").bind(foodbankId),
+    session.prepare("DELETE FROM foodbankchangetranslation WHERE need_id IN (SELECT id FROM foodbankchange WHERE foodbank_id = ?)").bind(foodbankId),
     session.prepare("DELETE FROM foodbankchange WHERE foodbank_id = ?").bind(foodbankId),
     session.prepare("DELETE FROM foodbanklocation WHERE foodbank_id = ?").bind(foodbankId),
     session.prepare("DELETE FROM foodbankarticle WHERE foodbank_id = ?").bind(foodbankId),
@@ -194,8 +197,8 @@ export async function foodbankSlugTaken(session: Session, slug: string, exceptId
 // Every FOODBANK_FIELD_ORDER field is caller-supplied (lib/
 // adminFormFields.ts's FOODBANK_FIELDS already required-validates the
 // non-nullable ones); the handful of columns outside that list that are
-// still NOT NULL in D1 (`uuid`, `slug`, `no_locations`,
-// `days_between_needs`, `created`, `modified`) get sane new-row defaults
+// still NOT NULL in D1 (`uuid`, `slug`, `days_between_needs`,
+// `created`, `modified`) get sane new-row defaults
 // here, matching what Foodbank's own Django defaults/save() would give a
 // freshly created row before any locations/needs exist. `slug`,
 // `latitude` and `longitude` are the three DERIVED columns Foodbank.save()
@@ -209,9 +212,9 @@ export async function insertFoodbank(session: Session, fields: Record<string, st
   const now = pyNow();
 
   const entries = Object.entries(fields);
-  const columns = ["uuid", "slug", "latitude", "longitude", "no_locations", "days_between_needs", "created", "modified", ...entries.map(([k]) => k)];
+  const columns = ["uuid", "slug", "latitude", "longitude", "days_between_needs", "created", "modified", ...entries.map(([k]) => k)];
   const placeholders = columns.map(() => "?").join(", ");
-  const values: (string | number | null)[] = [crypto.randomUUID().replace(/-/g, ""), slug, latitude, longitude, 0, 0, now, now, ...entries.map(([, v]) => v)];
+  const values: (string | number | null)[] = [crypto.randomUUID().replace(/-/g, ""), slug, latitude, longitude, 0, now, now, ...entries.map(([, v]) => v)];
 
   const result = await session
     .prepare(`INSERT INTO foodbank (${columns.join(", ")}) VALUES (${placeholders}) RETURNING id`)
@@ -276,10 +279,27 @@ export async function updateFoodbankFields(session: Session, id: number, fields:
 
   const tailSql = stampEdited ? "modified = ?, edited = ?" : "modified = ?";
   const tailValues = stampEdited ? [now, now] : [now];
-  await session
+  const update = session
     .prepare(`UPDATE foodbank SET ${[setSql, ...derivedSql, tailSql].filter(Boolean).join(", ")} WHERE id = ?`)
-    .bind(...values, ...derivedValues, ...tailValues, id)
-    .run();
+    .bind(...values, ...derivedValues, ...tailValues, id);
+
+  // Locations and donation points keep their own copy of is_closed, for the
+  // partial indexes the map and finder queries use (migration 0019), but
+  // have no edit field for it: the food bank's is the only one there is.
+  // Django copied it down in each CHILD's save(); the port never did, so a
+  // closed food bank's locations and donation points would have stayed in
+  // every search. Copied here, both ways (closing and reopening), in the
+  // same batch as the food bank's own write.
+  if ("is_closed" in fields) {
+    const closed = fields.is_closed ? 1 : 0;
+    await session.batch([
+      update,
+      session.prepare("UPDATE foodbanklocation SET is_closed = ? WHERE foodbank_id = ?").bind(closed, id),
+      session.prepare("UPDATE foodbankdonationpoint SET is_closed = ? WHERE foodbank_id = ?").bind(closed, id),
+    ]);
+  } else {
+    await update.run();
+  }
 
   return newSlug;
 }

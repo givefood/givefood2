@@ -199,7 +199,8 @@ interface FoodbankSeed {
   slug: string;
   name?: string;
   altName?: string | null;
-  noDonationPoints?: number | null;
+  // How many open donation points to seed (default 3): foodbank_full counts them.
+  noDonationPoints?: number;
 }
 
 // Every NOT NULL column 0001_core.sql declares, plus the five this module
@@ -212,19 +213,17 @@ function seedFoodbank(seed: FoodbankSeed): void {
   db.prepare(
     "INSERT INTO foodbank (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng, " +
       "charity_just_foodbank, contact_email, url, shopping_list_url, address_is_administrative, " +
-      "is_closed, no_locations, no_donation_points, days_between_needs, created, modified) " +
+      "is_closed, days_between_needs, created, modified) " +
       "VALUES (?, ?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', '51.0688,-1.7945', 0, " +
-      "'info@example.org', 'https://example.org/', 'https://example.org/list/', 0, 0, 0, ?, 14, ?, ?)",
-  ).run(
-    seed.id,
-    `uuid-${seed.slug}`,
-    seed.name ?? seed.slug,
-    seed.altName ?? null,
-    seed.slug,
-    seed.noDonationPoints === undefined ? 3 : seed.noDonationPoints,
-    DJANGO_NOW,
-    DJANGO_NOW,
-  );
+      "'info@example.org', 'https://example.org/', 'https://example.org/list/', 0, 0, 14, ?, ?)",
+  ).run(seed.id, `uuid-${seed.slug}`, seed.name ?? seed.slug, seed.altName ?? null, seed.slug, DJANGO_NOW, DJANGO_NOW);
+  for (let n = 1; n <= (seed.noDonationPoints ?? 3); n++) {
+    db.prepare(
+      "INSERT INTO foodbankdonationpoint (uuid, foodbank_id, name, slug, address, postcode, lat_lng, " +
+        "is_closed, in_store_only, modified) " +
+        "VALUES (?, ?, ?, ?, '1 Retail Park', 'SP1 1AA', '51.0688,-1.7945', 0, 0, ?)",
+    ).run(`dp-${seed.id}-${n}`, seed.id, `Shop ${n}`, `shop-${n}`, DJANGO_NOW);
+  }
 }
 
 // An article row as the ETL wrote it and as the crawler writes them today
@@ -326,7 +325,7 @@ describe("buildNeedEmailContext -- the guards", () => {
     expect(await buildNeedEmailContext(session, needRow({ foodbank_id: 999 }), null)).toBeNull();
 
     expect(calls).toHaveLength(2);
-    expect(calls[0]!.sql).toContain("FROM foodbank ");
+    expect(calls[0]!.sql).toContain("FROM foodbank_full ");
   });
 
   // KILLS `if (!need.foodbank_id) return null;` -- the careless spelling of
@@ -965,23 +964,6 @@ describe("buildNeedEmailContext -- the donation points line", () => {
     seedFoodbank({ id: 70, slug: "bath", name: "Bath", noDonationPoints: 12 });
 
     expect(await buildNeedEmailContext(session, needRow({ foodbank_id: 70 }), null)).toMatchObject({ show_donation_points: true });
-  });
-
-  // THE PYTHON TRUTH TABLE THIS REPRODUCES. Both templates say `{% if
-  // need.foodbank.no_donation_points != 0 %}`, and in Python `None != 0` is
-  // TRUE -- so a food bank whose count has never been computed has always
-  // been shown the line. `!== 0` on a nullable column reproduces it; plain
-  // truthiness (`if (foodbank.no_donation_points)`) would not, and would
-  // silently drop the line for every never-counted food bank.
-  //
-  // routes/wfbn/updates.ts's confirmedEmailBodies deliberately does use plain
-  // truthiness, because ITS Django original does. The two must not be
-  // "harmonised" -- that comment is on the module, and this is the test that
-  // makes deleting it fail.
-  it("shows the line when the count has never been computed, matching Python's None != 0", async () => {
-    seedFoodbank({ id: 71, slug: "frome", name: "Frome", noDonationPoints: null });
-
-    expect(await buildNeedEmailContext(session, needRow({ foodbank_id: 71 }), null)).toMatchObject({ show_donation_points: true });
   });
 
   // The only value that hides it. A food bank with zero donation points has

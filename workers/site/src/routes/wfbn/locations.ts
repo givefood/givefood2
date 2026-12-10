@@ -1,6 +1,6 @@
 import type { Context } from "hono";
 import {
-  getFoodbankBySlug,
+  getFoodbankBySlugWithBounds,
   getLocationsByFoodbankIdFlagged,
   getLocationsAndDonationPointsByFoodbankId,
   type FoodbankLocationRowFlagged,
@@ -62,15 +62,14 @@ function anyLocationHasBoundary(locations: readonly FoodbankLocationRowFlagged[]
 // gfwfbn `foodbank_locations` (GET /needs/at/<slug>/locations/,
 // i18n-patterned). Ported from gfwfbn/views.py:558-586. Same
 // per-foodbank location query/no_locations===0 guard as ./md/locations.ts's
-// mdFoodbankLocations -- see that file's comment on why a strict === 0 check
-// is safe (no_locations is non-nullable). That sibling now calls
+// mdFoodbankLocations. That sibling now calls
 // getLocationsByFoodbankIdNarrow -- the PLAIN narrow row, not the flagged one:
 // its markdown template has no place photos and no service-area map, so it
 // needs neither the blob nor the flag derived from it.
 export async function wfbnFoodbankLocations(c: Context<AppEnv>): Promise<Response> {
   const slug = c.req.param("slug")!;
   const session = dbSession(c);
-  const foodbank = await getFoodbankBySlug(session, slug);
+  const { foodbank, bounds } = await getFoodbankBySlugWithBounds(session, slug);
   if (!foodbank) return c.notFound();
   if (foodbank.no_locations === 0) return c.notFound();
 
@@ -90,14 +89,7 @@ export async function wfbnFoodbankLocations(c: Context<AppEnv>): Promise<Respons
   const mapConfig: Record<string, unknown> = {
     geojson: urlForLocale(locale, "wfbn:foodbank_geojson", foodbank.slug),
   };
-  if (foodbank.bounds_north !== null) {
-    mapConfig.bounds = {
-      north: foodbank.bounds_north,
-      south: foodbank.bounds_south,
-      east: foodbank.bounds_east,
-      west: foodbank.bounds_west,
-    };
-  }
+  if (bounds !== null) mapConfig.bounds = bounds;
 
   const context = buildPageContext({
     path: c.req.path,
@@ -131,14 +123,14 @@ export async function wfbnFoodbankLocations(c: Context<AppEnv>): Promise<Respons
 
 // gfwfbn `foodbank_donationpoints` (GET /needs/at/<slug>/donationpoints/,
 // i18n-patterned). Ported from gfwfbn/views.py:589-618. Same
-// no_donation_points truthy-guard (nullable field) as
-// ./md/donationpoints.ts's mdFoodbankDonationpoints.
+// no_donation_points === 0 guard as ./md/donationpoints.ts's
+// mdFoodbankDonationpoints.
 export async function wfbnFoodbankDonationpoints(c: Context<AppEnv>): Promise<Response> {
   const slug = c.req.param("slug")!;
   const session = dbSession(c);
-  const foodbank = await getFoodbankBySlug(session, slug);
+  const { foodbank, bounds } = await getFoodbankBySlugWithBounds(session, slug);
   if (!foodbank) return c.notFound();
-  if (!foodbank.no_donation_points) return c.notFound();
+  if (foodbank.no_donation_points === 0) return c.notFound();
 
   const locale = c.get("lang") as "en" | "cy" | "ga" | "gd";
   const fullName = fullNameLocaleAware(foodbank.name, foodbank.alt_name, locale);
@@ -156,44 +148,11 @@ export async function wfbnFoodbankDonationpoints(c: Context<AppEnv>): Promise<Re
   // db query exists); order preserved from the batched query's own
   // name sort, matching Django's `.order_by("name")` on that method.
   const locationDonationPoints = allLocations.filter((l) => l.is_donation_point);
-  // THE no_locations GUARD IS DELIBERATELY KEPT, and github #52's suggested
-  // fix says to drop it. Dropping it was proposed on the grounds that Django's
-  // has_service_area() is "a live query with no such guard", so a stale zero
-  // hiding a real service area would be a CONVERGENCE with Django. Read at
-  // givefood/models/foodbank.py:296-302, Django is the opposite of that:
-  //
-  //     def has_service_area(self):
-  //         if self.no_locations == 0:
-  //             return False
-  //
-  // -- the counter is checked first and the query is not issued. So the guard
-  // is the parity, and removing it would DIVERGE from that on the single input
-  // that tells the two spellings apart: a stale zero over a real boundary. It
-  // would also split this page from the three sibling handlers that cannot
-  // derive the flag from rows they never fetch, and so take it -- guard
-  // included -- from packages/db's getFoodbankBySlugWithServiceArea:
-  // /needs/at/<slug>/, the LOCATION detail page /needs/at/<slug>/<locslug>/ and
-  // the DONATION-POINT detail page /needs/at/<slug>/donationpoint/<dpslug>/.
-  // All three would go on denying it.
-  //
-  // THREE SIBLINGS, AND IT USED TO BE TWO. Before #52 item 3 the LOCATION
-  // detail page issued this count UNGUARDED and so answered true where the
-  // other two answered false -- a divergence from the Python above that the
-  // port had carried from the start. Folding the count into that shared db
-  // function put the guard on it too, and that is the ONE input in the whole
-  // of #52 on which a rendered page moves: a food bank whose no_locations is a
-  // stale 0 while owning a boundary-bearing location now renders
-  // /needs/at/<slug>/<locslug>/ WITHOUT a service area, where it used to render
-  // one. A convergence, not a regression, and pinned by locationDetail.test.ts's
-  // "hides the service area when the parent's no_locations is 0, even though a
-  // location has a boundary".
-  //
-  // On every other input, and on all five routes that render this flag, #52
-  // moves no pixel. No production row is in that state today either: of the
-  // 1,023 open food banks, 7 have a boundary at all and 0 have
-  // `no_locations = 0` while owning one (read-only count against production D1,
-  // 2026-09-08). So the guard costs nothing to keep and is the only spelling
-  // that stays right if a counter ever goes stale again.
+  // Django's has_service_area() checks the location counter first
+  // (givefood/models/foodbank.py:296). Since 0028 that counter is a live count
+  // of OPEN locations, so this reads "has an open location and some location
+  // has a boundary", matching getFoodbankBySlugWithServiceArea's guard on the
+  // food bank and location detail pages.
   const hasServiceAreaValue = foodbank.no_locations !== 0 && anyLocationHasBoundary(allLocations);
 
   const [latStr, lngStr] = foodbank.lat_lng.split(",");
@@ -201,14 +160,7 @@ export async function wfbnFoodbankDonationpoints(c: Context<AppEnv>): Promise<Re
   const mapConfig: Record<string, unknown> = {
     geojson: urlForLocale(locale, "wfbn:foodbank_geojson", foodbank.slug),
   };
-  if (foodbank.bounds_north !== null) {
-    mapConfig.bounds = {
-      north: foodbank.bounds_north,
-      south: foodbank.bounds_south,
-      east: foodbank.bounds_east,
-      west: foodbank.bounds_west,
-    };
-  }
+  if (bounds !== null) mapConfig.bounds = bounds;
 
   const context = buildPageContext({
     path: c.req.path,

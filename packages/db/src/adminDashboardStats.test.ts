@@ -135,11 +135,11 @@ function seedFoodbank(db: DatabaseSync, fb: FoodbankSeed): void {
     `INSERT INTO foodbank (
        id, uuid, name, slug, address, postcode, country, lat_lng,
        charity_just_foodbank, contact_email, url, shopping_list_url,
-       address_is_administrative, is_closed, no_locations, days_between_needs,
+       address_is_administrative, is_closed, days_between_needs,
        created, modified, edited, last_need_check
      ) VALUES (?, ?, ?, ?, 'Address', 'SP2 9DY', 'England', '51.06,-1.79',
        0, 'info@example.org', 'https://example.org/', ?,
-       0, ?, 0, 7,
+       0, ?, 7,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000', ?, ?)`,
   ).run(
     fb.id,
@@ -153,11 +153,11 @@ function seedFoodbank(db: DatabaseSync, fb: FoodbankSeed): void {
   );
 }
 
-function seedChangeLine(db: DatabaseSync, id: number, created: string, foodbankId = 1): void {
+function seedChangeLine(db: DatabaseSync, id: number, created: string, needId = 1): void {
   db.prepare(
-    `INSERT INTO foodbankchangeline (id, need_id, foodbank_id, item, type, category, group_name, created)
-     VALUES (?, 1, ?, 'Tinned Tomatoes', 'need', 'Food', 'Tins', ?)`,
-  ).run(id, foodbankId, created);
+    `INSERT INTO foodbankchangeline (id, need_id, item, type, category, group_name, created)
+     VALUES (?, ?, 'Tinned Tomatoes', 'need', 'Food', 'Tins', ?)`,
+  ).run(id, needId, created);
 }
 
 function seedCrawlSet(db: DatabaseSync, id: number, crawlType: string, start: string, finish: string | null = null): void {
@@ -461,8 +461,11 @@ describe("getAdminDashboardStats: needCount24h", () => {
   it("counts every line in the window, including a closed food bank's", async () => {
     const db = freshDb();
     seedFoodbank(db, { id: 9, name: "Closed", slug: "closed", is_closed: 1 });
-    seedChangeLine(db, 1, "2026-09-05 09:00:00.000000", 9);
-    seedChangeLine(db, 2, "2026-09-05 09:00:01.000000", 9);
+    db.prepare(
+      "INSERT INTO foodbankchange (id, need_id, foodbank_id, change_text, input_method, created, modified) VALUES (90, 'closed-need', 9, 'Beans', 'typed', ?1, ?1)",
+    ).run("2026-09-05 09:00:00.000000");
+    seedChangeLine(db, 1, "2026-09-05 09:00:00.000000", 90);
+    seedChangeLine(db, 2, "2026-09-05 09:00:01.000000", 90);
 
     const stats = await getAdminDashboardStats(d1Session(db), NOW);
     expect(stats.needCount24h).toBe(2);
@@ -727,10 +730,10 @@ describe("getAdminDashboardStats: oldestNeedCheck", () => {
         .prepare(
           `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng,
              charity_just_foodbank, contact_email, url, shopping_list_url,
-             address_is_administrative, is_closed, no_locations, days_between_needs, created, modified)
+             address_is_administrative, is_closed, days_between_needs, created, modified)
            VALUES (1, 'u', 'No List', 'no-list', 'Address', 'SP2 9DY', 'England', '51.06,-1.79',
              0, 'info@example.org', 'https://example.org/', NULL,
-             0, 0, 0, 7, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
+             0, 0, 7, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
         )
         .run();
     expect(insert).toThrow(/NOT NULL constraint failed: foodbank\.shopping_list_url/);

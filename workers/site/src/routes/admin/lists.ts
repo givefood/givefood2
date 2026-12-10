@@ -239,7 +239,7 @@ export async function adminFoodbanksList(c: Context<AppEnv>): Promise<Response> 
       escapeHtml(fb.country),
       fb.is_closed ? '<span style="color:red">X</span>' : "",
       String(fb.no_locations),
-      String(fb.no_donation_points ?? 0),
+      String(fb.no_donation_points),
       fb.network ? escapeHtml(fb.network) : "",
       intcomma(fb.hits_last_28_days), // foodbanks.html:56 `{{ foodbank.hits_last_28_days|intcomma }}`
       dateCell(fb.last_order, now),

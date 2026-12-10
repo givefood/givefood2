@@ -43,7 +43,6 @@ export async function handleTranslateNeed(message: TranslateNeedMessage, env: En
 
   await replaceNeedTranslation(session, {
     needId: need.id,
-    foodbankId: need.foodbank_id,
     language: message.language,
     changeText,
     excessChangeText,

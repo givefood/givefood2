@@ -363,7 +363,7 @@ function env(): AppEnv["Bindings"] {
 // runs the location-detail handler. Without these two objects that request
 // comes back a 500 from a table that does not exist -- exactly the shared-
 // fixture breakage schema.testkit.ts's own header describes.
-const SCHEMA = schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanklocation", "foodbanklocation_full", "foodbank_full", "parliamentaryconstituency");
+const SCHEMA = schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanklocation", "foodbanklocation_full", "foodbank_full", "parliamentaryconstituency", "foodbankdonationpoint");
 
 // THE FIXTURE IS THE TEST. `url` and `shopping_list_url` are TEXT NOT NULL on
 // foodbank (0001_core.sql:27) so their "absent" value is the EMPTY STRING;
@@ -383,10 +383,10 @@ function seedFoodbank(o: {
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng, network,
        charity_just_foodbank, contact_email, url, shopping_list_url, donation_points_url,
-       locations_url, contacts_url, address_is_administrative, is_closed, no_locations,
+       locations_url, contacts_url, address_is_administrative, is_closed,
        days_between_needs, created, modified)
      VALUES (?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', '51.07,-1.79', 'Trussell Trust',
-       0, ?, ?, ?, ?, ?, ?, 0, 0, 0, 14, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
+       0, ?, ?, ?, ?, ?, ?, 0, 0, 14, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     o.id,
     String(o.id).padStart(32, "a"),

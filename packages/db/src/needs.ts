@@ -185,7 +185,7 @@ function mapNeedRowsById(rows: readonly unknown[]): Map<number, FoodbankChangeRo
 export async function getFoodbankIdsByCategory(session: Session, category: string): Promise<number[]> {
   const result = await session
     .prepare(
-      `SELECT DISTINCT foodbankchangeline.foodbank_id
+      `SELECT DISTINCT foodbank.id AS foodbank_id
        FROM foodbankchangeline
        JOIN foodbank ON foodbank.latest_need_id = foodbankchangeline.need_id AND foodbank.is_closed = 0
        WHERE foodbankchangeline.category = ? AND foodbankchangeline.type = 'need'`,

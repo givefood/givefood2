@@ -243,23 +243,30 @@ const WEST_NORFOLK = 88;
 const SALISBURY_NEED = 4211;
 const WEST_NORFOLK_NEED = 91;
 
-function seedFoodbank(seed: { id: number; slug: string; name: string; altName?: string | null; noDonationPoints?: number | null }): void {
+// `donationPoints` open donation point rows (default 3): since 0028 the
+// food bank's no_donation_points is a live count of them in foodbank_full.
+function seedFoodbank(seed: { id: number; slug: string; name: string; altName?: string | null; donationPoints?: number }): void {
   db.prepare(
     "INSERT INTO foodbank (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng, " +
       "charity_just_foodbank, contact_email, url, shopping_list_url, address_is_administrative, " +
-      "is_closed, no_locations, no_donation_points, days_between_needs, created, modified) " +
+      "is_closed, days_between_needs, created, modified) " +
       "VALUES (?, ?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', '51.0688,-1.7945', 0, " +
-      "'info@example.org', 'https://example.org/', 'https://example.org/list/', 0, 0, 0, ?, 14, ?, ?)",
+      "'info@example.org', 'https://example.org/', 'https://example.org/list/', 0, 0, 14, ?, ?)",
   ).run(
     seed.id,
     `uuid-${seed.slug}`,
     seed.name,
     seed.altName ?? null,
     seed.slug,
-    seed.noDonationPoints === undefined ? 3 : seed.noDonationPoints,
     DJANGO_NOW,
     DJANGO_NOW,
   );
+  for (let i = 1; i <= (seed.donationPoints ?? 3); i++) {
+    db.prepare(
+      "INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode, lat_lng, is_closed, in_store_only, modified) " +
+        "VALUES (?, ?, ?, ?, ?, '2 Market Place', 'SP1 2BB', '51.06,-1.79', 0, 0, ?)",
+    ).run(seed.id * 100 + i, `uuid-dp-${seed.id}-${i}`, seed.id, `DP ${i}`, `dp-${i}`, DJANGO_NOW);
+  }
 }
 
 // A published, scraped need. Written to the BASE table: getNeedById reads
@@ -618,7 +625,7 @@ describe("handleNotifyNeedEmail -- paging", () => {
     expect(h.sql).toHaveLength(4);
     expect(h.sql[0]).toContain("FROM foodbankchange_full");
     expect(h.sql[1]).toContain("FROM foodbanksubscriber");
-    expect(h.sql[2]).toContain("FROM foodbank ");
+    expect(h.sql[2]).toContain("FROM foodbank_full ");
     expect(h.sql[3]).toContain("FROM foodbankarticle");
   });
 
@@ -1153,33 +1160,22 @@ describe("handleNotifyNeedEmail -- the rendered bodies", () => {
   // the food banks that HAVE donation points stop being told where they are,
   // and the ones with none get a link to an empty page.
   //
-  // The NULL case is the interesting third value and it is not defensiveness:
-  // both templates test `!= 0`, and in Python `None != 0` is TRUE, so a food
-  // bank whose count has never been computed still gets the line. This is the
-  // divergence needEmailContext.ts:101-109 warns against "harmonising" with
-  // the confirmed-subscription email, which uses plain truthiness.
-  it("shows the donation-points line for a positive count and for an uncomputed NULL, but not for zero", async () => {
-    seedFoodbank({ id: 80, slug: "kings-lynn", name: "West Norfolk", noDonationPoints: 0 });
+  it("shows the donation-points line for a food bank with open donation points, but not for one with none", async () => {
+    seedFoodbank({ id: 80, slug: "kings-lynn", name: "West Norfolk", donationPoints: 0 });
     seedNeed({ id: 81, foodbankId: 80 });
     seedSubscriber({ id: 82, foodbankId: 80, email: "zero@example.com", confirmed: 1 });
-    seedFoodbank({ id: 83, slug: "never-counted", name: "Never Counted", noDonationPoints: null });
-    seedNeed({ id: 84, foodbankId: 83 });
-    seedSubscriber({ id: 85, foodbankId: 83, email: "null@example.com", confirmed: 1 });
     seedSubscriber(ALICE);
     const h = harness();
 
     await handleNotifyNeedEmail(firstPage(), h.env);
     await handleNotifyNeedEmail(firstPage(81), h.env);
-    await handleNotifyNeedEmail(firstPage(84), h.env);
 
-    // Salisbury, no_donation_points = 3.
+    // Salisbury, three open donation points.
     expect(h.posts[0]!.body.TextBody).toContain("🛒 Find donation points https://www.givefood.org.uk/needs/at/salisbury/donationpoints/");
     expect(h.posts[0]!.body.HtmlBody).toContain(">donation points</a>");
-    // West Norfolk, no_donation_points = 0 -- the only value that hides it.
+    // West Norfolk, none -- a count of 0 is what hides it.
     expect(h.posts[1]!.body.TextBody).not.toContain("Find donation points");
     expect(h.posts[1]!.body.HtmlBody).not.toContain(">donation points</a>");
-    // Never Counted, no_donation_points NULL -- shown, per `None != 0`.
-    expect(h.posts[2]!.body.TextBody).toContain("🛒 Find donation points https://www.givefood.org.uk/needs/at/never-counted/donationpoints/");
   });
 
   // THE UTM QUERYSTRING, on every internal link of the HTML half and on none

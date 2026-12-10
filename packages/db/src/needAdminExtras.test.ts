@@ -66,8 +66,8 @@ import type { Session } from "./types";
 // Three details of that real schema are load-bearing below:
 //   * foodbankchange.nonpertinent and .is_categorised are NULLABLE, which is
 //     what makes "explicit 0, not NULL" a claim with consequences;
-//   * foodbank.no_donation_points and .alt_name are NULLABLE, which is what
-//     makes the email context's `no_donation_points !== 0` reachable;
+//   * foodbank.alt_name is NULLABLE, and no_donation_points is a live count
+//     from foodbank_full (0028), never NULL;
 //   * foodbankchange no longer has foodbank_name (0019), which is what makes
 //     the INSERT's column list a thing worth proving rather than assuming.
 
@@ -143,7 +143,8 @@ interface FoodbankSeed {
   slug: string;
   name?: string;
   altName?: string | null;
-  noDonationPoints?: number | null;
+  // How many open donation points to seed: foodbank_full counts them.
+  noDonationPoints?: number;
   isClosed?: 0 | 1;
   lastNeed?: string | null;
   latestNeedId?: number | null;
@@ -152,17 +153,24 @@ interface FoodbankSeed {
 // Fills every NOT NULL column nothing here reads, so a call site can say what
 // the test is actually about. The five that matter -- name, alt_name,
 // no_donation_points, last_need, latest_need_id -- are explicit at each call.
-function seedFoodbank({ id, slug, name, altName = null, noDonationPoints = null, isClosed = 0, lastNeed = null, latestNeedId = null }: FoodbankSeed): void {
+function seedFoodbank({ id, slug, name, altName = null, noDonationPoints = 0, isClosed = 0, lastNeed = null, latestNeedId = null }: FoodbankSeed): void {
   db.prepare(
     `INSERT INTO foodbank (
        id, uuid, name, alt_name, slug, address, postcode, country, lat_lng,
        charity_just_foodbank, contact_email, url, shopping_list_url,
-       address_is_administrative, is_closed, no_locations, no_donation_points,
+       address_is_administrative, is_closed,
        days_between_needs, last_need, latest_need_id, created, modified
      ) VALUES (?, ?, ?, ?, ?, '1 High Street', 'SP2 9DY', 'England', '51.0688,-1.7945',
        0, 'info@example.org', 'https://example.org/', 'https://example.org/list/',
-       0, ?, 0, ?, 14, ?, ?, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
-  ).run(id, `uuid-${id}`, name ?? `${slug} foodbank`, altName, slug, isClosed, noDonationPoints, lastNeed, latestNeedId);
+       0, ?, 14, ?, ?, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
+  ).run(id, `uuid-${id}`, name ?? `${slug} foodbank`, altName, slug, isClosed, lastNeed, latestNeedId);
+  for (let n = 1; n <= noDonationPoints; n++) {
+    db.prepare(
+      `INSERT INTO foodbankdonationpoint (uuid, foodbank_id, name, slug, address, postcode, lat_lng,
+         is_closed, in_store_only, modified)
+       VALUES (?, ?, ?, ?, '1 Retail Park', 'SP2 9DY', '51.0688,-1.7945', 0, 0, '2020-01-01 00:00:00.000000')`,
+    ).run(`dp-${id}-${n}`, id, `Shop ${n}`, `shop-${n}`);
+  }
 }
 
 // A need row as the ETL and the needcheck pipeline already left them:
@@ -623,20 +631,15 @@ describe("getFoodbankForNeedEmail", () => {
     expect((await getFoodbankForNeedEmail(session, BATH))?.slug).toBe("bath");
   });
 
-  // Both columns are NULLABLE and both nulls are load-bearing downstream:
-  // fullNameLocaleAware() renders "name" alone rather than "name (alt_name)",
-  // and buildNeedEmailContext's show_donation_points is
-  // `no_donation_points !== 0` -- reproducing Python's `None != 0` being TRUE,
-  // so a NULL count still shows the "Find donation points" line. A COALESCE
-  // to 0 anywhere in this statement would silently delete that line from the
-  // mail 5,855 subscribers get.
-  it("passes NULL alt_name and NULL no_donation_points through as null", async () => {
-    seedFoodbank({ id: WESTBURY, slug: "westbury", name: "Westbury Foodbank", altName: null, noDonationPoints: null });
+  // alt_name is NULLABLE and the null is load-bearing downstream:
+  // fullNameLocaleAware() renders "name" alone rather than "name (alt_name)".
+  // no_donation_points is a live count (0028): 0, not NULL, with none.
+  it("passes a NULL alt_name through as null, and counts no donation points as 0", async () => {
+    seedFoodbank({ id: WESTBURY, slug: "westbury", name: "Westbury Foodbank", altName: null });
 
     const row = await getFoodbankForNeedEmail(session, WESTBURY);
     expect(row?.alt_name).toBeNull();
-    expect(row?.no_donation_points).toBeNull();
-    expect(row?.no_donation_points === 0).toBe(false);
+    expect(row?.no_donation_points).toBe(0);
   });
 });
 

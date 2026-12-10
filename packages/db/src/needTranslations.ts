@@ -52,12 +52,12 @@ export async function getNeedTranslationsByIds(session: Session, needIds: readon
 // than introducing a stricter invariant D1 alone would enforce.
 export async function replaceNeedTranslation(
   session: Session,
-  params: { needId: number; foodbankId: number | null; language: Locale; changeText: string | null; excessChangeText: string | null },
+  params: { needId: number; language: Locale; changeText: string | null; excessChangeText: string | null },
 ): Promise<void> {
   await session.prepare("DELETE FROM foodbankchangetranslation WHERE need_id = ? AND language = ?").bind(params.needId, params.language).run();
   await session
-    .prepare("INSERT INTO foodbankchangetranslation (need_id, foodbank_id, language, change_text, excess_change_text) VALUES (?, ?, ?, ?, ?)")
-    .bind(params.needId, params.foodbankId, params.language, params.changeText, params.excessChangeText)
+    .prepare("INSERT INTO foodbankchangetranslation (need_id, language, change_text, excess_change_text) VALUES (?, ?, ?, ?)")
+    .bind(params.needId, params.language, params.changeText, params.excessChangeText)
     .run();
 }
 

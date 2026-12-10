@@ -233,13 +233,13 @@ function seedFoodbank(f: FoodbankSeed): void {
        (id, uuid, name, slug, address, postcode, country, lat_lng, latitude, longitude,
         charity_just_foodbank, contact_email, url, shopping_list_url, facebook_page,
         phone_number, latest_need_id, address_is_administrative, is_closed, is_school,
-        place_has_photo, no_locations, days_between_needs,
+        place_has_photo, days_between_needs,
         parliamentary_constituency_id,
         created, modified, edited)
      VALUES (?, ?, ?, ?, 'Unit 1\r\nSomewhere', 'SP2 9DY', 'England', '51.0688,-1.7945', 51.0688, -1.7945,
         ?, ?, ?, ?, 'https://www.facebook.com/example',
         '01722 349556', 12345, 0, ?, ?,
-        NULL, 0, 7,
+        NULL, 7,
         ?,
         '2024-07-04 12:00:00.000000', '2026-09-05 19:28:08.853000', '2026-09-05 19:28:08.853000')`,
   ).run(

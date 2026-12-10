@@ -94,7 +94,7 @@ export interface NeedEmailFoodbankRow {
   slug: string;
   name: string;
   alt_name: string | null;
-  no_donation_points: number | null;
+  no_donation_points: number;
 }
 
 // The notification email templates touch exactly five food bank fields
@@ -104,7 +104,7 @@ export interface NeedEmailFoodbankRow {
 // a second statement for latest_need -- neither of which this path needs.
 export async function getFoodbankForNeedEmail(session: Session, foodbankId: number): Promise<NeedEmailFoodbankRow | null> {
   return session
-    .prepare("SELECT id, slug, name, alt_name, no_donation_points FROM foodbank WHERE id = ?")
+    .prepare("SELECT id, slug, name, alt_name, no_donation_points FROM foodbank_full WHERE id = ?")
     .bind(foodbankId)
     .first<NeedEmailFoodbankRow>();
 }

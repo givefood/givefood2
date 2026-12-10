@@ -188,8 +188,6 @@ interface FoodbankSeed {
   charityObjectives?: string | null;
   charityPurpose?: string | null;
   isClosed?: 0 | 1;
-  noLocations?: number;
-  noDonationPoints?: number | null;
 }
 
 function seedFoodbank(s: FoodbankSeed): void {
@@ -198,9 +196,9 @@ function seedFoodbank(s: FoodbankSeed): void {
        latitude, longitude, network, charity_number, charity_just_foodbank, charity_name,
        charity_type, charity_reg_date, charity_objectives, charity_purpose, contact_email,
        url, shopping_list_url, rss_url, news_url, address_is_administrative, is_closed,
-       no_locations, no_donation_points, days_between_needs, latest_need_id, created, modified)
+       days_between_needs, latest_need_id, created, modified)
      VALUES (?, ?, ?, ?, ?, '12 High Street\r\nHarnham', 'SP2 8LZ', ?, '51.0688,-1.7945',
-       51.0688, -1.7945, 'Trussell', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 14, NULL,
+       51.0688, -1.7945, 'Trussell', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 14, NULL,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
@@ -222,8 +220,6 @@ function seedFoodbank(s: FoodbankSeed): void {
     s.rssUrl ?? null,
     s.newsUrl ?? null,
     s.isClosed ?? 0,
-    s.noLocations ?? 0,
-    s.noDonationPoints ?? null,
   );
 }
 
@@ -286,8 +282,6 @@ function seed(): void {
     charityRegDate: "2009-08-03",
     charityObjectives: "To relieve financial hardship\r\nin and around the city",
     charityPurpose: "The prevention or relief of poverty\nGeneral charitable purposes\n",
-    noLocations: 2,
-    noDonationPoints: 3,
   });
 
   seedFoodbank({ id: 2, slug: "bath", name: "Bath" });
@@ -378,7 +372,7 @@ beforeEach(async () => {
   // migration 0019 and gained a UNIQUE index on url in 0010, and `slugredirect`
   // is read by the slugRedirect middleware on every /needs/at/ URL whether
   // these routes want it or not.
-  db.exec(schemaFor("foodbank", "charityyear", "foodbankchange", "foodbankchange_full", "foodbankarticle", "slugredirect", "foodbank_full", "parliamentaryconstituency"));
+  db.exec(schemaFor("foodbank", "charityyear", "foodbankchange", "foodbankchange_full", "foodbankarticle", "slugredirect", "foodbank_full", "parliamentaryconstituency", "foodbanklocation", "foodbankdonationpoint"));
   seed();
   prepared = [];
   sessions = 0;

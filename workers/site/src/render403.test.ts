@@ -107,7 +107,7 @@ function countingD1(db: DatabaseSync, prepares: string[]): D1Database {
 // the author's memory of the columns rather than the columns the migrations
 // actually produce, and "the fixture was wrong" is a bad way to find out that
 // an error page started reading the database.
-const SCHEMA = schemaFor("foodbank", "foodbank_full", "parliamentaryconstituency");
+const SCHEMA = schemaFor("foodbank", "foodbank_full", "parliamentaryconstituency", "foodbanklocation", "foodbankdonationpoint");
 
 let db: DatabaseSync;
 let prepares: string[];

@@ -80,18 +80,16 @@ import { adminApp } from "./index";
 // 0020_whatsappsubscriber.sql as amended by 0019_drop_foodbank_cache.sql),
 // narrowed to the columns the queries touch plus every NOT NULL the inserts
 // have to satisfy. Narrowed, but not simplified: the NULLABLE/NOT NULL split
-// is carried over exactly, because three of the numbers on the Edit Stats
+// is carried over exactly, because two of the numbers on the Edit Stats
 // page exist only because of it --
 //
 //   * `foodbank.delivery_address` NULLABLE is the whole of the "Headline DP"
 //     divergence from Django (a NULL counts as "no delivery donation point"
 //     here and as "yes" in Django);
-//   * `foodbank.no_donation_points` NULLABLE is why "FB With DP" is a
-//     COALESCE and not a bare `!= 0`;
 //   * `foodbank.edited` NULLABLE is why Newest/Oldest Edit are MIN/MAX
 //     aggregates rather than Django's ORDER BY ... [:1][0].
 //
-// A fixture that declared any of those NOT NULL would make all three tests
+// A fixture that declared either of those NOT NULL would make both tests
 // below pass against an implementation that is wrong in production.
 //
 // foodbanklocation_full is here as the real VIEW rather than as a stand-in
@@ -108,7 +106,6 @@ CREATE TABLE foodbank (
   delivery_address TEXT,
   address_is_administrative INTEGER NOT NULL,
   is_closed INTEGER NOT NULL,
-  no_donation_points INTEGER,
   created TEXT NOT NULL, modified TEXT NOT NULL, edited TEXT
 );
 
@@ -118,7 +115,11 @@ CREATE VIEW foodbank_full AS
          p.slug       AS parliamentary_constituency_slug,
          p.mp         AS mp,
          p.mp_party   AS mp_party,
-         p.mp_parl_id AS mp_parl_id
+         p.mp_parl_id AS mp_parl_id,
+         (SELECT COUNT(*) FROM foodbanklocation l
+           WHERE l.foodbank_id = f.id AND l.is_closed = 0)      AS no_locations,
+         (SELECT COUNT(*) FROM foodbankdonationpoint d
+           WHERE d.foodbank_id = f.id AND d.is_closed = 0)      AS no_donation_points
     FROM foodbank f
     LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
 
@@ -326,7 +327,6 @@ function seedFoodbank(row: Partial<Record<string, Bindable>> = {}): number {
     delivery_address: null,
     address_is_administrative: 0,
     is_closed: 0,
-    no_donation_points: 0,
     created: "2020-01-01 00:00:00.000000",
     modified: "2020-01-01 00:00:00.000000",
     edited: null,
@@ -1087,19 +1087,19 @@ describe("adminEditStats", () => {
   // dropped or duplicated term could still add up. They are not, so it
   // cannot.
   function seedEstate(): void {
-    // fb1: ordinary. Non-administrative address, a real delivery address, 3
-    // donation points, and the NEWEST edit.
-    seedFoodbank({ id: 1, delivery_address: "1 Depot Road", address_is_administrative: 0, no_donation_points: 3, edited: "2026-09-05 12:30:00.000000" });
-    // fb2: administrative address, NULL delivery address, NULL donation
-    // point count. The row that exists to prove all three NULL rules.
-    seedFoodbank({ id: 2, delivery_address: null, address_is_administrative: 1, no_donation_points: null, edited: "2020-03-01 09:00:00.000000" });
-    // fb3: empty-string delivery address and a zero count -- the "no" answers
-    // spelled the other way.
-    seedFoodbank({ id: 3, delivery_address: "", address_is_administrative: 0, no_donation_points: 0, edited: null });
+    // fb1: ordinary. Non-administrative address, a real delivery address, 2
+    // open donation points, and the NEWEST edit.
+    seedFoodbank({ id: 1, delivery_address: "1 Depot Road", address_is_administrative: 0, edited: "2026-09-05 12:30:00.000000" });
+    // fb2: administrative address and NULL delivery address. The row that
+    // exists to prove the NULL rules.
+    seedFoodbank({ id: 2, delivery_address: null, address_is_administrative: 1, edited: "2020-03-01 09:00:00.000000" });
+    // fb3: empty-string delivery address -- the "no" answer spelled the
+    // other way.
+    seedFoodbank({ id: 3, delivery_address: "", address_is_administrative: 0, edited: null });
     // fb4: CLOSED. Django counts closed food banks here and so does the port:
     // this page is "how big is the data estate", not "how much is live".
     // Without this row a stray is_closed filter would pass every assertion.
-    seedFoodbank({ id: 4, delivery_address: "2 Other Road", address_is_administrative: 0, no_donation_points: 1, is_closed: 1, edited: "2024-06-06 06:06:00.000000" });
+    seedFoodbank({ id: 4, delivery_address: "2 Other Road", address_is_administrative: 0, is_closed: 1, edited: "2024-06-06 06:06:00.000000" });
 
     seedLocation({ foodbank_id: 1, is_donation_point: 1 });
     seedLocation({ foodbank_id: 1, is_donation_point: null });
@@ -1200,25 +1200,15 @@ describe("adminEditStats", () => {
     expect(valueOf(ctx, "Headline DP")).toBe(11);
   });
 
-  // views.py:2406's .exclude(no_donation_points=0). The column is NULLABLE in
-  // D1 though Django's model declares it not, and getEditStats writes
-  // COALESCE(no_donation_points, 0) != 0 to restore default=0 semantics.
-  //
-  // MEASURED: deleting that COALESCE survives this test, and it is right that
-  // it does. adminStats.ts's comment says a bare `!= 0` "would silently drop
-  // the NULL rows", which is true of the WHERE clause Django compiles but NOT
-  // of the CASE expression the port actually uses -- `CASE WHEN NULL != 0
-  // THEN 1 ELSE 0 END` already yields 0, the same answer the COALESCE gives.
-  // The COALESCE is therefore belt-and-braces rather than the load-bearing
-  // part, and this test pins the ANSWER (a NULL is not a food bank with
-  // donation points), which is the thing that must not change if the query is
-  // ever rewritten into the WHERE form where it does matter.
-  it("treats a NULL donation-point count as zero for FB With DP", async () => {
+  // views.py:2406's .exclude(no_donation_points=0), over the live count of
+  // OPEN donation points foodbank_full computes since 0028. fb4's only donation
+  // point is closed, so a count that ignored is_closed would say 4.
+  it("counts food banks with an open donation point for FB With DP", async () => {
     seedEstate();
 
     const { ctx } = await getStats("/admin/stats/editing/");
 
-    expect(valueOf(ctx, "FB With DP")).toBe(2); // fb1 (3) and fb4 (1); fb2 NULL and fb3 0 are not
+    expect(valueOf(ctx, "FB With DP")).toBe(3); // fb1, fb2, fb3; not fb4
   });
 
   // Django's bare `{{ datetime }}` is DATETIME_FORMAT, "N j, Y, P" -- never a

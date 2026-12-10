@@ -95,10 +95,9 @@ function seedFoodbank(s: FoodbankSeed): void {
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng,
        delivery_address, delivery_lat_lng, network, charity_just_foodbank, contact_email,
-       phone_number, url, shopping_list_url, address_is_administrative, is_closed,
-       no_locations, days_between_needs, parliamentary_constituency_id, created, modified)
+       phone_number, url, shopping_list_url, address_is_administrative, is_closed, days_between_needs, parliamentary_constituency_id, created, modified)
      VALUES (?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', '51.07,-1.79',
-       ?, ?, ?, 0, ?, '01722 411900', ?, ?, 0, 0, 0, 14, 4001,
+       ?, ?, ?, 0, ?, '01722 411900', ?, ?, 0, 0, 14, 4001,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,

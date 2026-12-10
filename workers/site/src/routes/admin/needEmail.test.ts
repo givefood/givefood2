@@ -84,9 +84,10 @@ const SCHEMA = `
 CREATE TABLE foodbank (
   id INTEGER PRIMARY KEY,
   parliamentary_constituency_id INTEGER,
-  name TEXT NOT NULL, alt_name TEXT, slug TEXT NOT NULL,
-  no_donation_points INTEGER
+  name TEXT NOT NULL, alt_name TEXT, slug TEXT NOT NULL
 );
+CREATE TABLE foodbanklocation (id INTEGER PRIMARY KEY, foodbank_id INTEGER NOT NULL, is_closed INTEGER NOT NULL);
+CREATE TABLE foodbankdonationpoint (id INTEGER PRIMARY KEY, foodbank_id INTEGER NOT NULL, is_closed INTEGER NOT NULL);
 
 CREATE VIEW foodbank_full AS
   SELECT f.*,
@@ -94,7 +95,11 @@ CREATE VIEW foodbank_full AS
          p.slug       AS parliamentary_constituency_slug,
          p.mp         AS mp,
          p.mp_party   AS mp_party,
-         p.mp_parl_id AS mp_parl_id
+         p.mp_parl_id AS mp_parl_id,
+         (SELECT COUNT(*) FROM foodbanklocation l
+           WHERE l.foodbank_id = f.id AND l.is_closed = 0)      AS no_locations,
+         (SELECT COUNT(*) FROM foodbankdonationpoint d
+           WHERE d.foodbank_id = f.id AND d.is_closed = 0)      AS no_donation_points
     FROM foodbank f
     LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
 
@@ -248,14 +253,18 @@ function previewUrl(needId: string = NEED_DASHLESS, format?: string): string {
   return `/admin/need/${needId}/email/${format === undefined ? "" : `?format=${format}`}`;
 }
 
-function seedFoodbank(fb: { id: number; name: string; slug: string; altName?: string | null; noDonationPoints?: number | null }): void {
-  db.prepare("INSERT INTO foodbank (id, name, alt_name, slug, no_donation_points) VALUES (?, ?, ?, ?, ?)").run(
+// `donationPoints` open donation point rows (default 3): no_donation_points is
+// a live count of them in foodbank_full since 0028.
+function seedFoodbank(fb: { id: number; name: string; slug: string; altName?: string | null; donationPoints?: number }): void {
+  db.prepare("INSERT INTO foodbank (id, name, alt_name, slug) VALUES (?, ?, ?, ?)").run(
     fb.id,
     fb.name,
     fb.altName ?? null,
     fb.slug,
-    fb.noDonationPoints === undefined ? 3 : fb.noDonationPoints,
   );
+  for (let i = 1; i <= (fb.donationPoints ?? 3); i++) {
+    db.prepare("INSERT INTO foodbankdonationpoint (id, foodbank_id, is_closed) VALUES (?, ?, 0)").run(fb.id * 100 + i, fb.id);
+  }
 }
 
 // A published, scraped need -- the ordinary case that produces an email. There
@@ -319,7 +328,7 @@ function daysAgo(days: number): string {
 // the blank the shipped page shows.
 const PREVIEW_STATEMENTS = [
   "SELECT * FROM foodbankchange_full WHERE need_id = ?",
-  "SELECT id, slug, name, alt_name, no_donation_points FROM foodbank WHERE id = ?",
+  "SELECT id, slug, name, alt_name, no_donation_points FROM foodbank_full WHERE id = ?",
   "SELECT id, published_date, title, url FROM foodbankarticle WHERE foodbank_id = ?1 AND substr(published_date, 1, 10) >= ?2 ORDER BY published_date DESC",
 ];
 
@@ -725,28 +734,17 @@ describe("the text body", () => {
     expect(body).not.toContain("currently doesn't need anymore");
   });
 
-  // `!= 0` in the Django original (notification.txt:16), where None != 0 is
-  // TRUE -- so a food bank whose donation-point count has never been computed
-  // still gets the line, and only an explicit zero suppresses it. The NULL case
-  // is the one worth seeding: it is the state every newly-added food bank is in
-  // until the count job first runs, and plain truthiness would silently drop
-  // the line for exactly those.
+  // `!= 0` in the Django original (notification.txt:16). Since 0028 the count
+  // is live from foodbank_full, so it is never NULL: open donation points show
+  // the line, none hides it.
   it("shows the donation points line for a counted food bank", async () => {
     const { body } = await request(previewUrl());
 
     expect(body).toContain("🛒 Find donation points https://www.givefood.org.uk/needs/at/salisbury/donationpoints/");
   });
 
-  it("shows it for an uncounted (NULL) food bank too, because Python's None != 0", async () => {
-    db.prepare("UPDATE foodbank SET no_donation_points = NULL WHERE id = ?").run(SALISBURY);
-
-    const { body } = await request(previewUrl());
-
-    expect(body).toContain("🛒 Find donation points");
-  });
-
-  it("hides it only for a food bank with an explicit zero", async () => {
-    db.prepare("UPDATE foodbank SET no_donation_points = 0 WHERE id = ?").run(SALISBURY);
+  it("hides it for a food bank with no open donation points", async () => {
+    db.prepare("UPDATE foodbankdonationpoint SET is_closed = 1 WHERE foodbank_id = ?").run(SALISBURY);
 
     const { body } = await request(previewUrl());
 
@@ -1033,7 +1031,7 @@ describe("the HTML body", () => {
   // divergence between the halves is invisible unless both are checked.
   it("applies the excess, donation-point and news conditions independently of the text half", async () => {
     db.prepare("UPDATE foodbankchange SET excess_change_text = ? WHERE need_id = ?").run("Beans\nPasta", NEED_DASHLESS);
-    db.prepare("UPDATE foodbank SET no_donation_points = 0 WHERE id = ?").run(SALISBURY);
+    db.prepare("DELETE FROM foodbankdonationpoint WHERE foodbank_id = ?").run(SALISBURY);
 
     const body = await html();
 

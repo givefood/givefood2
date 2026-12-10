@@ -388,8 +388,8 @@ export async function getOpenLocationCoordinatesWithFoodbankId(session: Session)
 // checked against -- the predicate is defined here, in one place, in SQL.
 //
 // It carries NO no_locations short circuit; Django's does, ahead of the query
-// (models/foodbank.py:296-298). That guard lives with each caller's cached
-// counter, which this function is not given -- see the long note on
+// (models/foodbank.py:296-298). That guard lives with each caller's food bank
+// row, which this function is not given -- see the note on
 // getFoodbankBySlugWithServiceArea.
 export async function hasServiceArea(session: Session, foodbankId: number): Promise<boolean> {
   const row = await session

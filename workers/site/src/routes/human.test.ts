@@ -97,7 +97,7 @@ function countingD1(db: DatabaseSync, prepares: string[]): D1Database {
   return { prepare, withSession: () => ({ prepare, getBookmark: () => null }) } as unknown as D1Database;
 }
 
-const SCHEMA = schemaFor("foodbank", "foodbank_full", "parliamentaryconstituency");
+const SCHEMA = schemaFor("foodbank", "foodbank_full", "parliamentaryconstituency", "foodbanklocation", "foodbankdonationpoint");
 
 let db: DatabaseSync;
 let prepares: string[];

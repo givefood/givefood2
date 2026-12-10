@@ -150,7 +150,6 @@ interface FoodbankSeed {
   charityName?: string | null;
   charityNumber?: string | null;
   isClosed?: 0 | 1;
-  noLocations?: number;
   latestNeedId?: number | null;
 }
 
@@ -159,9 +158,9 @@ function seedFoodbank(s: FoodbankSeed): void {
     `INSERT INTO foodbank (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng,
        latitude, longitude, network, charity_number, charity_just_foodbank, charity_name,
        contact_email, url, shopping_list_url, address_is_administrative, is_closed,
-       no_locations, no_donation_points, days_between_needs, latest_need_id, created, modified)
+       days_between_needs, latest_need_id, created, modified)
      VALUES (?, ?, ?, ?, ?, '12 High Street\r\nHarnham', 'SP2 8LZ', ?, ?, ?, ?, NULL, ?, 0, ?, ?,
-       ?, ?, 0, ?, ?, 0, 14, ?,
+       ?, ?, 0, ?, 14, ?,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
@@ -179,7 +178,6 @@ function seedFoodbank(s: FoodbankSeed): void {
     `https://${s.slug}.invalid/`,
     `https://${s.slug}.invalid/list/`,
     s.isClosed ?? 0,
-    s.noLocations ?? 0,
     s.latestNeedId ?? null,
   );
 }
@@ -259,7 +257,6 @@ function seed(): void {
     lng: -1.7945,
     charityNumber: "1130237",
     charityName: "Salisbury Foodbank Trust",
-    noLocations: 2,
     latestNeedId: 101,
   });
   seedNeed({ id: 101, foodbankId: 1, changeText: "Tinned soup\nLong life milk" });
@@ -335,7 +332,7 @@ beforeEach(async () => {
   // first of those started doing so), and `slugredirect` is read by the
   // slugRedirect middleware on every /needs/at/ URL whether this route wants it
   // or not.
-  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanklocation", "foodbanklocation_full", "slugredirect", "foodbank_full", "parliamentaryconstituency"));
+  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanklocation", "foodbanklocation_full", "slugredirect", "foodbank_full", "parliamentaryconstituency", "foodbankdonationpoint"));
   seed();
   prepared = [];
   sessions = 0;

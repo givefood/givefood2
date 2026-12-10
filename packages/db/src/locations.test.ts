@@ -106,9 +106,7 @@ CREATE TABLE foodbank (
   parliamentary_constituency_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
   is_closed INTEGER NOT NULL, is_school INTEGER,
-  no_locations INTEGER NOT NULL, no_donation_points INTEGER,
-  days_between_needs INTEGER NOT NULL, footprint INTEGER,
-  bounds_north REAL, bounds_south REAL, bounds_east REAL, bounds_west REAL,
+  days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT, last_need TEXT, last_rfi TEXT, last_crawl TEXT,
   last_social_media_check TEXT, last_discrepancy_check TEXT,
@@ -122,7 +120,11 @@ CREATE VIEW foodbank_full AS
          p.slug       AS parliamentary_constituency_slug,
          p.mp         AS mp,
          p.mp_party   AS mp_party,
-         p.mp_parl_id AS mp_parl_id
+         p.mp_parl_id AS mp_parl_id,
+         -- 0028's location count; this fixture has no donation point table,
+         -- so the view's no_donation_points twin is left out.
+         (SELECT COUNT(*) FROM foodbanklocation l
+           WHERE l.foodbank_id = f.id AND l.is_closed = 0)      AS no_locations
     FROM foodbank f
     LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
 
@@ -268,9 +270,9 @@ function seedFoodbank({
        id, uuid, name, alt_name, slug, address, postcode, country, lat_lng,
        network, charity_number, charity_just_foodbank, contact_email,
        phone_number, url, shopping_list_url,
-       address_is_administrative, is_closed, no_locations, days_between_needs,
+       address_is_administrative, is_closed, days_between_needs,
        created, modified
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, 0, 14, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, 14, ?, ?)`,
   ).run(
     id,
     `${slug.replace(/-/g, "")}00000000000000000000000000`.slice(0, 32),
@@ -2113,20 +2115,20 @@ describe("hasServiceArea", () => {
 
   // Django's has_service_area() opens with `if self.no_locations == 0: return
   // False` (models/foodbank.py:296-298), a short-circuit this function does NOT
-  // carry -- it needs the parent's cached counter and this one is given only an
-  // id. It lives with whoever holds that counter: since github #52 item 3 that
+  // carry -- it needs the parent's location counter and this one is given only
+  // an id. It lives with whoever holds that counter: since github #52 item 3 that
   // is foodbank.ts's getFoodbankBySlugWithServiceArea, whose slug-keyed twin of
   // the statement below is the spelling all three WFBN page routes now use.
   // Pinned here so the split stays deliberate and visible: called directly on a
-  // food bank whose cached no_locations is a stale 0, this function answers
-  // from the rows and says true, where Django -- and that other spelling --
-  // would have said false.
-  it("answers from the rows, not from the parent's cached no_locations count", async () => {
+  // food bank whose only location is closed (no_locations 0, since 0028 counts
+  // open ones), this function answers from the rows and says true, where
+  // Django -- and that other spelling -- would have said false.
+  it("answers from the rows, not from the parent's no_locations count", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", boundaryGeojson: BOUNDARY });
+    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", boundaryGeojson: BOUNDARY, isClosed: 1 });
 
     expect(
-      (db.prepare("SELECT no_locations AS n FROM foodbank WHERE id = ?").get(SALISBURY) as { n: number }).n,
+      (db.prepare("SELECT no_locations AS n FROM foodbank_full WHERE id = ?").get(SALISBURY) as { n: number }).n,
     ).toBe(0);
     expect(await hasServiceArea(session, SALISBURY)).toBe(true);
   });

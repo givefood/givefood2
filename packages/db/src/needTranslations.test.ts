@@ -35,16 +35,16 @@ import type { Session } from "./types";
 // because index order is what decides which row wins when a (need, language)
 // pair has been written twice, pinned in the duplicate test below.
 //
-// NOTE THE NULLABILITY, because two of it diverge from Django and the
-// divergence is only visible here: `foodbank_id` and `change_text` are both
-// nullable in D1, where FoodbankChangeTranslation (needs.py:345-357) declares
-// `foodbank = models.ForeignKey(...)` and `change_text = models.TextField()`
-// -- neither with null=True, so Postgres refuses a NULL in either. D1 accepts
-// both, which replaceNeedTranslation's tests below pin as real behaviour.
+// NOTE THE NULLABILITY, because it diverges from Django and the divergence is
+// only visible here: `change_text` is nullable in D1, where
+// FoodbankChangeTranslation (needs.py:345-357) declares `change_text =
+// models.TextField()` without null=True. D1 accepts it, which
+// replaceNeedTranslation's tests below pin as real behaviour. (The table's
+// copy of the need's food bank went in migration 0028.)
 const SCHEMA = `
 CREATE TABLE foodbankchangetranslation (
   id INTEGER PRIMARY KEY,
-  need_id INTEGER NOT NULL, foodbank_id INTEGER,
+  need_id INTEGER NOT NULL,
   language TEXT NOT NULL,
   change_text TEXT, excess_change_text TEXT
 );
@@ -119,12 +119,10 @@ function seedTranslation(row: {
   language: string;
   changeText?: string | null;
   excessChangeText?: string | null;
-  foodbankId?: number | null;
 }): void {
-  db.prepare("INSERT INTO foodbankchangetranslation (id, need_id, foodbank_id, language, change_text, excess_change_text) VALUES (?, ?, ?, ?, ?, ?)").run(
+  db.prepare("INSERT INTO foodbankchangetranslation (id, need_id, language, change_text, excess_change_text) VALUES (?, ?, ?, ?, ?)").run(
     row.id,
     row.needId,
-    row.foodbankId ?? 7,
     row.language,
     row.changeText === undefined ? `change ${row.language} ${row.needId}` : row.changeText,
     row.excessChangeText === undefined ? `excess ${row.language} ${row.needId}` : row.excessChangeText,
@@ -136,7 +134,7 @@ function seedTranslation(row: {
 // pass just as happily if both the writer and the reader were wrong in the
 // same direction.
 function allRows(): Record<string, unknown>[] {
-  return db.prepare("SELECT id, need_id, foodbank_id, language, change_text, excess_change_text FROM foodbankchangetranslation ORDER BY id").all() as Record<
+  return db.prepare("SELECT id, need_id, language, change_text, excess_change_text FROM foodbankchangetranslation ORDER BY id").all() as Record<
     string,
     unknown
   >[];
@@ -244,7 +242,7 @@ describe("getNeedTranslation", () => {
 
     // NeedTranslationRow promises two fields. A `SELECT *` regression would
     // satisfy every other test in this describe while handing callers an
-    // `id`/`language`/`foodbank_id` they did not ask for -- harmless today,
+    // `id`/`language` they did not ask for -- harmless today,
     // and exactly the kind of thing a later `{...translation}` spread turns
     // into a bug at a distance.
     expect(Object.keys((await getNeedTranslation(session, 42, "cy"))!).sort()).toEqual(["change_text", "excess_change_text"]);
@@ -384,7 +382,7 @@ describe("getNeedTranslationsByIds", () => {
   //
   // It is not free. This is the batch query, and the whole reason it exists
   // is one bounded round trip for a list page: at the 99 ids the test below
-  // pins, `SELECT *` drags a full `id` and `foodbank_id` per row across the
+  // pins, `SELECT *` drags a full `id` per row across the
   // wire to be discarded by the very next line. The recorded SQL is the only
   // place that is observable, so it is asserted there.
   it("selects only the three columns it uses, never the whole row", async () => {
@@ -519,20 +517,18 @@ describe("replaceNeedTranslation", () => {
   it("inserts the row, mapping each parameter to the column of the same name", async () => {
     await replaceNeedTranslation(session, {
       needId: 42,
-      foodbankId: 7,
       language: "cy",
       changeText: "Ffa pob",
       excessChangeText: "Dim angen pasta",
     });
 
     // Every column asserted, with values that cannot be confused for one
-    // another. The INSERT names five columns and binds five parameters
-    // positionally; need_id/foodbank_id are both INTEGER and
-    // change_text/excess_change_text are both TEXT, so either pair could be
-    // transposed without SQLite complaining and without any read query
+    // another. The INSERT names four columns and binds four parameters
+    // positionally; change_text/excess_change_text are both TEXT, so the pair
+    // could be transposed without SQLite complaining and without any read query
     // noticing. Only a read-back of distinguishable values catches it.
     expect(allRows()).toEqual([
-      { id: 1, need_id: 42, foodbank_id: 7, language: "cy", change_text: "Ffa pob", excess_change_text: "Dim angen pasta" },
+      { id: 1, need_id: 42, language: "cy", change_text: "Ffa pob", excess_change_text: "Dim angen pasta" },
     ]);
   });
 
@@ -545,7 +541,7 @@ describe("replaceNeedTranslation", () => {
   it("replaces an existing translation rather than adding a second one", async () => {
     seedTranslation({ id: 1, needId: 42, language: "cy", changeText: "old Welsh text", excessChangeText: "old Welsh excess" });
 
-    await replaceNeedTranslation(session, { needId: 42, foodbankId: 7, language: "cy", changeText: "new Welsh text", excessChangeText: null });
+    await replaceNeedTranslation(session, { needId: 42, language: "cy", changeText: "new Welsh text", excessChangeText: null });
 
     const rows = allRows();
     expect(rows).toHaveLength(1);
@@ -554,7 +550,7 @@ describe("replaceNeedTranslation", () => {
   });
 
   it("deletes before it inserts, in two separate statements", async () => {
-    await replaceNeedTranslation(session, { needId: 42, foodbankId: 7, language: "cy", changeText: "text", excessChangeText: null });
+    await replaceNeedTranslation(session, { needId: 42, language: "cy", changeText: "text", excessChangeText: null });
 
     // TWO statements, not a session.batch() and not a transaction -- which is
     // why the duplicate rows getNeedTranslation's last test pins are reachable
@@ -566,7 +562,7 @@ describe("replaceNeedTranslation", () => {
     expect(calls[0]!.sql).toMatch(/^DELETE FROM foodbankchangetranslation/);
     expect(calls[0]!.params).toEqual([42, "cy"]);
     expect(calls[1]!.sql).toMatch(/^INSERT INTO foodbankchangetranslation/);
-    expect(calls[1]!.params).toEqual([42, 7, "cy", "text", null]);
+    expect(calls[1]!.params).toEqual([42, "cy", "text", null]);
   });
 
   // The DELETE is scoped to (need_id, language), which is the whole reason
@@ -578,7 +574,7 @@ describe("replaceNeedTranslation", () => {
     seedTranslation({ id: 1, needId: 42, language: "ga", changeText: "Irish text" });
     seedTranslation({ id: 2, needId: 42, language: "gd", changeText: "Gaelic text" });
 
-    await replaceNeedTranslation(session, { needId: 42, foodbankId: 7, language: "cy", changeText: "Welsh text", excessChangeText: null });
+    await replaceNeedTranslation(session, { needId: 42, language: "cy", changeText: "Welsh text", excessChangeText: null });
 
     expect(allRows().map((row) => [row.language, row.change_text])).toEqual([
       ["ga", "Irish text"],
@@ -593,7 +589,7 @@ describe("replaceNeedTranslation", () => {
   it("leaves other needs' rows in the same locale alone", async () => {
     seedTranslation({ id: 1, needId: 41, language: "cy", changeText: "another food bank" });
 
-    await replaceNeedTranslation(session, { needId: 42, foodbankId: 7, language: "cy", changeText: "this food bank", excessChangeText: null });
+    await replaceNeedTranslation(session, { needId: 42, language: "cy", changeText: "this food bank", excessChangeText: null });
 
     expect(allRows().map((row) => [row.need_id, row.change_text])).toEqual([
       [41, "another food bank"],
@@ -610,30 +606,12 @@ describe("replaceNeedTranslation", () => {
     seedTranslation({ id: 1, needId: 42, language: "cy", changeText: "duplicate one" });
     seedTranslation({ id: 2, needId: 42, language: "cy", changeText: "duplicate two" });
 
-    await replaceNeedTranslation(session, { needId: 42, foodbankId: 7, language: "cy", changeText: "the survivor", excessChangeText: null });
+    await replaceNeedTranslation(session, { needId: 42, language: "cy", changeText: "the survivor", excessChangeText: null });
 
     expect(allRows().map((row) => row.change_text)).toEqual(["the survivor"]);
   });
 
-  // DIVERGENCE FROM DJANGO, PINNED BECAUSE IT IS SILENT. Django's
-  // FoodbankChangeTranslation.save() (needs.py:355-357) sets
-  // `self.foodbank = self.need.foodbank` unconditionally, and the FK is NOT
-  // NULL, so Postgres could never hold a translation with no food bank. D1's
-  // column is nullable (0006:23) and this function takes `foodbankId: number
-  // | null` straight from the need, whose own foodbank_id is nullable -- so a
-  // need with no food bank produces a translation row with no food bank, and
-  // the write succeeds. Nothing reads foodbank_id off this table today (the
-  // only other query on it is needAdmin.ts:171's COUNT by need_id), so this
-  // is inert rather than broken; it is pinned so that the first query to add
-  // a `foodbank_id = ?` predicate discovers the nulls here rather than in a
-  // dashboard total that is quietly short.
-  it("stores a null foodbank_id, which Django's NOT NULL FK could not hold", async () => {
-    await replaceNeedTranslation(session, { needId: 42, foodbankId: null, language: "cy", changeText: "text", excessChangeText: null });
-
-    expect(allRows()[0]!.foodbank_id).toBeNull();
-  });
-
-  // Same shape of divergence, one column over: Django's `change_text =
+  // A divergence from Django: its `change_text =
   // models.TextField()` has no null=True, so Postgres rejects a NULL, but
   // translateNeed.ts passes whatever translateText() returned and that is
   // `null` whenever Google's response is shaped unexpectedly. D1 accepts it.
@@ -642,7 +620,7 @@ describe("replaceNeedTranslation", () => {
   // the row is a permanently-useless placeholder -- the failure is invisible
   // by construction, which is why it is asserted rather than assumed.
   it("stores a null change_text, which Django's NOT NULL column could not hold", async () => {
-    await replaceNeedTranslation(session, { needId: 42, foodbankId: 7, language: "cy", changeText: null, excessChangeText: null });
+    await replaceNeedTranslation(session, { needId: 42, language: "cy", changeText: null, excessChangeText: null });
 
     expect(allRows()[0]!.change_text).toBeNull();
   });
@@ -669,7 +647,7 @@ describe("replaceNeedTranslation", () => {
     seedTranslation({ id: 1, needId: 42, language: "cy", changeText: "the 42/cy row every other test writes" });
     seedTranslation({ id: 2, needId: 8801, language: "gd", changeText: "old Gaelic" });
 
-    await replaceNeedTranslation(session, { needId: 8801, foodbankId: 3, language: "gd", changeText: "new Gaelic", excessChangeText: null });
+    await replaceNeedTranslation(session, { needId: 8801, language: "gd", changeText: "new Gaelic", excessChangeText: null });
 
     expect(allRows().map((row) => [row.need_id, row.language, row.change_text])).toEqual([
       [42, "cy", "the 42/cy row every other test writes"],
@@ -678,8 +656,8 @@ describe("replaceNeedTranslation", () => {
   });
 
   it("lets SQLite assign the id, so repeated writes do not collide", async () => {
-    await replaceNeedTranslation(session, { needId: 42, foodbankId: 7, language: "cy", changeText: "first", excessChangeText: null });
-    await replaceNeedTranslation(session, { needId: 42, foodbankId: 7, language: "ga", changeText: "second", excessChangeText: null });
+    await replaceNeedTranslation(session, { needId: 42, language: "cy", changeText: "first", excessChangeText: null });
+    await replaceNeedTranslation(session, { needId: 42, language: "ga", changeText: "second", excessChangeText: null });
 
     // The INSERT names five columns and leaves `id` out, which is what makes
     // it safe to run once per language per publish. Ported rows keep their
@@ -817,7 +795,7 @@ describe("getAllTranslationsForNeed", () => {
     // untouched -- whatever the SELECT names is what the Nunjucks context
     // gets. admin/need_translations.njk reads language, change_text and
     // excess_change_text; a `SELECT *` would also hand the template the
-    // internal row id and foodbank_id, which is how a "harmless" widening
+    // internal row id, which is how a "harmless" widening
     // ends up rendered on a page.
     expect(Object.keys((await getAllTranslationsForNeed(session, 42))[0]!).sort()).toEqual(["change_text", "excess_change_text", "language"]);
   });

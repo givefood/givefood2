@@ -101,11 +101,11 @@ function seedFoodbank(db: DatabaseSync, id: number, name: string, slug: string):
     `INSERT INTO foodbank (
        id, uuid, name, slug, address, postcode, country, lat_lng,
        charity_just_foodbank, contact_email, url, shopping_list_url,
-       address_is_administrative, is_closed, no_locations, days_between_needs,
+       address_is_administrative, is_closed, days_between_needs,
        created, modified
      ) VALUES (?, ?, ?, ?, 'Address', 'SP2 9DY', 'England', '51.06,-1.79',
        0, 'info@example.org', 'https://example.org/', 'https://example.org/list/',
-       0, 0, 0, 7,
+       0, 0, 7,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(id, `uuid-${id}`, name, slug);
 }

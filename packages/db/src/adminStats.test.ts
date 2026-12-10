@@ -117,9 +117,7 @@ CREATE TABLE foodbank (
   parliamentary_constituency_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
   is_closed INTEGER NOT NULL, is_school INTEGER,
-  no_locations INTEGER NOT NULL, no_donation_points INTEGER,
-  days_between_needs INTEGER NOT NULL, footprint INTEGER,
-  bounds_north REAL, bounds_south REAL, bounds_east REAL, bounds_west REAL,
+  days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT, last_need TEXT, last_rfi TEXT, last_crawl TEXT,
   last_social_media_check TEXT, last_discrepancy_check TEXT,
@@ -133,7 +131,11 @@ CREATE VIEW foodbank_full AS
          p.slug       AS parliamentary_constituency_slug,
          p.mp         AS mp,
          p.mp_party   AS mp_party,
-         p.mp_parl_id AS mp_parl_id
+         p.mp_parl_id AS mp_parl_id,
+         (SELECT COUNT(*) FROM foodbanklocation l
+           WHERE l.foodbank_id = f.id AND l.is_closed = 0)      AS no_locations,
+         (SELECT COUNT(*) FROM foodbankdonationpoint d
+           WHERE d.foodbank_id = f.id AND d.is_closed = 0)      AS no_donation_points
     FROM foodbank f
     LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
 
@@ -393,7 +395,6 @@ function seedFoodbank(row: Partial<Record<string, Bindable>> = {}): number {
     shopping_list_url: `https://example.org/${n}/list/`,
     address_is_administrative: 0,
     is_closed: 0,
-    no_locations: 0,
     days_between_needs: 14,
     created: PY("2020-01-01 00:00:00.000000"),
     modified: PY("2020-01-01 00:00:00.000000"),
@@ -742,41 +743,40 @@ describe("getEditStats", () => {
   // locations 8. Any two of them crossing wires is then a failure, which a
   // fixture where several counts happened to coincide could never show.
   //
-  //  fb | address_is_administrative | delivery_address | no_donation_points
-  //   1 |            0              |   "1 High St"    |        3
-  //   2 |            0              |       ""         |        5
-  //   3 |            1              |   "3 Mid St"     |        7
-  //   4 |            1              |   "4 Low St"     |        9
-  //   5 |            1              |      NULL        |        0
-  //   6 |            1              |       ""         |      NULL
+  //  fb | address_is_administrative | delivery_address | open donation points
+  //   1 |            0              |   "1 High St"    |        2
+  //   2 |            0              |       ""         |   0 (1 closed)
+  //   3 |            1              |   "3 Mid St"     |        1
+  //   4 |            1              |   "4 Low St"     |        1
+  //   5 |            1              |      NULL        |        1
+  //   6 |            1              |       ""         |        0
+  //
+  // no_donation_points is foodbank_full's live count of OPEN donation points
+  // (0028), so fbWithDonationPoints is 4: food banks 1, 3, 4 and 5.
   function seedEstate(): { fb1: number; fb2: number; fb3: number; fb5: number } {
     const fb1 = seedFoodbank({
       address_is_administrative: 0,
       delivery_address: "1 High St",
-      no_donation_points: 3,
       edited: PY("2026-01-15 10:00:00.000000"),
     });
-    const fb2 = seedFoodbank({ address_is_administrative: 0, delivery_address: "", no_donation_points: 5, edited: null });
+    const fb2 = seedFoodbank({ address_is_administrative: 0, delivery_address: "", edited: null });
     const fb3 = seedFoodbank({
       address_is_administrative: 1,
       delivery_address: "3 Mid St",
-      no_donation_points: 7,
       edited: PY("2024-06-01 08:30:00.000000"),
     });
-    seedFoodbank({
+    const fb4 = seedFoodbank({
       address_is_administrative: 1,
       delivery_address: "4 Low St",
-      no_donation_points: 9,
       edited: PY("2026-03-02 11:11:11.111000"),
     });
     const fb5 = seedFoodbank({
       address_is_administrative: 1,
       delivery_address: null,
-      no_donation_points: 0,
       edited: PY("2025-07-19 23:59:59.999000"),
     });
     // Closed, and still counted -- see the is_closed test below.
-    seedFoodbank({ address_is_administrative: 1, delivery_address: "", no_donation_points: null, edited: null, is_closed: 1 });
+    seedFoodbank({ address_is_administrative: 1, delivery_address: "", edited: null, is_closed: 1 });
 
     // Eight locations, five of them donation points. loc7/loc8 are ORPHANS:
     // foodbank_id 999 has no parent row.
@@ -792,10 +792,10 @@ describe("getEditStats", () => {
     // Seven donation points, one closed, one orphaned.
     seedDonationPoint({ foodbank_id: fb1 });
     seedDonationPoint({ foodbank_id: fb1 });
-    seedDonationPoint({ foodbank_id: fb1 });
-    seedDonationPoint({ foodbank_id: fb1 });
     seedDonationPoint({ foodbank_id: fb2, is_closed: 1 });
     seedDonationPoint({ foodbank_id: fb3 });
+    seedDonationPoint({ foodbank_id: fb4 });
+    seedDonationPoint({ foodbank_id: fb5 });
     seedDonationPoint({ foodbank_id: 999 });
 
     seedDiscrepancy("New", 4);
@@ -920,26 +920,6 @@ describe("getEditStats", () => {
 
     expect(nulls.n).toBe(1);
     expect(stats.locationDonationPoints).toBe(5); // not 6
-  });
-
-  // adminStats.ts:126-130 says the COALESCE "restores the model's default=0
-  // semantics" where a bare `!= 0` "would silently drop the NULL rows".
-  // RUN AGAINST THE ENGINE, the two spellings agree exactly: inside a
-  // SUM(CASE WHEN ...), `NULL != 0` is UNKNOWN and takes the ELSE branch,
-  // while `COALESCE(NULL, 0) != 0` is FALSE and takes the same one. The
-  // COALESCE is harmless and defensive, not load-bearing, and the comment
-  // overstates it -- pinned here so the next person to read that comment can
-  // see the measurement rather than trusting the claim. (It WOULD matter in a
-  // WHERE clause that also had to survive a NOT, which is where the habit
-  // comes from.)
-  it("gives the same answer with or without the COALESCE the comment credits", async () => {
-    seedEstate();
-
-    const stats = await getEditStats(session);
-    const bare = db.prepare("SELECT SUM(CASE WHEN no_donation_points != 0 THEN 1 ELSE 0 END) AS n FROM foodbank").get() as { n: number };
-
-    expect(stats.fbWithDonationPoints).toBe(4);
-    expect(bare.n).toBe(4);
   });
 
   // adminStats.ts:131-139. Django uses order_by("-edited")[:1][0], and

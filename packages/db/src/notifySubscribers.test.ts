@@ -218,10 +218,10 @@ function seedFoodbank(
   db.prepare(
     "INSERT INTO foodbank (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng, " +
       "charity_just_foodbank, contact_email, url, shopping_list_url, address_is_administrative, " +
-      "is_closed, no_locations, days_between_needs, created, modified) " +
+      "is_closed, days_between_needs, created, modified) " +
       "VALUES (?, ?, ?, ?, ?, '1 High St', 'SP1 1AA', 'England', '51.0688,-1.7945', " +
       "0, 'info@example.org', 'https://example.org/', 'https://example.org/list/', 0, " +
-      "?, 0, 14, '2020-01-01 00:00:00.000000', '2026-09-05 19:28:08.853000')",
+      "?, 14, '2020-01-01 00:00:00.000000', '2026-09-05 19:28:08.853000')",
   ).run(id, fields.uuid, fields.name, fields.altName ?? null, fields.slug, fields.isClosed ?? 0);
 }
 

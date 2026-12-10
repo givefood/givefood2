@@ -162,7 +162,7 @@ CREATE TABLE foodbank (
   place_id TEXT,
   address_is_administrative INTEGER NOT NULL,
   is_closed INTEGER NOT NULL,
-  no_locations INTEGER NOT NULL, days_between_needs INTEGER NOT NULL,
+  days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   created TEXT NOT NULL, modified TEXT NOT NULL, edited TEXT
 );
@@ -412,10 +412,9 @@ function seedFoodbank(row: { id: number; name: string; slug: string; edited: str
     `INSERT INTO foodbank
        (id, uuid, name, slug, address, postcode, country, lat_lng, contact_email, phone_number,
         url, shopping_list_url, locations_url, contacts_url, donation_points_url,
-        charity_just_foodbank, address_is_administrative, is_closed,
-        no_locations, days_between_needs, created, modified, edited)
+        charity_just_foodbank, address_is_administrative, is_closed, days_between_needs, created, modified, edited)
      VALUES (?, ?, ?, ?, ?, 'SP2 9DY', 'England', '51.0688,-1.7945', ?, '01722349556',
-             ?, ?, ?, ?, ?, 0, 0, 0, 0, 0, ?, ?, ?)`,
+             ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?, ?)`,
   ).run(
     row.id,
     `uuid${row.id}`.padEnd(32, "0"),

@@ -91,7 +91,7 @@ beforeEach(() => {
   // `foodbank` as well as the change table and its view: the view LEFT JOINs
   // to it for foodbank_name, and SQLite will happily create a view over a
   // missing table and only fail at SELECT time.
-  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbank_full", "parliamentaryconstituency"));
+  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbank_full", "parliamentaryconstituency", "foodbanklocation", "foodbankdonationpoint"));
   statements.length = 0;
 });
 
@@ -109,11 +109,11 @@ const get = async (path: string, init?: RequestInit): Promise<Response> =>
 function seedFoodbank(id: number, name: string, slug: string): void {
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng, charity_just_foodbank,
-       contact_email, url, shopping_list_url, address_is_administrative, is_closed, no_locations,
+       contact_email, url, shopping_list_url, address_is_administrative, is_closed,
        days_between_needs, created, modified)
      VALUES (?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', '51.07,-1.79', 0,
        'info@example.invalid', 'https://example.invalid/', 'https://example.invalid/list/',
-       0, 0, 0, 14, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
+       0, 0, 14, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(id, String(id).padStart(32, "a"), name, slug);
 }
 

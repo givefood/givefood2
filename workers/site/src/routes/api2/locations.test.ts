@@ -81,9 +81,9 @@ function seedFoodbank(id: number, slug: string, name: string, phone: string | nu
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng,
        network, charity_just_foodbank, contact_email, phone_number, url, shopping_list_url,
-       address_is_administrative, is_closed, no_locations, days_between_needs, created, modified)
+       address_is_administrative, is_closed, days_between_needs, created, modified)
      VALUES (?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', '51.07,-1.79',
-       'Trussell Trust', 0, ?, ?, ?, ?, 0, 0, 0, 14, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
+       'Trussell Trust', 0, ?, ?, ?, ?, 0, 0, 14, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(id, String(id).padStart(32, "a"), name, slug, email, phone, `https://${slug}.invalid/`, `https://${slug}.invalid/list/`);
 }
 
@@ -509,9 +509,9 @@ describe("api2 locations -- GET /api/2/locations/search/?item=", () => {
       INSERT INTO foodbankchange (id, need_id, foodbank_id, change_text, input_method, published, created, modified)
         VALUES (700, '00000000000000000000000000000700', 1, 'Pasta', 'manual', 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000'),
                (701, '00000000000000000000000000000701', 2, 'Tea', 'manual', 1, '2026-01-02 00:00:00.000000', '2026-01-02 00:00:00.000000');
-      INSERT INTO foodbankchangeline (id, need_id, foodbank_id, item, type, category, group_name, created)
-        VALUES (1, 700, 1, 'Pasta', 'need', 'Pasta', 'Food', '2026-01-01 00:00:00.000000'),
-               (2, 701, 2, 'Tea', 'need', 'Tea', 'Food', '2026-01-02 00:00:00.000000');
+      INSERT INTO foodbankchangeline (id, need_id, item, type, category, group_name, created)
+        VALUES (1, 700, 'Pasta', 'need', 'Pasta', 'Food', '2026-01-01 00:00:00.000000'),
+               (2, 701, 'Tea', 'need', 'Tea', 'Food', '2026-01-02 00:00:00.000000');
       UPDATE foodbank SET latitude = 51.07, longitude = -1.79, latest_need_id = 700 WHERE id = 1;
       UPDATE foodbank SET latitude = 51.21, longitude = -1.48, lat_lng = '51.21,-1.48', latest_need_id = 701 WHERE id = 2;
       UPDATE foodbanklocation SET latitude = 51.08, longitude = -1.80 WHERE id = 11;

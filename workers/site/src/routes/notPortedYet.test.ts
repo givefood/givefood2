@@ -103,7 +103,7 @@ const execCtx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnExcep
 // drift from the real migrations, which is the whole reason that helper
 // exists, and "the fixture was wrong" is a bad way to discover that a route
 // started querying.
-const SCHEMA = schemaFor("foodbank", "foodbank_full", "parliamentaryconstituency");
+const SCHEMA = schemaFor("foodbank", "foodbank_full", "parliamentaryconstituency", "foodbanklocation", "foodbankdonationpoint");
 
 let db: DatabaseSync;
 let prepared: string[];

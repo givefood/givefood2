@@ -74,9 +74,7 @@ CREATE TABLE foodbank (
   parliamentary_constituency_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
   is_closed INTEGER NOT NULL, is_school INTEGER,
-  no_locations INTEGER NOT NULL, no_donation_points INTEGER,
-  days_between_needs INTEGER NOT NULL, footprint INTEGER,
-  bounds_north REAL, bounds_south REAL, bounds_east REAL, bounds_west REAL,
+  days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT, last_need TEXT, last_rfi TEXT, last_crawl TEXT,
   last_social_media_check TEXT, last_discrepancy_check TEXT,
@@ -160,9 +158,9 @@ function seedFoodbank(opts: { modified: string; created?: string; edited?: strin
        id, uuid, name, slug, address, postcode, country, lat_lng,
        contact_email, url, shopping_list_url,
        charity_just_foodbank, address_is_administrative, is_closed,
-       no_locations, days_between_needs,
+       days_between_needs,
        created, modified, edited
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, 0, 14, ?, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, 14, ?, ?, ?)`,
   ).run(
     id,
     `uuid${id}`,
@@ -320,8 +318,8 @@ describe("getLastModifiedFoodbank", () => {
   // MUTANTS KILLED, none of which any other test in this file notices:
   // `WHERE country = 'England'`, `WHERE network IS NULL`, `WHERE network !=
   // 'Beauty Banks'`, `WHERE latest_need_id IS NULL`, `WHERE is_school IS
-  // NULL`, `WHERE no_locations = 0`. Not a complete guard -- foodbank has
-  // ~60 columns and this pins nine -- but it covers every column a filter
+  // NULL`. Not a complete guard -- foodbank has
+  // ~60 columns and this pins eight -- but it covers every column a filter
   // would plausibly be written against, and the nine are chosen so that
   // both polarities (`= 0` and `IS NULL`) of each are fatal.
   it("is filtered by nothing at all: an atypical food bank still wins", async () => {
@@ -330,9 +328,9 @@ describe("getLastModifiedFoodbank", () => {
     db.prepare(
       `UPDATE foodbank
           SET country = ?, network = ?, latest_need_id = ?, is_school = ?,
-              no_locations = ?, charity_just_foodbank = ?, address_is_administrative = ?
+              charity_just_foodbank = ?, address_is_administrative = ?
         WHERE id = ?`,
-    ).run("Scotland", "Independent", 99, 1, 1, 1, 1, winner);
+    ).run("Scotland", "Independent", 99, 1, 1, 1, winner);
 
     await expect(getLastModifiedFoodbank(session)).resolves.toBe("2026-09-05 19:28:08.853000");
   });
