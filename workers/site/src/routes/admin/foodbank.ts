@@ -18,6 +18,7 @@ import { AGGREGATE_TAG, constituencyTag, foodbankTag, mediaTag, url } from "@giv
 import { clearNoPhotoMarker } from "../../lib/noPhotoMarker";
 import { verifyCsrf } from "../../lib/csrf";
 import { geocode } from "../../lib/geocode";
+import { resolveConstituencyId } from "../../lib/constituencyLookup";
 import type { AdminFieldSpec, AdminFieldValue } from "../../lib/adminFormFields";
 import { FOODBANK_FIELDS, FOODBANK_PARTIAL_FORMS, fieldsByName, parseAdminFields } from "../../lib/adminFormFields";
 import { adminPageContext } from "./pageContext";
@@ -126,6 +127,27 @@ async function deliveryLatLngFor(
   return { value: latLng };
 }
 
+// Foodbank.save() also set the constituency from the geocoder; the port
+// didn't, so food banks added since the move had none (no MP, missing from
+// their constituency page). Looked up only when this form carries the
+// postcode or map pin and one of them changed, or the row has no
+// constituency yet -- the Phone/Email partial forms never pay for a lookup.
+// Returns the extra column to write, or nothing (a failed lookup must not
+// wipe a stored constituency).
+async function constituencyFor(
+  db: Session,
+  values: Record<string, AdminFieldValue>,
+  stored?: { postcode: string | null; lat_lng: string | null; parliamentary_constituency_id: number | null },
+): Promise<{ parliamentary_constituency_id?: number }> {
+  if (!("postcode" in values) && !("lat_lng" in values)) return {};
+  const postcode = "postcode" in values ? (values.postcode as string | null) : (stored?.postcode ?? null);
+  const latLng = "lat_lng" in values ? (values.lat_lng as string | null) : (stored?.lat_lng ?? null);
+  const samePostcode = (postcode ?? "").replace(/\s+/g, "").toUpperCase() === (stored?.postcode ?? "").replace(/\s+/g, "").toUpperCase();
+  if (stored && stored.parliamentary_constituency_id !== null && samePostcode && latLng === stored.lat_lng) return {};
+  const id = await resolveConstituencyId(db, postcode, latLng);
+  return id === null ? {} : { parliamentary_constituency_id: id };
+}
+
 async function renderFoodbankForm(
   c: Context<AppEnv>,
   opts: { title: string; fieldSpecs: typeof FOODBANK_FIELDS; slug: string; stampEdited: boolean },
@@ -166,7 +188,10 @@ async function renderFoodbankForm(
 
     const delivery = await deliveryLatLngFor(c, parsed.values, foodbank);
     if (delivery.error) return renderForm({ ...foodbank, ...parsed.values }, delivery.error);
-    const values = delivery.value === undefined ? parsed.values : { ...parsed.values, delivery_lat_lng: delivery.value };
+    const values = {
+      ...(delivery.value === undefined ? parsed.values : { ...parsed.values, delivery_lat_lng: delivery.value }),
+      ...(await constituencyFor(db, parsed.values, foodbank)),
+    };
 
     // Backstop, not the guard -- nameClashError above is the guard, and this
     // is the same backstop adminFoodbankNew keeps around its INSERT. What is
@@ -294,7 +319,10 @@ export async function adminFoodbankNew(c: Context<AppEnv>): Promise<Response> {
 
     const delivery = await deliveryLatLngFor(c, parsed.values);
     if (delivery.error) return renderForm({ ...parsed.values }, delivery.error);
-    const values = delivery.value === undefined ? parsed.values : { ...parsed.values, delivery_lat_lng: delivery.value };
+    const values = {
+      ...(delivery.value === undefined ? parsed.values : { ...parsed.values, delivery_lat_lng: delivery.value }),
+      ...(await constituencyFor(db, parsed.values)),
+    };
 
     let created: { id: number; slug: string };
     try {

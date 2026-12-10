@@ -32,6 +32,12 @@ const mocks = vi.hoisted(() => ({
   upsertLocation: vi.fn(async (..._args: unknown[]) => "written-slug"),
 }));
 
+// postcodes.io is never reached from these tests: the lookup is stubbed, null
+// (no constituency found) unless a test says otherwise. lib/constituencyLookup
+// .test.ts covers the lookup itself.
+const constituencyLookup = vi.hoisted(() => ({ resolveConstituencyId: vi.fn(async (..._args: unknown[]): Promise<number | null> => null) }));
+vi.mock("../../lib/constituencyLookup", () => constituencyLookup);
+
 vi.mock("@givefood/templates", () => ({ render: mocks.render }));
 vi.mock("./pageContext", () => ({ adminPageContext: async () => ({ csrf_token: "test-token" }) }));
 vi.mock("../../lib/csrf", () => ({ verifyCsrf: async () => true, issueCsrfToken: async () => "test-token" }));
@@ -58,7 +64,7 @@ CREATE TABLE foodbanklocation (
   place_id TEXT,
   is_closed INTEGER NOT NULL, is_donation_point INTEGER, is_mobile INTEGER,
   boundary_geojson TEXT,
-  phone_number TEXT, email TEXT,
+  phone_number TEXT, email TEXT, parliamentary_constituency_id INTEGER,
   modified TEXT NOT NULL, edited TEXT
 );
 CREATE UNIQUE INDEX loc_fb_name_uniq   ON foodbanklocation(foodbank_id, name);
@@ -203,6 +209,15 @@ describe("create", () => {
     // locationNameTaken exists for. With `id != ?` the check above finds
     // nothing and the duplicate test in this file goes green-on-a-302.
     expect(mocks.upsertLocation.mock.calls[0]?.[2]).toBeUndefined();
+  });
+
+  it("places the area in a constituency by its centroid, having no postcode", async () => {
+    constituencyLookup.resolveConstituencyId.mockResolvedValueOnce(412);
+    await post({ name: "Durrington", mapit_id: "2249" });
+
+    const params = mocks.upsertLocation.mock.calls[0]?.[1] as { latLng: string; constituencyId: number };
+    expect(constituencyLookup.resolveConstituencyId).toHaveBeenCalledWith(expect.anything(), null, params.latLng);
+    expect(params.constituencyId).toBe(412);
   });
 
   // Separate constraint: "St Marys Hall" is free under loc_fb_name_uniq but

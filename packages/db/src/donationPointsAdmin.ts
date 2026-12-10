@@ -8,10 +8,10 @@ import { pyNow } from "@givefood/models";
 // them from the parent Foodbank row (and slugifies `company` for
 // `company_slug`) rather than leaving a newly created donation point
 // unreachable by its own detail URL. `latitude`/`longitude` are parsed
-// from `lat_lng` for the same reason. Geocoding-derived fields (country,
-// county/district/ward/lsoa/msoa, parliamentary_constituency*, mp*) are
-// left untouched -- same disclosed gap as locations, no boundary-lookup
-// infrastructure built yet.
+// from `lat_lng` for the same reason. parliamentary_constituency_id comes
+// from the caller (workers/site lib/constituencyLookup.ts, postcodes.io).
+// The other geocoding-derived fields (country, county/district/ward/lsoa/
+// msoa) are left untouched -- same disclosed gap as locations.
 const COMBINING_MARKS_RE = new RegExp(`[${String.fromCodePoint(0x0300)}-${String.fromCodePoint(0x036f)}]`, "g");
 
 function slugify(value: string): string {
@@ -55,6 +55,10 @@ export interface UpsertDonationPointParams {
   notes: string | null;
   latLng: string;
   placeId: string | null;
+  // parliamentaryconstituency.id from the postcode or map pin, or null when
+  // it couldn't be looked up: a create stores NULL, an edit keeps the stored
+  // value rather than wiping a good one because postcodes.io was down.
+  constituencyId?: number | null;
 }
 
 // gfadmin/views.py:1865 donationpoint_delete -- no @require_POST in
@@ -114,8 +118,8 @@ export async function upsertDonationPoint(session: Session, params: UpsertDonati
            (uuid, foodbank_id,
             name, slug, address, postcode, country, lat_lng, latitude, longitude,
             is_closed, in_store_only, phone_number, url, opening_hours, wheelchair_accessible,
-            company, company_slug, store_id, notes, place_id, modified, edited)
-         VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            company, company_slug, store_id, notes, place_id, parliamentary_constituency_id, modified, edited)
+         VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         crypto.randomUUID().replace(/-/g, ""),
@@ -137,17 +141,23 @@ export async function upsertDonationPoint(session: Session, params: UpsertDonati
         params.storeId,
         params.notes,
         params.placeId,
+        params.constituencyId ?? null,
         now,
         now,
       )
       .run();
   } else {
+    // Only written when the lookup found one: a failed lookup must not wipe a
+    // constituency the row already has.
+    const hasConstituency = typeof params.constituencyId === "number";
+    const constituencySet = hasConstituency ? "parliamentary_constituency_id = ?, " : "";
+    const constituencyBind = hasConstituency ? [params.constituencyId as number] : [];
     await session
       .prepare(
         `UPDATE foodbankdonationpoint SET
            name = ?, slug = ?, address = ?, postcode = ?, lat_lng = ?, latitude = ?, longitude = ?,
            in_store_only = ?, phone_number = ?, url = ?, opening_hours = ?, wheelchair_accessible = ?,
-           company = ?, company_slug = ?, store_id = ?, notes = ?, place_id = ?, modified = ?, edited = ?
+           company = ?, company_slug = ?, store_id = ?, notes = ?, place_id = ?, ${constituencySet}modified = ?, edited = ?
          WHERE id = ?`,
       )
       .bind(
@@ -168,6 +178,7 @@ export async function upsertDonationPoint(session: Session, params: UpsertDonati
         params.storeId,
         params.notes,
         params.placeId,
+        ...constituencyBind,
         now,
         now,
         existingId,

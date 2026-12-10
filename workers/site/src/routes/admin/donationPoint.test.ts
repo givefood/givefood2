@@ -64,6 +64,7 @@ CREATE TABLE foodbankdonationpoint (
   phone_number TEXT, url TEXT, opening_hours TEXT,
   wheelchair_accessible INTEGER,
   company TEXT, company_slug TEXT, store_id TEXT, notes TEXT,
+  parliamentary_constituency_id INTEGER,
   modified TEXT NOT NULL, edited TEXT
 );
 CREATE UNIQUE INDEX dp_fb_name_uniq ON foodbankdonationpoint(foodbank_id, name);
@@ -78,6 +79,12 @@ const fixtures = vi.hoisted(() => ({
   foodbanks: {} as Record<string, Record<string, unknown>>,
   locationLatLngs: [] as string[],
 }));
+
+// postcodes.io is never reached from these tests: the lookup is stubbed, null
+// (no constituency found) unless a test says otherwise. lib/constituencyLookup
+// .test.ts covers the lookup itself.
+const constituencyLookup = vi.hoisted(() => ({ resolveConstituencyId: vi.fn(async (..._args: unknown[]): Promise<number | null> => null) }));
+vi.mock("../../lib/constituencyLookup", () => constituencyLookup);
 
 vi.mock("@givefood/db", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@givefood/db")>();
@@ -721,5 +728,40 @@ describe("adminDonationPointForm -- the photo's 'no photo' marker", () => {
     await post("/admin/foodbank/brixton/donationpoint/new/", TYPED);
 
     expect(mediaDeletes).toEqual([]);
+  });
+});
+
+// The constituency, looked up from the postcode (or map pin) on every save so
+// a new donation point has an MP and shows on its constituency page.
+describe("adminDonationPointForm -- the constituency", () => {
+  const constituencyOf = (name: string) =>
+    (db.prepare("SELECT parliamentary_constituency_id AS id FROM foodbankdonationpoint WHERE name = ?").get(name) as { id: number | null }).id;
+
+  it("looks the constituency up from the typed postcode and map pin, and stores it on create", async () => {
+    constituencyLookup.resolveConstituencyId.mockResolvedValueOnce(225);
+    const { res } = await post("/admin/foodbank/brixton/donationpoint/new/", TYPED);
+
+    expect(res.status).toBe(302);
+    expect(constituencyLookup.resolveConstituencyId).toHaveBeenCalledWith(expect.anything(), "SW2 5SG", TYPED.lat_lng);
+    expect(constituencyOf("Tesco Extra")).toBe(225);
+  });
+
+  it("updates it on edit when the lookup finds one", async () => {
+    seed(BRIXTON.id, "Tesco Extra", "tesco-extra", "51.4700,-0.1300");
+    db.prepare("UPDATE foodbankdonationpoint SET parliamentary_constituency_id = 99").run();
+    constituencyLookup.resolveConstituencyId.mockResolvedValueOnce(225);
+    await post("/admin/foodbank/brixton/donationpoint/tesco-extra/edit/", TYPED);
+
+    expect(constituencyOf("Tesco Extra")).toBe(225);
+  });
+
+  it("keeps the stored constituency when the lookup finds nothing", async () => {
+    seed(BRIXTON.id, "Tesco Extra", "tesco-extra", "51.4700,-0.1300");
+    db.prepare("UPDATE foodbankdonationpoint SET parliamentary_constituency_id = 99").run();
+    constituencyLookup.resolveConstituencyId.mockResolvedValueOnce(null);
+    const { res } = await post("/admin/foodbank/brixton/donationpoint/tesco-extra/edit/", TYPED);
+
+    expect(res.status).toBe(302);
+    expect(constituencyOf("Tesco Extra")).toBe(99);
   });
 });

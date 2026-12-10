@@ -21,11 +21,11 @@ import { pyNow } from "@givefood/models";
 // declaration, which never blocks NULL at the DB level) -- defaulted to
 // the parent food bank's own country on create, a location's country
 // diverging from its food bank's being vanishingly rare in practice. The
-// remaining geocoding-derived fields (`county`/`district`/`ward`/`lsoa`/
-// `msoa`, `parliamentary_constituency*`, `mp*`) are genuinely NOT
+// constituency comes from the caller as `constituencyId` (workers/site
+// lib/constituencyLookup.ts, postcodes.io). The remaining geocoding-derived
+// fields (`county`/`district`/`ward`/`lsoa`/`msoa`) are genuinely NOT
 // touched -- deriving those needs real boundary-lookup infrastructure
-// this port doesn't have yet, so they stay NULL on create, matching
-// Django's own observed gap there.
+// this port doesn't have yet, so they stay NULL on create.
 export interface FoodbankLocationParentFields {
   name: string;
   slug: string;
@@ -83,6 +83,10 @@ export interface UpsertLocationParams {
   placeId: string | null;
   phoneNumber: string | null;
   email: string | null;
+  // parliamentaryconstituency.id from the postcode or map pin, or null when
+  // it couldn't be looked up: a create stores NULL, an edit keeps the stored
+  // value rather than wiping a good one because postcodes.io was down.
+  constituencyId?: number | null;
 }
 
 // GitHub issue #12's actual repro. This is the `unique_together =
@@ -222,8 +226,9 @@ export async function upsertLocation(session: Session, params: UpsertLocationPar
         `INSERT INTO foodbanklocation
            (uuid, foodbank_id,
             name, slug, address, postcode, country, lat_lng, latitude, longitude, place_id,
-            is_closed, is_donation_point, is_mobile, boundary_geojson, phone_number, email, modified, edited)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)`,
+            is_closed, is_donation_point, is_mobile, boundary_geojson, phone_number, email, parliamentary_constituency_id,
+            modified, edited)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         crypto.randomUUID().replace(/-/g, ""),
@@ -242,17 +247,23 @@ export async function upsertLocation(session: Session, params: UpsertLocationPar
         params.boundaryGeojson,
         params.phoneNumber,
         params.email,
+        params.constituencyId ?? null,
         now,
         now,
       )
       .run();
   } else {
+    // Only written when the lookup found one: a failed lookup must not wipe a
+    // constituency the row already has.
+    const hasConstituency = typeof params.constituencyId === "number";
+    const constituencySet = hasConstituency ? "parliamentary_constituency_id = ?, " : "";
+    const constituencyBind = hasConstituency ? [params.constituencyId as number] : [];
     await session
       .prepare(
         `UPDATE foodbanklocation SET
            name = ?, slug = ?, address = ?, postcode = ?, lat_lng = ?, latitude = ?, longitude = ?, place_id = ?,
            is_donation_point = ?, is_mobile = ?, boundary_geojson = ?, phone_number = ?, email = ?,
-           modified = ?, edited = ?
+           ${constituencySet}modified = ?, edited = ?
          WHERE id = ?`,
       )
       .bind(
@@ -269,6 +280,7 @@ export async function upsertLocation(session: Session, params: UpsertLocationPar
         params.boundaryGeojson,
         params.phoneNumber,
         params.email,
+        ...constituencyBind,
         now,
         now,
         existingId,

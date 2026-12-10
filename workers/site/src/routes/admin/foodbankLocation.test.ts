@@ -37,6 +37,12 @@ const mocks = vi.hoisted(() => ({
   upsertLocation: vi.fn(async (..._args: unknown[]) => "written-slug"),
 }));
 
+// postcodes.io is never reached from these tests: the lookup is stubbed, null
+// (no constituency found) unless a test says otherwise. lib/constituencyLookup
+// .test.ts covers the lookup itself.
+const constituencyLookup = vi.hoisted(() => ({ resolveConstituencyId: vi.fn(async (..._args: unknown[]): Promise<number | null> => null) }));
+vi.mock("../../lib/constituencyLookup", () => constituencyLookup);
+
 vi.mock("@givefood/templates", () => ({ render: mocks.render }));
 // The template is precompiled into packages/templates/src/generated/, which
 // is a build artefact and gitignored -- importing the real render() would
@@ -307,6 +313,14 @@ describe("create", () => {
     // Third argument is existingId: undefined on a create, which is what
     // makes this the NULL-binding path.
     expect(mocks.upsertLocation.mock.calls[0]?.[2]).toBeUndefined();
+  });
+
+  it("passes the constituency looked up from the typed postcode and map pin to the write", async () => {
+    constituencyLookup.resolveConstituencyId.mockResolvedValueOnce(412);
+    await post("/admin/foodbank/salisbury/location/new/", { name: "Wilton", ...TYPED });
+
+    expect(constituencyLookup.resolveConstituencyId).toHaveBeenCalledWith(expect.anything(), TYPED.postcode, TYPED.lat_lng);
+    expect(mocks.upsertLocation.mock.calls[0]?.[1]).toMatchObject({ constituencyId: 412 });
   });
 
   // The slug is derived from the name and never typed, so it is a separate

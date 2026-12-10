@@ -29,6 +29,9 @@ interface SeedRow {
   place_id?: string | null;
   delivery_address?: string | null;
   delivery_lat_lng?: string | null;
+  postcode?: string | null;
+  lat_lng?: string | null;
+  parliamentary_constituency_id?: number | null;
 }
 
 // The rows the check queries see. Kept module-level because vi.mock factories
@@ -96,6 +99,12 @@ const session = {
     return statement;
   },
 } as unknown as Session;
+
+// postcodes.io is never reached from these tests: the lookup is stubbed, null
+// (no constituency found) unless a test says otherwise. lib/constituencyLookup
+// .test.ts covers the lookup itself.
+const constituencyLookup = vi.hoisted(() => ({ resolveConstituencyId: vi.fn(async (..._args: unknown[]): Promise<number | null> => null) }));
+vi.mock("../../lib/constituencyLookup", () => constituencyLookup);
 
 vi.mock("@givefood/templates", () => ({
   render: async (template: string, context: Record<string, unknown>) => {
@@ -634,5 +643,81 @@ describe("the food bank photo's 'no photo' marker", () => {
     await adminFoodbankEdit(makeContext({ method: "POST", params: { slug: "brixton-food-bank" }, form: body({ name: "Camden Food Bank" }) }));
 
     expect(mediaDeletes).toEqual([]);
+  });
+});
+
+// Foodbank.save() set the constituency from the geocoder; the port didn't, so
+// food banks added since the move had none. Now looked up from the postcode or
+// map pin whenever either changes, or when the row has none yet.
+describe("the constituency", () => {
+  beforeEach(() => {
+    constituencyLookup.resolveConstituencyId.mockClear();
+    constituencyLookup.resolveConstituencyId.mockResolvedValue(412);
+  });
+  afterEach(() => {
+    constituencyLookup.resolveConstituencyId.mockResolvedValue(null);
+  });
+
+  const edit = (form: Record<string, string>) =>
+    adminFoodbankEdit(makeContext({ method: "POST", params: { slug: "camden-food-bank" }, form: body(form) }));
+
+  it("looks it up and saves it when the postcode changes", async () => {
+    seed("Camden Food Bank");
+    Object.assign(rows[0]!, { postcode: "NW1 1AA", lat_lng: "51.5,-0.1", parliamentary_constituency_id: 7 });
+    await edit({ postcode: "SW1A 1AA" });
+
+    expect(constituencyLookup.resolveConstituencyId).toHaveBeenCalledWith(session, "SW1A 1AA", "51.5,-0.1");
+    expect(updateCalls[0]!.fields.parliamentary_constituency_id).toBe(412);
+  });
+
+  it("looks it up when the map pin moves", async () => {
+    seed("Camden Food Bank");
+    Object.assign(rows[0]!, { postcode: "SW1A1AA", lat_lng: "51.4,-0.2", parliamentary_constituency_id: 7 });
+    await edit({});
+
+    expect(constituencyLookup.resolveConstituencyId).toHaveBeenCalledTimes(1);
+    expect(updateCalls[0]!.fields.parliamentary_constituency_id).toBe(412);
+  });
+
+  it("fills it in when the row has none, even with nothing changed", async () => {
+    seed("Camden Food Bank");
+    Object.assign(rows[0]!, { postcode: "SW1A1AA", lat_lng: "51.5,-0.1", parliamentary_constituency_id: null });
+    await edit({});
+
+    expect(updateCalls[0]!.fields.parliamentary_constituency_id).toBe(412);
+  });
+
+  it("doesn't call postcodes.io when the place is unchanged and already has one", async () => {
+    seed("Camden Food Bank");
+    Object.assign(rows[0]!, { postcode: "SW1A1AA", lat_lng: "51.5,-0.1", parliamentary_constituency_id: 7 });
+    await edit({});
+
+    expect(constituencyLookup.resolveConstituencyId).not.toHaveBeenCalled();
+    expect(updateCalls[0]!.fields).not.toHaveProperty("parliamentary_constituency_id");
+  });
+
+  it("leaves the stored one alone when the lookup finds nothing", async () => {
+    constituencyLookup.resolveConstituencyId.mockResolvedValue(null);
+    seed("Camden Food Bank");
+    Object.assign(rows[0]!, { postcode: "NW1 1AA", lat_lng: "51.5,-0.1", parliamentary_constituency_id: 7 });
+    const res = await edit({});
+
+    expect(res.status).toBe(302);
+    expect(updateCalls[0]!.fields).not.toHaveProperty("parliamentary_constituency_id");
+  });
+
+  it("isn't looked up by a partial form that carries neither postcode nor map pin", async () => {
+    seed("Brixton Food Bank");
+    await adminFoodbankPartialEdit(
+      makeContext({ method: "POST", params: { slug: "brixton-food-bank", form: "phone" }, form: { csrf_token: "test-token", phone_number: "020 7946 2222" } }),
+    );
+
+    expect(constituencyLookup.resolveConstituencyId).not.toHaveBeenCalled();
+  });
+
+  it("is set on a new food bank", async () => {
+    await adminFoodbankNew(makeContext({ method: "POST", form: body({ name: "Brand New Food Bank" }) }));
+
+    expect(insertCalls[0]).toMatchObject({ parliamentary_constituency_id: 412 });
   });
 });
