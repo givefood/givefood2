@@ -70,12 +70,23 @@ msgstr "Bainc bia i dtoghcheantar %(constituency_name)s"
 
 #: gfwfbn/templates/wfbn/constituency/constituency.html:58
 #, python-format
-msgid "%(constituency_name)s constituency is represented by"
-msgstr "Tá ionadaíocht á déanamh ar thoghcheantar %(constituency_name)s ag"
+msgid ""
+"%(constituency_name)s constituency is represented by <a "
+"href=\"%(mp_url)s\">%(mp)s MP</a> of the %(mp_party)s party."
+msgstr ""
+"Tá ionadaíocht á déanamh ar thoghcheantar %(constituency_name)s ag <a "
+"href=\"%(mp_url)s\">%(mp)s FP</a> de pháirtí %(mp_party)s."
 
 #: gfwfbn/templates/wfbn/constituency/constituency.html:60
-msgid "who is the Speaker of the House of Commons."
-msgstr "atá ina Cheann Comhairle ar Theach na dTeachtaí."
+#, python-format
+msgid ""
+"%(constituency_name)s constituency is represented by <a "
+"href=\"%(mp_url)s\">%(mp)s MP</a> who is the Speaker of the House of "
+"Commons."
+msgstr ""
+"Tá ionadaíocht á déanamh ar thoghcheantar %(constituency_name)s ag <a "
+"href=\"%(mp_url)s\">%(mp)s FP</a>, atá ina Cheann Comhairle ar Theach na "
+"dTeachtaí."
 
 #: gfwfbn/templates/wfbn/constituency/constituency.html:62
 #, python-format
@@ -113,20 +124,15 @@ msgstr "Fón"
 msgid "Email"
 msgstr "Ríomhphost"
 
-#: gfwfbn/templates/wfbn/constituency/constituency.html:90
-#: gfwfbn/templates/wfbn/index.html:121 gfwfbn/templates/wfbn/index.html:221
-msgid "Check the food bank's "
-msgstr "Seiceáil an banc bia"
-
 #: gfwfbn/templates/wfbn/constituency/constituency.html:91
 #: gfwfbn/templates/wfbn/index.html:122 gfwfbn/templates/wfbn/index.html:222
-msgid "Facebook page"
-msgstr "Leathanach Facebook"
-
-#: gfwfbn/templates/wfbn/constituency/constituency.html:92
-#: gfwfbn/templates/wfbn/index.html:123 gfwfbn/templates/wfbn/index.html:223
-msgid " for what they need"
-msgstr "don rud atá de dhíth orthu"
+#, python-format
+msgid ""
+"Check the food bank's <a href=\"%(facebook_url)s\">Facebook page</a> for "
+"what they need"
+msgstr ""
+"Féach ar <a href=\"%(facebook_url)s\">leathanach Facebook</a> an bhainc bia "
+"le fáil amach cad atá de dhíth orthu"
 
 #: gfwfbn/templates/wfbn/constituency/constituency.html:111
 msgid "Nearby Constituencies"
@@ -241,9 +247,11 @@ msgstr "Tá an banc bia seo dúnta"
 #: gfwfbn/templates/wfbn/foodbank/donationpoint.html:67
 #, python-format
 msgid ""
-"is a donation point for <a href=\"%(foodbank_url)s\">%(foodbank_name)s</a>"
+"%(name)s is a donation point for <a "
+"href=\"%(foodbank_url)s\">%(foodbank_name)s</a>"
 msgstr ""
-"is pointe síntiúis é do <a href=\"%(foodbank_url)s\">%(foodbank_name)s</a>"
+"Is pointe síntiúis do <a href=\"%(foodbank_url)s\">%(foodbank_name)s</a> é "
+"%(name)s"
 
 #: gfwfbn/templates/wfbn/foodbank/donationpoint.html:67
 msgid "Here they are requesting to have donated..."
@@ -313,8 +321,13 @@ msgid "Part of"
 msgstr "Cuid de"
 
 #: gfwfbn/templates/wfbn/foodbank/includes/charitynetwork.html:13
-msgid "is a registered charity in England &amp; Wales"
-msgstr "is carthanas cláraithe i Sasana agus sa Bhreatain Bheag é"
+#, python-format
+msgid ""
+"Salvation Army is a registered charity in England &amp; Wales "
+"%(ew_numbers)s, Scotland %(sc_numbers)s."
+msgstr ""
+"Is carthanas cláraithe é Salvation Army i Sasana agus sa Bhreatain Bheag "
+"(%(ew_numbers)s) agus in Albain (%(sc_numbers)s)."
 
 #: gfwfbn/templates/wfbn/foodbank/includes/ctas.html:5
 #: givefood/templates/public/country.html:51
@@ -444,9 +457,10 @@ msgstr ""
 "bhainc bia:"
 
 #: gfwfbn/templates/wfbn/foodbank/index.html:73
-msgid "is currently requesting the following items to be donated:"
+#, python-format
+msgid "%(name)s is currently requesting the following items to be donated:"
 msgstr ""
-"ag iarraidh faoi láthair go ndéanfaí na míreanna seo a leanas a bhronnadh:"
+"Tá %(name)s ag iarraidh na n-earraí seo a leanas mar shíntiúis faoi láthair:"
 
 #: gfwfbn/templates/wfbn/foodbank/index.html:97
 #: gfwfbn/templates/wfbn/foodbank/index.html:99
@@ -475,8 +489,9 @@ msgstr "Suíomh bainc bia soghluaiste"
 #: gfwfbn/templates/wfbn/foodbank/nearby.html:67
 #: gfwfbn/templates/wfbn/index.html:107 gfwfbn/templates/wfbn/index.html:154
 #: gfwfbn/templates/wfbn/index.html:207
-msgid "away"
-msgstr "ar shiúl"
+#, python-format
+msgid "%(distance)smi away"
+msgstr "%(distance)s míle ar shiúl"
 
 #: gfwfbn/templates/wfbn/includes/need_text.html:3
 msgid ""
@@ -1211,24 +1226,24 @@ msgstr "Colofón"
 #: givefood/templates/public/country.html:9
 #, python-format
 msgid ""
-"Find food banks in %(country)s, see what they need and how you can help by "
+"Find food banks %(in_country)s, see what they need and how you can help by "
 "donating or volunteering."
 msgstr ""
-"Aimsigh bainc bia i %(country)s, féach cad atá de dhíth orthu agus conas is "
-"féidir leat cabhrú trí shíntiús a thabhairt nó obair dheonach a dhéanamh."
+"Aimsigh bainc bia %(in_country)s, féach cad atá de dhíth orthu agus conas "
+"is féidir leat cabhrú trí shíntiús a thabhairt nó obair dheonach a dhéanamh."
 
 #: givefood/templates/public/country.html:13
 #, python-format
-msgid "Food banks in %(country)s"
-msgstr "Bainceanna bia i %(country)s"
+msgid "Food banks %(in_country)s"
+msgstr "Bainceanna bia %(in_country)s"
 
 #: givefood/templates/public/country.html:14
 #, python-format
 msgid ""
-"Find food banks in %(country)s, see what they need and how you can help."
+"Find food banks %(in_country)s, see what they need and how you can help."
 msgstr ""
-"Aimsigh bainc bia i %(country)s, féach cad atá de dhíth orthu agus conas is "
-"féidir leat cabhrú."
+"Aimsigh bainc bia %(in_country)s, féach cad atá de dhíth orthu agus conas "
+"is féidir leat cabhrú."
 
 #: givefood/templates/public/country.html:49
 #: givefood/templates/public/index.html:48
@@ -1372,8 +1387,8 @@ msgstr "Eagraíocht"
 #: givefood/templates/public/includes/maplegend.html:4
 #: givefood/templates/public/includes/maplegend.html:5
 #: givefood/templates/public/includes/maplegend.html:7
-msgid "marker"
-msgstr "marcóir"
+msgid "Organisation marker"
+msgstr "Marcóir eagraíochta"
 
 #: givefood/templates/public/includes/maplegend.html:5
 msgid "Location"
@@ -1514,12 +1529,9 @@ msgid "Last updated"
 msgstr "Nuashonraithe go deireanach"
 
 #: givefood/templates/public/index.html:201
-msgid "Read our"
-msgstr "Léigh ár"
-
-#: givefood/templates/public/index.html:201
-msgid "annual report"
-msgstr "tuarascáil bhliantúil"
+#, python-format
+msgid "Read our <a href=\"%(ar_url)s\">%(year)s annual report</a>"
+msgstr "Léigh ár <a href=\"%(ar_url)s\">dtuarascáil bhliantúil %(year)s</a>"
 
 #: givefood/templates/public/page.html:40
 msgid "Something wrong in this page?"
@@ -1579,8 +1591,9 @@ msgid "Under a minute ago"
 msgstr "Faoi nóiméad ó shin"
 
 #: givefood/views.py:918
-msgid "ago"
-msgstr "ó shin"
+#, python-format
+msgid "%(time)s ago"
+msgstr "%(time)s ó shin"
 
 #: templates/includes/appbar.njk
 msgid "Give Food app"
@@ -1849,6 +1862,99 @@ msgstr "Dé Sathairn"
 #: templates/wfbn/foodbank/donationpoint_openinghours.njk
 msgid "Sunday"
 msgstr "Dé Domhnaigh"
+
+#: templates/wfbn/foodbank/location.njk
+#, python-format
+msgid ""
+"You can find out what %(name)s is requesting to have donated on their "
+"Facebook page:"
+msgstr ""
+"Is féidir leat a fheiceáil ar Facebook cad iad na síntiúis atá á n-iarraidh "
+"ag %(name)s:"
+
+#: templates/includes/maplegend.njk
+msgid "Location marker"
+msgstr "Marcóir suímh"
+
+#: templates/includes/maplegend.njk
+msgid "Donation point marker"
+msgstr "Marcóir pointe síntiúis"
+
+#: templates/public/country.njk
+msgid "in England"
+msgstr "i Sasana"
+
+#: templates/public/country.njk
+msgid "in Scotland"
+msgstr "in Albain"
+
+#: templates/public/country.njk
+msgid "in Wales"
+msgstr "sa Bhreatain Bheag"
+
+#: templates/public/country.njk
+msgid "in Northern Ireland"
+msgstr "i dTuaisceart Éireann"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s year"
+msgstr "%(count)s bhliain"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s years"
+msgstr "%(count)s bliain"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s month"
+msgstr "%(count)s mhí"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s months"
+msgstr "%(count)s mí"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s week"
+msgstr "%(count)s seachtain"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s weeks"
+msgstr "%(count)s seachtain"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s day"
+msgstr "%(count)s lá"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s days"
+msgstr "%(count)s lá"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s hour"
+msgstr "%(count)s uair an chloig"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s hours"
+msgstr "%(count)s uair an chloig"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s minute"
+msgstr "%(count)s nóiméad"
+
+#: workers/site/src/lib/timesince.ts
+#, python-format
+msgid "%(count)s minutes"
+msgstr "%(count)s nóiméad"
 
 #~ msgid ""
 #~ "Register a food bank to be included in our database and allow users to "

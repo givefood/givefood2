@@ -3,17 +3,17 @@
 {% block head %}
   <link rel="stylesheet" href="/static/css/hp.css?v={{ version }}">
   <link rel="stylesheet" href="/static/css/autocomplete.css?v={{ version }}">
-  <meta name="description" content="{% blocktrans with country=country_name %}Find food banks in {{ country }}, see what they need and how you can help by donating or volunteering.{% endblocktrans %}">
+  <meta name="description" content="{% blocktrans with in_country=_(country_in) %}Find food banks {{ in_country }}, see what they need and how you can help by donating or volunteering.{% endblocktrans %}">
   <link rel="alternate" type="application/rss+xml" title="Give Food RSS" href="{{ url('wfbn:rss') }}">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:site" content="@GiveFoodCharity">
-  <meta property="og:title" content="{% blocktrans with country=country_name %}Food banks in {{ country }}{% endblocktrans %} - Give Food">
-  <meta property="og:description" content="{% blocktrans with country=country_name %}Find food banks in {{ country }}, see what they need and how you can help.{% endblocktrans %}">
+  <meta property="og:title" content="{% blocktrans with in_country=_(country_in) %}Food banks {{ in_country }}{% endblocktrans %} - Give Food">
+  <meta property="og:description" content="{% blocktrans with in_country=_(country_in) %}Find food banks {{ in_country }}, see what they need and how you can help.{% endblocktrans %}">
   <meta property="og:image" content="https://www.givefood.org.uk/static/img/map.png">
   <meta property="og:image:alt" content="Map of UK food banks">
 {% endblock %}
 
-{% block title %}Give Food {{ country_name }}{% endblock %}
+{% block title %}Give Food {{ _(country_name) }}{% endblock %}
 
 {% block body %}
 
@@ -22,9 +22,9 @@
       <a href="{{ url('index') }}" class="logo"><img src="/static/img/logo.svg" alt="Give Food"></a>
       <div class="country">
         {% if country_name != 'Northern Ireland' %}
-          <img src="/static/img/flags/{{ country_slug }}.svg" alt="{{ country_name }}">
+          <img src="/static/img/flags/{{ country_slug }}.svg" alt="{{ _(country_name) }}">
         {% endif %}
-        {{ country_name }}
+        {{ _(country_name) }}
       </div>
 
       {% include "includes/langswitcher.njk" %}

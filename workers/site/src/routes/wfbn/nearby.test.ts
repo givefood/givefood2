@@ -987,7 +987,7 @@ describe("wfbnFoodbankNearby -- identity, locale and the page furniture", () => 
     const html = await body("/cy/needs/at/salisbury/nearby/");
 
     expect(html).toContain("Banc Bwyd Salisbury");
-    expect(rowsOf(html)[2]).toBe("/cy/needs/at/wilton/|Wilton||3.0mi i ffwrdd");
+    expect(rowsOf(html)[2]).toBe("/cy/needs/at/wilton/|Wilton||3.0 milltir i ffwrdd");
     expect(html).not.toContain("Pantri Bwyd Dyffryn Wylye");
   });
 
@@ -1000,8 +1000,8 @@ describe("wfbnFoodbankNearby -- identity, locale and the page furniture", () => 
   it("prefixes every neighbour link on a locale page", async () => {
     const rows = await nearbyRows("/ga/needs/at/salisbury/nearby/");
 
-    expect(rows[0]).toBe("/ga/needs/at/salisbury/harnham/|Harnham Centre|Salisbury|0.0mi ar shiúl");
-    expect(rows[2]).toBe("/ga/needs/at/wilton/|Wilton||3.0mi ar shiúl");
+    expect(rows[0]).toBe("/ga/needs/at/salisbury/harnham/|Harnham Centre|Salisbury|0.0 míle ar shiúl");
+    expect(rows[2]).toBe("/ga/needs/at/wilton/|Wilton||3.0 míle ar shiúl");
   });
 
   // The whole surrounding page really is in Welsh, from the real .po catalogue
@@ -1015,7 +1015,7 @@ describe("wfbnFoodbankNearby -- identity, locale and the page furniture", () => 
     expect(html).toContain('<html lang="cy">');
     expect(html).toContain('<li class="is-active"><a href="#" aria-current="page">Gerllaw</a></li>');
     expect(html).toContain('<a class="is-active" href="/cy/needs/at/salisbury/nearby/">Gerllaw</a>');
-    expect(html).toContain("3.0mi i ffwrdd");
+    expect(html).toContain("3.0 milltir i ffwrdd");
   });
 
   // `prefix` is set to the translated "Nearby" and pagetitle.njk prints it

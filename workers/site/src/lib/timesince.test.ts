@@ -640,7 +640,19 @@ describe("timesince", () => {
 describe("timesinceAgo", () => {
   // The real values from packages/templates/src/generated/locales/cy.json,
   // inlined so these tests do not break when a catalogue is regenerated.
-  const cy = { ago: "yn ôl", "Under a minute ago": "O dan funud yn ôl" };
+  const cy = {
+    "%(time)s ago": "%(time)s yn ôl",
+    "Under a minute ago": "O dan funud yn ôl",
+    "%(count)s hour": "%(count)s awr",
+    "%(count)s hours": "%(count)s awr",
+    "%(count)s minutes": "%(count)s munud",
+  };
+  const gd = {
+    "%(time)s ago": "%(time)s air ais",
+    "%(count)s day": "%(count)s latha",
+    "%(count)s days": "%(count)s làithean",
+    "%(count)s hour": "%(count)s uair a thìde",
+  };
 
   // givefood/views.py frag(): `"%s %s" % (timesince_text, _("ago"))`. The
   // space before "ago" is a plain one (it is the format string's own), while
@@ -663,25 +675,16 @@ describe("timesinceAgo", () => {
   });
 
   it("uses the catalogue's 'ago' when one is loaded", () => {
-    expect(timesinceAgo("2026-09-05 12:00:00.000000", utc(2026, 9, 5, 13, 0), cy)).toBe(`1${NB}hour yn ôl`);
+    expect(timesinceAgo("2026-09-05 12:00:00.000000", utc(2026, 9, 5, 13, 0), cy)).toBe(`1${NB}awr yn ôl`);
   });
 
-  // THE DOCUMENTED TRANSLATION GAP, from this module's own comment: the unit
-  // words come from Django's bundled core catalogues, which were never
-  // extracted into packages/templates/locale/*/django.po. So a Welsh page
-  // gets a Welsh "yn ol" wrapped around an English "hours". Asserting it
-  // keeps the gap visible instead of letting it look like a rendering bug the
-  // next time somebody views /cy/frag/last-updated.
-  it("leaves the unit words in English on a non-English locale", () => {
-    const out = timesinceAgo("2026-09-05 12:00:00.000000", utc(2026, 9, 5, 15, 30), cy);
-    expect(out).toBe(`3${NB}hours, 30${NB}minutes yn ôl`);
-    expect(out).toContain("hours");
-    // And the gap cannot be closed from this side: timesince() is English-only
-    // by design and never consults a catalogue, so a catalogue that DOES carry
-    // the unit words changes nothing. That is the module header's "English
-    // locale only" claim, made falsifiable rather than taken on trust.
-    const cyPlusUnits = { ...cy, hours: "oriau", minutes: "munudau" };
-    expect(timesinceAgo("2026-09-05 12:00:00.000000", utc(2026, 9, 5, 15, 30), cyPlusUnits)).toBe(out);
+  // Each "N unit" goes through the catalogue on its own, singular or plural
+  // by the count, and the joined parts through "%(time)s ago". The space
+  // after the number stays a U+00A0 whatever the msgstr uses.
+  it("translates the unit words, singular and plural, on a non-English locale", () => {
+    expect(timesinceAgo("2026-09-05 12:00:00.000000", utc(2026, 9, 5, 15, 30), cy)).toBe(`3${NB}awr, 30${NB}munud yn ôl`);
+    expect(timesinceAgo("2026-09-05 12:00:00.000000", utc(2026, 9, 6, 13, 0), gd)).toBe(`1${NB}latha, 1${NB}uair a thìde air ais`);
+    expect(timesinceAgo("2026-09-05 12:00:00.000000", utc(2026, 9, 8, 12, 0), gd)).toBe(`3${NB}làithean air ais`);
   });
 
   it("falls back to the English msgid when the catalogue has no entry", () => {
@@ -689,75 +692,36 @@ describe("timesinceAgo", () => {
     // incomplete catalogue degrades to English rather than to a blank string
     // -- a blank /frag/last-updated body is indistinguishable from a failed
     // fetch on the client side.
-    expect(timesinceAgo("2026-09-05 12:00:00.000000", utc(2026, 9, 5, 13, 0), { ago: "" })).toBe(`1${NB}hour ago`);
+    expect(timesinceAgo("2026-09-05 12:00:00.000000", utc(2026, 9, 5, 13, 0), { "%(time)s ago": "" })).toBe(`1${NB}hour ago`);
     // A catalogue of entirely unrelated keys is the same case, and is what an
     // English request actually passes: loadCatalogue() returns {} for "en".
     expect(timesinceAgo("2026-09-05 12:00:00.000000", utc(2026, 9, 5, 13, 0), { Go: "Ewch" })).toBe(`1${NB}hour ago`);
   });
 
   describe("the 'Under a minute ago' branch", () => {
-    // CURRENT BEHAVIOUR, PINNED DELIBERATELY -- this reads like a bug and is
-    // one, but it is a FAITHFUL port of the same bug in the Django original.
-    //
     // timesince() returns "0<U+00A0>minutes" (avoid_wrapping's non-breaking
-    // space), and both implementations compare it against a literal built
-    // with an ASCII space:
-    //
-    //   Django   if timesince_text == "0 %s" % (_("minutes")):   # never true
-    //   here     if (raw === "0 minutes")                        # never true
-    //
-    // Confirmed by running the real Django: that equality evaluates to False.
-    // So the "Under a minute ago" string is unreachable in BOTH codebases and
-    // the endpoint serves "0 minutes ago" instead. Repairing it here alone
-    // would break byte parity with the site being replaced, so it is reported
-    // rather than fixed.
-    it("does not fire, so a fresh edit renders as '0 minutes ago'", () => {
-      const out = timesinceAgo("2026-09-05 12:00:00.000000", utc(2026, 9, 5, 12, 0, 30), {});
-      expect(out).toBe(`0${NB}minutes ago`);
-      expect(out).not.toBe("Under a minute ago");
+    // space). Django compared it against "0 minutes" with an ASCII space, so
+    // its "Under a minute ago" branch never fired and the old site served
+    // "0 minutes ago". This port compares against the U+00A0 form, so the
+    // branch is live.
+    it("fires for an edit under a minute old", () => {
+      expect(timesinceAgo("2026-09-05 12:00:00.000000", utc(2026, 9, 5, 12, 0, 30), {})).toBe("Under a minute ago");
     });
 
-    it("does not fire on a non-English locale either", () => {
-      expect(timesinceAgo("2026-09-05 12:00:00.000000", utc(2026, 9, 5, 12, 0, 30), cy)).toBe(`0${NB}minutes yn ôl`);
+    it("fires on a non-English locale, with the catalogue's string", () => {
+      expect(timesinceAgo("2026-09-05 12:00:00.000000", utc(2026, 9, 5, 12, 0, 30), cy)).toBe("O dan funud yn ôl");
     });
 
-    // Nor by the OTHER route to "0 minutes" -- a timestamp in the future,
-    // which takes the `sinceSeconds <= 0` early return instead of the
-    // all-zero-partials one. Both routes emit the same U+00A0 string, so both
-    // miss the literal, and clock skew between the ETL writer and the Worker
-    // makes this route reachable in production rather than theoretical.
-    it("does not fire for a future timestamp either", () => {
-      expect(timesinceAgo("2026-09-05 14:00:00.000000", utc(2026, 9, 5, 12), {})).toBe(`0${NB}minutes ago`);
+    // The OTHER route to "0 minutes" -- a timestamp in the future, from clock
+    // skew between the ETL writer and the Worker -- takes the same branch.
+    it("fires for a future timestamp too", () => {
+      expect(timesinceAgo("2026-09-05 14:00:00.000000", utc(2026, 9, 5, 12), {})).toBe("Under a minute ago");
     });
 
-    // The U+00A0 is the whole reason the branch is dead: the count is right,
-    // the word is right, only the separator differs. Spelling both sides out
-    // means that if somebody ever repairs it -- in either direction, by
-    // putting a U+00A0 in the literal or by dropping avoid_wrapping -- the
-    // test above fails loudly and this comment explains why.
-    it("is dead because of the U+00A0, not because of the count or the word", () => {
+    it("matches on the U+00A0 that timesince() puts after the count", () => {
       const raw = timesince(utc(2026, 9, 5, 12), utc(2026, 9, 5, 12, 0, 30));
       expect(raw).toBe(`0${NB}minutes`);
-      expect(raw).not.toBe("0 minutes"); // the literal timesinceAgo tests against
-      expect(raw.replace(NB, " ")).toBe("0 minutes");
-      // Same length, one code point apart: as close as two unequal strings
-      // can be, which is precisely why the bug has survived upstream so long.
-      expect(raw).toHaveLength("0 minutes".length);
       expect(raw.codePointAt(1)).toBe(0x00a0);
-    });
-
-    // A wiring failure, not a missing translation: the catalogue entry the
-    // dead branch would have used is present and reachable through the same
-    // translate() the "ago" beside it goes through, and it still never
-    // appears in the output. Pinned so that whoever repairs the branch knows
-    // the Welsh string is already sitting there waiting for it, and so that
-    // "the translation is missing" is ruled out as an explanation.
-    it("has a reachable 'Under a minute ago' translation that the output never uses", () => {
-      const out = timesinceAgo("2026-09-05 12:00:00.000000", utc(2026, 9, 5, 12, 0, 30), cy);
-      expect(out).not.toContain("O dan funud");
-      // The same catalogue, same lookup, from the branch that IS live -- so
-      // the entry above is not being missed for want of a working catalogue.
-      expect(timesinceAgo("2026-09-05 12:00:00.000000", utc(2026, 9, 5, 13, 0), cy)).toContain("yn ôl");
     });
   });
 

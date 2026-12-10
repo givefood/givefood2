@@ -63,10 +63,10 @@
 
             {% if foodbank.latest_need_change_text != "Unknown" and foodbank.latest_need_change_text != "Nothing" %}
               {% if foodbank.latest_need_get_change_text == "Facebook" %}
-                <p>You can find out what {{ full_name }} is requesting to have donated on their Facebook page:</p>
+                <p>{% blocktrans with name=full_name|escape %}You can find out what {{ name }} is requesting to have donated on their Facebook page:{% endblocktrans %}</p>
                 {% set page_name = foodbank.facebook_page %}{% include "wfbn/includes/facebook_embed.njk" %}
               {% else %}
-                <p>{{ full_name }} {% blocktrans %}is currently requesting the following items to be donated:{% endblocktrans %}</p>
+                <p>{% blocktrans with name=full_name|escape %}{{ name }} is currently requesting the following items to be donated:{% endblocktrans %}</p>
                 <p class="needs">
                   {% set need_text = foodbank.latest_need_get_change_text %}{% include "wfbn/includes/need_text.njk" %}
                 </p>
