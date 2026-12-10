@@ -137,7 +137,7 @@ beforeEach(() => {
   // The two _full VIEWS are here because /needs/geo.json reads them (not the
   // base tables) -- schemaFor rather than hand-written DDL precisely so that
   // stays true when the view changes underneath this file.
-  db.exec(schemaFor("foodbank", "foodbanklocation", "foodbanklocation_full", "foodbankdonationpoint", "foodbankdonationpoint_full"));
+  db.exec(schemaFor("foodbank", "foodbanklocation", "foodbanklocation_full", "foodbankdonationpoint", "foodbankdonationpoint_full", "foodbank_full", "parliamentaryconstituency"));
   seed();
   prepared = [];
   sessions = 0;

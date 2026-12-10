@@ -328,6 +328,8 @@ const SCHEMA = schemaFor(
   "foodbankdonationpoint_full",
   "foodbanklocation",
   "foodbanklocation_full",
+  "foodbank_full",
+  "parliamentaryconstituency",
 );
 
 // `url` is TEXT NOT NULL on foodbank (0001_core.sql) -- so "no website" is the
@@ -896,7 +898,7 @@ describe("wfbnFoodbankFavicon: the cache", () => {
     await get(FB_PATH);
 
     expect(prepared.map((p) => p.sql)).toEqual([
-      "SELECT * FROM foodbank WHERE slug = ?",
+      "SELECT * FROM foodbank_full WHERE slug = ?",
       "SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)",
     ]);
   });

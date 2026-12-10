@@ -209,7 +209,7 @@ function subscribers(): Array<Record<string, unknown>> {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   db = new DatabaseSync(":memory:");
-  db.exec(schemaFor("foodbank", "foodbankdonationpoint", "mobilesubscriber"));
+  db.exec(schemaFor("foodbank", "foodbankdonationpoint", "mobilesubscriber", "foodbank_full", "parliamentaryconstituency"));
   prepared = [];
   sent = [];
   failOnPrefix = null;
@@ -1086,7 +1086,7 @@ describe("the statements each endpoint sends", () => {
     // launch, and would be invisible in every other assertion in this file.
     await post(SUB, FULL);
 
-    expect(sent.some((s) => s.sql.startsWith("SELECT * FROM foodbank"))).toBe(false);
+    expect(sent.some((s) => s.sql.startsWith("SELECT * FROM foodbank_full"))).toBe(false);
   });
 });
 

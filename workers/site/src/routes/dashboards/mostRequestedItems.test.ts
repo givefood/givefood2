@@ -135,7 +135,7 @@ const execCtx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnExcep
 // created it, so a fixture typed out by hand tests the author's memory of the
 // schema rather than the shipped one (github #51 -- eight suites broke at once
 // on hand-built fixtures).
-const SCHEMA = schemaFor("foodbank", "foodbankchange");
+const SCHEMA = schemaFor("foodbank", "foodbankchange", "foodbank_full", "parliamentaryconstituency");
 
 let db: DatabaseSync;
 let prepared: string[];

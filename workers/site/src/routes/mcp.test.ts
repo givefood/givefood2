@@ -1,3 +1,4 @@
+import { withConstituency } from "@givefood/db/src/constituency.testkit";
 import { DatabaseSync } from "node:sqlite";
 import { MIGRATIONS_SQL as SCHEMA } from "@givefood/db/src/schema.testkit";
 import { charityRegisterUrl } from "@givefood/models";
@@ -272,7 +273,8 @@ const LAMBETH_LAST_NEED = "2026-12-20 08:00:00.000000";
 
 const uuidFor = (prefix: string, id: number): string => (prefix + String(id).padStart(31, "0")).slice(0, 32);
 
-function insert(table: string, row: Record<string, Bindable>): void {
+function insert(table: string, given: Record<string, Bindable>): void {
+  const row = withConstituency(db, table, given);
   const cols = Object.keys(row);
   db.prepare(`INSERT INTO ${table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(
     ...cols.map((c) => row[c]!),

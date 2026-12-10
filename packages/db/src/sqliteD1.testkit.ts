@@ -3,6 +3,7 @@
 // Every statement runs for real, so NOT NULL, CHECK and unique constraints
 // fire as they would on D1. `undefined` is refused, as D1 refuses it.
 import type { DatabaseSync } from "node:sqlite";
+import { withConstituency } from "./constituency.testkit";
 
 type Bindable = null | number | bigint | string | Uint8Array;
 
@@ -88,6 +89,7 @@ export function insertFoodbank(db: DatabaseSync, fields: Record<string, string |
     edited: "2020-01-01 00:00:00.000000",
     ...fields,
   };
-  const cols = Object.keys(row);
-  db.prepare(`INSERT INTO foodbank (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(...(Object.values(row) as Bindable[]));
+  const stored = withConstituency(db, "foodbank", row);
+  const cols = Object.keys(stored);
+  db.prepare(`INSERT INTO foodbank (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(...(Object.values(stored) as Bindable[]));
 }

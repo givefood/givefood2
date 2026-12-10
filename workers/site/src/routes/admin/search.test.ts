@@ -140,6 +140,7 @@ const { adminApp } = await import("./index");
 const SCHEMA = `
 CREATE TABLE foodbank (
   id INTEGER PRIMARY KEY, uuid TEXT NOT NULL,
+  parliamentary_constituency_id INTEGER,
   name TEXT NOT NULL, alt_name TEXT, slug TEXT NOT NULL,
   address TEXT NOT NULL, postcode TEXT NOT NULL, country TEXT NOT NULL,
   lat_lng TEXT NOT NULL,
@@ -153,11 +154,22 @@ CREATE TABLE foodbank (
   no_locations INTEGER NOT NULL, days_between_needs INTEGER NOT NULL,
   created TEXT NOT NULL, modified TEXT NOT NULL
 );
+
+CREATE VIEW foodbank_full AS
+  SELECT f.*,
+         p.name       AS parliamentary_constituency_name,
+         p.slug       AS parliamentary_constituency_slug,
+         p.mp         AS mp,
+         p.mp_party   AS mp_party,
+         p.mp_parl_id AS mp_parl_id
+    FROM foodbank f
+    LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
 CREATE UNIQUE INDEX foodbank_name_uniq ON foodbank(name);
 CREATE UNIQUE INDEX foodbank_slug_uniq ON foodbank(slug);
 
 CREATE TABLE foodbanklocation (
   id INTEGER PRIMARY KEY, uuid TEXT NOT NULL,
+  parliamentary_constituency_id INTEGER,
   foodbank_id INTEGER NOT NULL,
   name TEXT NOT NULL, slug TEXT NOT NULL,
   address TEXT, postcode TEXT,
@@ -169,6 +181,7 @@ CREATE UNIQUE INDEX loc_fb_name_uniq ON foodbanklocation(foodbank_id, name);
 
 CREATE TABLE foodbankdonationpoint (
   id INTEGER PRIMARY KEY, uuid TEXT NOT NULL,
+  parliamentary_constituency_id INTEGER,
   foodbank_id INTEGER NOT NULL,
   name TEXT NOT NULL, slug TEXT NOT NULL,
   address TEXT NOT NULL, postcode TEXT NOT NULL,
@@ -193,7 +206,7 @@ CREATE UNIQUE INDEX need_need_id_uniq ON foodbankchange(need_id);
 CREATE TABLE parliamentaryconstituency (
   id INTEGER PRIMARY KEY,
   name TEXT, slug TEXT NOT NULL, country TEXT,
-  mp TEXT, mp_parl_id INTEGER NOT NULL,
+  mp TEXT, mp_party TEXT, mp_parl_id INTEGER NOT NULL,
   centroid TEXT NOT NULL,
   boundary_geojson TEXT
 );
@@ -230,17 +243,29 @@ CREATE VIEW foodbanklocation_full AS
          f.slug          AS foodbank_slug,
          f.network       AS foodbank_network,
          f.phone_number  AS foodbank_phone_number,
-         f.contact_email AS foodbank_email
+         f.contact_email AS foodbank_email,
+         p.name          AS parliamentary_constituency_name,
+         p.slug          AS parliamentary_constituency_slug,
+         p.mp            AS mp,
+         p.mp_party      AS mp_party,
+         p.mp_parl_id    AS mp_parl_id
     FROM foodbanklocation l
-    LEFT JOIN foodbank f ON f.id = l.foodbank_id;
+    LEFT JOIN foodbank f ON f.id = l.foodbank_id
+    LEFT JOIN parliamentaryconstituency p ON p.id = l.parliamentary_constituency_id;
 
 CREATE VIEW foodbankdonationpoint_full AS
   SELECT d.*,
-         f.name    AS foodbank_name,
-         f.slug    AS foodbank_slug,
-         f.network AS foodbank_network
+         f.name       AS foodbank_name,
+         f.slug       AS foodbank_slug,
+         f.network    AS foodbank_network,
+         p.name       AS parliamentary_constituency_name,
+         p.slug       AS parliamentary_constituency_slug,
+         p.mp         AS mp,
+         p.mp_party   AS mp_party,
+         p.mp_parl_id AS mp_parl_id
     FROM foodbankdonationpoint d
-    LEFT JOIN foodbank f ON f.id = d.foodbank_id;
+    LEFT JOIN foodbank f ON f.id = d.foodbank_id
+    LEFT JOIN parliamentaryconstituency p ON p.id = d.parliamentary_constituency_id;
 
 CREATE VIEW foodbankchange_full AS
   SELECT c.*, f.name AS foodbank_name, f.slug AS foodbank_slug

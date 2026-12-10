@@ -363,7 +363,7 @@ beforeEach(() => {
   // `foodbankchange_full` unconditionally (github #51 -- eight suites 500'd at
   // once when it started doing so), and `slugredirect` is read by the
   // slugRedirect middleware in the one test below that exercises it.
-  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanklocation", "foodbanklocation_full", "slugredirect"));
+  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanklocation", "foodbanklocation_full", "slugredirect", "foodbank_full", "parliamentaryconstituency"));
   seed();
   prepared = [];
   sessions = 0;
@@ -445,7 +445,7 @@ describe("mdFoodbankLocations -- the response envelope", () => {
 
     expect(sessions).toBe(1);
     expect(prepared.map((p) => [p.session, p.sql, p.params])).toEqual([
-      [1, "SELECT * FROM foodbank WHERE slug = ?", ["salisbury"]],
+      [1, "SELECT * FROM foodbank_full WHERE slug = ?", ["salisbury"]],
       [1, "SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)", ["salisbury"]],
       [1, LOCATIONS_SQL, [1]],
     ]);
@@ -807,7 +807,7 @@ describe("mdFoodbankLocation -- the envelope, and the pair that is the identity"
 
     expect(sessions).toBe(1);
     expect(prepared.map((p) => [p.session, p.sql, p.params])).toEqual([
-      [1, "SELECT * FROM foodbank WHERE slug = ?", ["salisbury"]],
+      [1, "SELECT * FROM foodbank_full WHERE slug = ?", ["salisbury"]],
       [1, "SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)", ["salisbury"]],
       [1, "SELECT * FROM foodbanklocation_full WHERE slug = ? AND foodbank_slug = ?", ["amesbury", "salisbury"]],
     ]);

@@ -212,7 +212,7 @@ beforeEach(() => {
   // this page's two differences from it are real (no `featured = 1`, and
   // show_time) is to show the same articles rendering both ways. index()
   // reads all four, and without them it 500s instead of disagreeing.
-  db.exec(schemaFor("foodbank", "foodbankarticle", "foodbankchange", "foodbankchange_full", "foodbankhit", "site_stats"));
+  db.exec(schemaFor("foodbank", "foodbankarticle", "foodbankchange", "foodbankchange_full", "foodbankhit", "site_stats", "foodbank_full", "parliamentaryconstituency"));
   seed();
   prepared = [];
   sessions = 0;

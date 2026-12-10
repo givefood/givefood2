@@ -237,7 +237,7 @@ function subs(): Array<Record<string, unknown>> {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   db = new DatabaseSync(":memory:");
-  db.exec(schemaFor("foodbank", "webpushsubscription"));
+  db.exec(schemaFor("foodbank", "webpushsubscription", "foodbank_full", "parliamentaryconstituency"));
   prepared = [];
   sent = [];
   failOnPrefix = null;
@@ -1065,7 +1065,7 @@ describe("the food bank slug", () => {
     // would be invisible in every other assertion in this file.
     await post(SUB, FULL);
 
-    expect(sent.some((s) => s.sql.startsWith("SELECT * FROM foodbank"))).toBe(false);
+    expect(sent.some((s) => s.sql.startsWith("SELECT * FROM foodbank_full"))).toBe(false);
   });
 });
 

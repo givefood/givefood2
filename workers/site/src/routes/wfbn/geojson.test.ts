@@ -388,6 +388,7 @@ beforeEach(() => {
       "foodbankdonationpoint",
       "foodbankdonationpoint_full",
       "parliamentaryconstituency",
+      "foodbank_full",
     ),
   );
   seed();
@@ -475,7 +476,7 @@ describe("wfbnGeojson -- the response envelope", () => {
     await get("/needs/geo.json");
 
     const [foodbanksSql, locationsSql, donationPointsSql] = sqlOf();
-    expect(foodbanksSql).toBe("SELECT * FROM foodbank WHERE is_closed = 0");
+    expect(foodbanksSql).toBe("SELECT * FROM foodbank_full WHERE is_closed = 0");
 
     expect(locationsSql).toContain("FROM foodbanklocation_full WHERE is_closed = 0");
     expect(locationsSql).toContain("AS has_boundary");
@@ -692,7 +693,7 @@ describe("wfbnFoodbankGeojson -- the response envelope", () => {
 
     expect(sessions).toBe(1);
     expect(prepared.map((p) => [p.sql, p.params])).toEqual([
-      ["SELECT * FROM foodbank WHERE slug = ?", ["salisbury"]],
+      ["SELECT * FROM foodbank_full WHERE slug = ?", ["salisbury"]],
       ["SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)", ["salisbury"]],
       ["SELECT * FROM foodbanklocation_full WHERE foodbank_id = ?", [1]],
       ["SELECT * FROM foodbankdonationpoint_full WHERE foodbank_id = ?", [1]],
@@ -1045,7 +1046,7 @@ describe("wfbnConstituencyGeojson", () => {
     expect(sessions).toBe(1);
     expect(prepared.map((p) => [p.sql, p.params])).toEqual([
       ["SELECT * FROM parliamentaryconstituency WHERE slug = ?", ["salisbury"]],
-      ["SELECT * FROM foodbank WHERE parliamentary_constituency_id = ? AND is_closed = 0", [41]],
+      ["SELECT * FROM foodbank_full WHERE parliamentary_constituency_id = ? AND is_closed = 0", [41]],
       ["SELECT * FROM foodbanklocation_full WHERE parliamentary_constituency_id = ? AND is_closed = 0", [41]],
       ["SELECT * FROM foodbankdonationpoint_full WHERE parliamentary_constituency_id = ? AND is_closed = 0", [41]],
     ]);

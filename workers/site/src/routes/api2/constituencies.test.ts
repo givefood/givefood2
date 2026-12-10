@@ -223,14 +223,12 @@ function seedFoodbank(f: FoodbankSeed): void {
     `INSERT INTO foodbank
        (id, uuid, name, slug, address, postcode, country, lat_lng, latitude, longitude,
         network, charity_number, charity_just_foodbank, facebook_page, contact_email, phone_number,
-        url, shopping_list_url, parliamentary_constituency_id, parliamentary_constituency_name,
-        parliamentary_constituency_slug, mp, mp_party, mp_parl_id,
+        url, shopping_list_url, parliamentary_constituency_id,
         address_is_administrative, is_closed, no_locations, days_between_needs,
         latest_need_id, created, modified)
      VALUES (?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', ?, 51.07, -1.79,
         'Trussell Trust', '1130136', 0, ?, ?, ?,
-        ?, ?, ?, 'Seeded Constituency',
-        'seeded-constituency', 'John Glen', 'Conservative', 4051,
+        ?, ?, ?,
         0, ?, 0, 14,
         ?, ?, ?)`,
   ).run(
@@ -273,12 +271,10 @@ function seedLocation(l: LocationSeed): void {
   db.prepare(
     `INSERT INTO foodbanklocation
        (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng, latitude, longitude,
-        ward, district, parliamentary_constituency_id, parliamentary_constituency_name,
-        parliamentary_constituency_slug, mp, mp_party, mp_parl_id,
+        ward, district, parliamentary_constituency_id,
         is_closed, is_donation_point, is_mobile, boundary_geojson, phone_number, email, modified, edited)
      VALUES (?, ?, ?, ?, ?, '2 Low Street', 'SP2 2BB', 'England', ?, 51.08, -1.80,
-        'Bemerton', 'Salisbury', ?, 'Seeded Constituency',
-        'seeded-constituency', 'John Glen', 'Conservative', 4051,
+        'Bemerton', 'Salisbury', ?,
         ?, 0, 0, ?, ?, ?, ?, ?)`,
   ).run(
     l.id,
@@ -1156,8 +1152,8 @@ describe("api2 constituency -- the queries behind it", () => {
   it("fetches the organisation ids and the location parents in ONE de-duplicated query", async () => {
     await get("/api/2/constituency/salisbury/");
 
-    const idQueries = prepared.filter((sql) => sql.startsWith("SELECT * FROM foodbank WHERE id IN"));
-    expect(idQueries).toEqual(["SELECT * FROM foodbank WHERE id IN (?, ?, ?, ?)"]);
+    const idQueries = prepared.filter((sql) => sql.startsWith("SELECT * FROM foodbank_full WHERE id IN"));
+    expect(idQueries).toEqual(["SELECT * FROM foodbank_full WHERE id IN (?, ?, ?, ?)"]);
   });
 
   // The latest needs of those four food banks, in ONE query, issued WITH the
@@ -1212,7 +1208,7 @@ describe("api2 constituency -- the queries behind it", () => {
     await get("/api/2/constituency/salisbury/");
 
     expect(roundTrips[1]).toEqual([
-      "SELECT * FROM foodbank WHERE parliamentary_constituency_id = ? AND is_closed = 0",
+      "SELECT * FROM foodbank_full WHERE parliamentary_constituency_id = ? AND is_closed = 0",
       expect.stringContaining("FROM foodbanklocation_full WHERE parliamentary_constituency_id = ? AND is_closed = 0") as unknown as string,
     ]);
   });

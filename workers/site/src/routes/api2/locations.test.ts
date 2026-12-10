@@ -102,12 +102,15 @@ interface LocationSeed {
 
 function seedLocation(s: LocationSeed): void {
   db.prepare(
+    `INSERT OR IGNORE INTO parliamentaryconstituency (id, name, slug, country, mp, mp_party, mp_parl_id, centroid)
+     VALUES (4001, 'Salisbury', 'salisbury', 'England', 'John Glen', 'Conservative', 4051, '51.07,-1.79')`,
+  ).run();
+  db.prepare(
     `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country,
        lat_lng, latitude, longitude, ward, district,
-       parliamentary_constituency_id, parliamentary_constituency_name, parliamentary_constituency_slug,
-       mp, mp_party, mp_parl_id, is_closed, boundary_geojson, phone_number, email, modified)
+       parliamentary_constituency_id, is_closed, boundary_geojson, phone_number, email, modified)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'England', '51.08,-1.80', 51.08, -1.80, 'Bemerton', 'Salisbury',
-       4001, 'Salisbury', 'salisbury', 'John Glen', 'Conservative', 4051, ?, ?, ?, ?,
+       4001, ?, ?, ?, ?,
        '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,

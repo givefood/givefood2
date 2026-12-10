@@ -452,6 +452,8 @@ beforeEach(() => {
       "foodbankdonationpoint",
       "foodbankdonationpoint_full",
       "slugredirect",
+      "foodbank_full",
+      "parliamentaryconstituency",
     ),
   );
   seed();
@@ -471,7 +473,7 @@ const sqlOf = (): string[] => prepared.map((p) => p.sql);
 const traffic = (): [string, Bindable[]][] => prepared.map((p) => [p.sql, p.params]);
 
 const FOODBANK_BATCH: [string, Bindable[]][] = [
-  ["SELECT * FROM foodbank WHERE slug = ?", ["salisbury"]],
+  ["SELECT * FROM foodbank_full WHERE slug = ?", ["salisbury"]],
   ["SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)", ["salisbury"]],
 ];
 

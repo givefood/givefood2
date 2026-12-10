@@ -173,7 +173,7 @@ function seedFoodbank(id: number, created: string, isClosed: 0 | 1 = 0): void {
 
 beforeEach(() => {
   db = new DatabaseSync(":memory:");
-  db.exec(schemaFor("foodbank"));
+  db.exec(schemaFor("foodbank", "foodbank_full", "parliamentaryconstituency"));
   prepared = [];
   sessionModes = [];
   failQueries = false;

@@ -207,16 +207,20 @@ interface FoodbankSeed {
 // suffix would hide that helper behind "Salisbury Foodbank Foodbank".
 function seedFoodbank(s: FoodbankSeed): void {
   db.prepare(
+    `INSERT OR IGNORE INTO parliamentaryconstituency (id, name, slug, country, mp, mp_party, mp_parl_id, centroid)
+     VALUES (4001, 'Salisbury', 'salisbury', 'England', 'John Glen', 'Conservative', 4051, '51.07,-1.79')`,
+  ).run();
+  db.prepare(
     `INSERT INTO foodbank (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng,
        latitude, longitude, delivery_address, delivery_lat_lng, network, charity_just_foodbank,
        charity_number, charity_name, facebook_page, bankuet_slug, contact_email, phone_number, url,
-       shopping_list_url, plus_code_global, place_id, district, parliamentary_constituency_name,
+       shopping_list_url, plus_code_global, place_id, district, parliamentary_constituency_id,
        address_is_administrative, is_closed, no_locations, no_donation_points, days_between_needs,
        latest_need_id, created, modified)
      VALUES (?, ?, ?, ?, ?, '1 High Street', 'SP1 1AA', ?, '51.07,-1.79',
        51.07, -1.79, NULL, '51.5,-1.5', ?, 0,
        ?, 'The Trussell Trust', ?, ?, ?, ?, ?,
-       'https://example.invalid/list/', '9C3V+2X Salisbury', 'ChIJplaceid', 'Salisbury', 'Salisbury',
+       'https://example.invalid/list/', '9C3V+2X Salisbury', 'ChIJplaceid', 'Salisbury', 4001,
        0, ?, ?, ?, 14,
        ?, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
@@ -281,9 +285,9 @@ function seedLocation(s: LocationSeed): void {
   db.prepare(
     `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country,
        lat_lng, latitude, longitude, plus_code_global, place_has_photo, district,
-       parliamentary_constituency_name, is_closed, is_donation_point, is_mobile, boundary_geojson,
+       parliamentary_constituency_id, is_closed, is_donation_point, is_mobile, boundary_geojson,
        phone_number, email, modified)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Salisbury', 'Salisbury',
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Salisbury', 4001,
        ?, ?, ?, ?, ?, ?, '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
@@ -330,10 +334,10 @@ function seedDonationPoint(s: DonationPointSeed): void {
   db.prepare(
     `INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode, country,
        lat_lng, latitude, longitude, plus_code_global, place_has_photo, district,
-       parliamentary_constituency_name, is_closed, in_store_only, phone_number, url, opening_hours,
+       parliamentary_constituency_id, is_closed, in_store_only, phone_number, url, opening_hours,
        wheelchair_accessible, notes, modified)
      VALUES (?, ?, ?, ?, ?, '5 Retail Park', 'SP4 4DD', ?, ?, ?, ?, ?, ?, 'Salisbury',
-       'Salisbury', 0, ?, ?, ?, ?, ?, ?, '2020-01-01 00:00:00.000000')`,
+       4001, 0, ?, ?, ?, ?, ?, ?, '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
     String(s.id).padStart(32, "d"),
@@ -544,6 +548,8 @@ beforeEach(() => {
       "foodbankdonationpoint",
       "foodbankdonationpoint_full",
       "slugredirect",
+      "foodbank_full",
+      "parliamentaryconstituency",
     ),
   );
   seed();
@@ -1066,7 +1072,7 @@ describe("wfbnFoodbankLocation -- the response envelope and D1 traffic", () => {
     const queries = handlerQueries();
     expect(new Set(queries.map((q) => q.session)).size).toBe(1);
     expect(queries.map((q) => [q.sql, q.params])).toEqual([
-      ["SELECT * FROM foodbank WHERE slug = ?", ["salisbury"]],
+      ["SELECT * FROM foodbank_full WHERE slug = ?", ["salisbury"]],
       ["SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)", ["salisbury"]],
       [
         "SELECT COUNT(*) AS n FROM foodbanklocation l WHERE l.foodbank_id = (SELECT id FROM foodbank WHERE slug = ?) " +
@@ -1455,7 +1461,7 @@ describe("wfbnFoodbankDonationpoint -- D1 traffic and the response envelope", ()
     const queries = handlerQueries();
     expect(new Set(queries.map((q) => q.session)).size).toBe(1);
     expect(queries.map((q) => [q.sql, q.params])).toEqual([
-      ["SELECT * FROM foodbank WHERE slug = ?", ["salisbury"]],
+      ["SELECT * FROM foodbank_full WHERE slug = ?", ["salisbury"]],
       ["SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)", ["salisbury"]],
       [
         "SELECT COUNT(*) AS n FROM foodbanklocation l WHERE l.foodbank_id = (SELECT id FROM foodbank WHERE slug = ?) " +
@@ -1485,7 +1491,7 @@ describe("wfbnFoodbankDonationpoint -- D1 traffic and the response envelope", ()
     const html = await body("/needs/at/closed-town/donationpoint/corner-shop/");
 
     expect(handlerQueries().map((q) => q.sql)).toEqual([
-      "SELECT * FROM foodbank WHERE slug = ?",
+      "SELECT * FROM foodbank_full WHERE slug = ?",
       "SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)",
       "SELECT COUNT(*) AS n FROM foodbanklocation l WHERE l.foodbank_id = (SELECT id FROM foodbank WHERE slug = ?) " +
         "AND l.boundary_geojson IS NOT NULL AND l.boundary_geojson != ''",

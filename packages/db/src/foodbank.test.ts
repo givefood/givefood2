@@ -1097,7 +1097,7 @@ describe("getFoodbankBySlug", () => {
 
     expect(row!.latestNeed!.id).toBe(500);
     expect(roundTrips[0]).toEqual([
-      { sql: "SELECT * FROM foodbank WHERE slug = ?", params: ["Salisbury"] },
+      { sql: "SELECT * FROM foodbank_full WHERE slug = ?", params: ["Salisbury"] },
       {
         sql: "SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)",
         params: ["Salisbury"],
@@ -1158,7 +1158,7 @@ describe("getFoodbankBySlug", () => {
     // the implementation this replaced (foodbank.ts's attachLatestNeed, deleted
     // in that commit) and left here as the oracle rather than as live code.
     async function beforeTheFix(slug: string): Promise<Record<string, unknown> | null> {
-      const row = await session.prepare("SELECT * FROM foodbank WHERE slug = ?").bind(slug).first();
+      const row = await session.prepare("SELECT * FROM foodbank_full WHERE slug = ?").bind(slug).first();
       if (!row) return null;
       const foodbank = mapFoodbankRow(row as Record<string, unknown>);
       const latestNeed =
@@ -1598,7 +1598,7 @@ describe("getFoodbanksByIds", () => {
 
     await getFoodbanksByIds(session, [3, 1]);
 
-    expect(calls[0]!.sql).toBe("SELECT * FROM foodbank WHERE id IN (?, ?)");
+    expect(calls[0]!.sql).toBe("SELECT * FROM foodbank_full WHERE id IN (?, ?)");
     expect(calls[0]!.params).toEqual([3, 1]);
   });
 

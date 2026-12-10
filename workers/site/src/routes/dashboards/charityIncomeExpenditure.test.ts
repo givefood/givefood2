@@ -178,7 +178,7 @@ function seed(): void {
 
 beforeEach(() => {
   db = new DatabaseSync(":memory:");
-  db.exec(schemaFor("foodbank", "charityyear"));
+  db.exec(schemaFor("foodbank", "charityyear", "foodbank_full", "parliamentaryconstituency"));
   prepared = [];
   sessions = 0;
   vi.useFakeTimers({ toFake: ["Date"] });

@@ -127,8 +127,6 @@ CREATE TABLE foodbank (
   place_has_photo INTEGER,
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
-  parliamentary_constituency_name TEXT, parliamentary_constituency_slug TEXT,
-  mp TEXT, mp_party TEXT, mp_parl_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
   is_closed INTEGER NOT NULL, is_school INTEGER,
   no_locations INTEGER NOT NULL, no_donation_points INTEGER,
@@ -139,6 +137,23 @@ CREATE TABLE foodbank (
   last_social_media_check TEXT, last_discrepancy_check TEXT,
   last_need_check TEXT, last_charity_check TEXT,
   created TEXT NOT NULL, modified TEXT NOT NULL, edited TEXT
+);
+
+CREATE VIEW foodbank_full AS
+  SELECT f.*,
+         p.name       AS parliamentary_constituency_name,
+         p.slug       AS parliamentary_constituency_slug,
+         p.mp         AS mp,
+         p.mp_party   AS mp_party,
+         p.mp_parl_id AS mp_parl_id
+    FROM foodbank f
+    LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
+
+CREATE TABLE parliamentaryconstituency (
+  id INTEGER PRIMARY KEY,
+  name TEXT, slug TEXT NOT NULL, country TEXT,
+  mp TEXT, mp_party TEXT, mp_parl_id INTEGER NOT NULL, mp_display_name TEXT, email TEXT,
+  centroid TEXT NOT NULL, latitude REAL, longitude REAL, boundary_geojson TEXT, pcon24cd TEXT
 );
 CREATE UNIQUE INDEX foodbank_name_uniq  ON foodbank(name);
 CREATE UNIQUE INDEX foodbank_slug_uniq  ON foodbank(slug);
@@ -154,8 +169,6 @@ CREATE TABLE foodbankdonationpoint (
   place_id TEXT, plus_code_compound TEXT, plus_code_global TEXT, place_has_photo INTEGER,
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
-  parliamentary_constituency_name TEXT, parliamentary_constituency_slug TEXT,
-  mp TEXT, mp_party TEXT, mp_parl_id INTEGER,
   is_closed INTEGER NOT NULL, in_store_only INTEGER NOT NULL,
   phone_number TEXT, url TEXT, opening_hours TEXT,
   wheelchair_accessible INTEGER,

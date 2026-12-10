@@ -263,6 +263,8 @@ beforeEach(() => {
       "foodbankchangetranslation",
       "foodbanklocation",
       "slugredirect",
+      "foodbank_full",
+      "parliamentaryconstituency",
     ),
   );
   seed();

@@ -359,7 +359,7 @@ beforeEach(() => {
   // `foodbankchange_full` unconditionally (github #51 -- eight suites 500'd at
   // once when it started doing so), so the fixture has to contain both views
   // and the tables underneath them.
-  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanksubscriber", "foodbanksubscriber_full"));
+  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanksubscriber", "foodbanksubscriber_full", "foodbank_full", "parliamentaryconstituency"));
   prepared = [];
   sent = [];
   outbound = [];
@@ -534,7 +534,7 @@ describe("where the handler is mounted", () => {
     expect(subscribers()).toHaveLength(3);
     // Two statements only: getFoodbankBySlug's batch, and then nothing.
     expect(sent.map((s) => s.sql)).toEqual([
-      "SELECT * FROM foodbank WHERE slug = ?",
+      "SELECT * FROM foodbank_full WHERE slug = ?",
       "SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)",
     ]);
   });
@@ -938,7 +938,7 @@ describe("subscribe writes the subscriber", () => {
     await subscribe("salisbury", { email: "New@Example.org" });
 
     expect(sent.map((s) => s.sql)).toEqual([
-      "SELECT * FROM foodbank WHERE slug = ?",
+      "SELECT * FROM foodbank_full WHERE slug = ?",
       "SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)",
       "SELECT * FROM foodbanksubscriber_full WHERE email = ? AND foodbank_id = ?",
       "INSERT INTO foodbanksubscriber (created, foodbank_id, email, confirmed, sub_key, unsub_key) VALUES (?, ?, ?, 0, ?, ?)",
@@ -1604,7 +1604,7 @@ describe("unsubscribe", () => {
     await get("/needs/at/salisbury/updates/unsubscribe/?key=unsubkeypat00001");
 
     expect(sent).toEqual([
-      { sql: "SELECT * FROM foodbank WHERE slug = ?", params: ["salisbury"] },
+      { sql: "SELECT * FROM foodbank_full WHERE slug = ?", params: ["salisbury"] },
       { sql: "SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)", params: ["salisbury"] },
       { sql: "SELECT * FROM foodbanksubscriber_full WHERE unsub_key = ?", params: ["unsubkeypat00001"] },
       { sql: "DELETE FROM foodbanksubscriber WHERE id = ?", params: [50] },

@@ -39,6 +39,7 @@ type TableName =
   | "foodbankdonationpoint_full"
   | "foodbanklocation_full"
   | "foodbank"
+  | "foodbank_full"
   | "foodbankchange_full";
 
 interface RecordedQuery {
@@ -55,7 +56,11 @@ function fakeSession(tables: Partial<Record<TableName, Row[]>>): { session: Sess
     prepare(sql: string) {
       const recorded: RecordedQuery = { sql, binds: [] };
       queries.push(recorded);
-      const table = /FROM (\w+)/.exec(sql)?.[1] as TableName | undefined;
+      // foodbank_full is foodbank plus the joined constituency columns
+      // (0027); this double has no constituency rows, so it answers both
+      // from the same table.
+      const from = /FROM (\w+)/.exec(sql)?.[1];
+      const table = (from === "foodbank_full" ? "foodbank" : from) as TableName | undefined;
       const statement = {
         bind(...binds: unknown[]) {
           recorded.binds = binds;
@@ -597,7 +602,7 @@ describe("findDonationpoints", () => {
 
     const results = await findDonationpoints(session, LONDON.lat, LONDON.lng, 10);
     expect(results).toHaveLength(3);
-    expect(sqlFor(queries, "foodbank")[0]!.binds).toEqual([1]);
+    expect(sqlFor(queries, "foodbank_full")[0]!.binds).toEqual([1]);
     // ...and one batched need lookup, not one per row. Its binds are the FOOD
     // BANK ids since github #53 -- the need ids are found by a subquery
     // rather than read out of the row result first, which is what lets the
@@ -632,13 +637,13 @@ describe("findDonationpoints", () => {
     });
 
     const results = await findDonationpoints(session, LONDON.lat, LONDON.lng, 10);
-    expect(sqlFor(queries, "foodbank")).toHaveLength(1);
+    expect(sqlFor(queries, "foodbank_full")).toHaveLength(1);
     expect(sqlFor(queries, "foodbankchange_full")).toHaveLength(1);
     // Order is not asserted -- only that all three parents, and all three
     // of their needs, were asked for together. The repeated parent (food
     // bank 1 owns both a donation point and a location) is still counted
     // once, so this covers the de-duplication case as well.
-    expect([...sqlFor(queries, "foodbank")[0]!.binds].sort()).toEqual([1, 2, 3]);
+    expect([...sqlFor(queries, "foodbank_full")[0]!.binds].sort()).toEqual([1, 2, 3]);
     // The same three FOOD BANK ids, not their need ids -- see github #53.
     expect([...sqlFor(queries, "foodbankchange_full")[0]!.binds].sort()).toEqual([1, 2, 3]);
     // ...and every row still ends up with its OWN parent's need, which is

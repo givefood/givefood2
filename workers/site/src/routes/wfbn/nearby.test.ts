@@ -335,7 +335,7 @@ beforeEach(async () => {
   // first of those started doing so), and `slugredirect` is read by the
   // slugRedirect middleware on every /needs/at/ URL whether this route wants it
   // or not.
-  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanklocation", "foodbanklocation_full", "slugredirect"));
+  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanklocation", "foodbanklocation_full", "slugredirect", "foodbank_full", "parliamentaryconstituency"));
   seed();
   prepared = [];
   sessions = 0;
@@ -473,14 +473,14 @@ describe("wfbnFoodbankNearby -- the response envelope", () => {
       // getFoodbankBySlug's batch. Both statements go out in one round trip,
       // and the second is fetched even though this page never renders a need --
       // it is the price of reusing the shared by-slug reader.
-      ["SELECT * FROM foodbank WHERE slug = ?", ["salisbury"]],
+      ["SELECT * FROM foodbank_full WHERE slug = ?", ["salisbury"]],
       ["SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)", ["salisbury"]],
       // The two candidate scans, issued concurrently and bound to nothing.
       ["SELECT id, latitude, longitude FROM foodbank WHERE is_closed = 0", []],
       ["SELECT id, latitude, longitude FROM foodbanklocation WHERE is_closed = 0", []],
       // Wave two: the ranked winners, by id, in ranked order. Three food banks
       // and four locations out of a five-and-five candidate set.
-      ["SELECT * FROM foodbank WHERE id IN (?, ?, ?)", [2, 3, 5]],
+      ["SELECT * FROM foodbank_full WHERE id IN (?, ?, ?)", [2, 3, 5]],
       // ...and their needs, issued WITH that read rather than after it
       // (github #53). The binds are the food bank ids and the need ids are
       // found by a subquery, which is what removes the dependency -- so this
@@ -492,7 +492,7 @@ describe("wfbnFoodbankNearby -- the response envelope", () => {
       // appears twice over -- as a winner in its own right and as Bemerton's
       // parent) and, per findLocations' documented redundancy, re-read even
       // though wave two already had them.
-      ["SELECT * FROM foodbank WHERE id IN (?, ?, ?, ?)", [1, 2, 3, 5]],
+      ["SELECT * FROM foodbank_full WHERE id IN (?, ?, ?, ?)", [1, 2, 3, 5]],
       ["SELECT * FROM foodbankchange_full WHERE id IN (SELECT latest_need_id FROM foodbank WHERE id IN (?, ?, ?, ?))", [1, 2, 3, 5]],
     ]);
   });
@@ -513,7 +513,7 @@ describe("wfbnFoodbankNearby -- the response envelope", () => {
     // covering-index scans per 404 would be a cheap way to make a crawler
     // expensive.
     expect(prepared.map((p) => p.sql)).toEqual([
-      "SELECT * FROM foodbank WHERE slug = ?",
+      "SELECT * FROM foodbank_full WHERE slug = ?",
       "SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)",
     ]);
   });

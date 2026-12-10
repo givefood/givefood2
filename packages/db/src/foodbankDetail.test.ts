@@ -240,6 +240,10 @@ let log: { executed: Executed[]; batches: number };
 beforeEach(() => {
   db = new DatabaseSync(":memory:") as SqliteDatabase;
   db.exec(SCHEMA);
+  db.exec(
+    "INSERT INTO parliamentaryconstituency (id, name, slug, country, mp, mp_party, mp_parl_id, centroid) " +
+      "VALUES (41, 'Salisbury', 'salisbury', 'England', 'John Glen', 'Conservative', 4051, '51.07,-1.79')",
+  );
   log = { executed: [], batches: 0 };
   session = d1Session(db, log);
 });
@@ -342,15 +346,13 @@ function seedLocation(l: LocationSeed): void {
        (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng, latitude, longitude,
         place_id, plus_code_compound, plus_code_global, place_has_photo,
         county, district, ward, lsoa, msoa,
-        parliamentary_constituency_id, parliamentary_constituency_name, parliamentary_constituency_slug,
-        mp, mp_party, mp_parl_id,
+        parliamentary_constituency_id,
         is_closed, is_donation_point, is_mobile, boundary_geojson,
         phone_number, email, modified, edited)
      VALUES (?, ?, ?, ?, ?, 'Pembroke Road', 'SP2 9DY', 'England', '51.0812,-1.8231', 51.0812, -1.8231,
         'ChIJVXealLU_xkcRja_At0z9AGY', 'QX2H+4M Salisbury', '9C3VQX2H+4M', ?,
         'Wiltshire', 'Wiltshire', 'Bemerton', 'E01032065', 'E02006654',
-        41, 'Salisbury', 'salisbury',
-        'John Glen', 'Conservative', 4051,
+        41,
         ?, ?, ?, ?,
         '01722 349556', 'bemerton@salisbury.foodbank.org.uk', ?, ?)`,
   ).run(
@@ -389,15 +391,13 @@ function seedDonationPoint(d: DonationPointSeed): void {
        (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng, latitude, longitude,
         place_id, plus_code_compound, plus_code_global, place_has_photo,
         county, district, ward, lsoa, msoa,
-        parliamentary_constituency_id, parliamentary_constituency_name, parliamentary_constituency_slug,
-        mp, mp_party, mp_parl_id,
+        parliamentary_constituency_id,
         is_closed, in_store_only, phone_number, url, opening_hours, wheelchair_accessible,
         company, company_slug, store_id, notes, modified, edited)
      VALUES (?, ?, ?, ?, ?, 'Southampton Road', 'SP1 2LN', ?, '51.0655,-1.7905', 51.0655, -1.7905,
         'ChIJ68J3tUsbdkgRDVK5UPlkX4A', 'QX2H+4M Salisbury', '9C3VQX2H+4M', ?,
         'Wiltshire', 'Wiltshire', 'St Martin', 'E01032072', 'E02006658',
-        41, 'Salisbury', 'salisbury',
-        'John Glen', 'Conservative', 4051,
+        41,
         ?, ?, '01722 333444', 'https://www.tesco.com/store-locator/salisbury', 'Mon-Sat 08:00-22:00', ?,
         'Tesco', ?, '3421', 'Trolley by the tills', ?, ?)`,
   ).run(
@@ -512,7 +512,7 @@ describe("the batch", () => {
 
     expect(log.batches).toBe(1);
     expect(log.executed).toHaveLength(3);
-    expect(log.executed[2]!.sql).toBe("SELECT * FROM foodbank WHERE id IN (?)");
+    expect(log.executed[2]!.sql).toBe("SELECT * FROM foodbank_full WHERE id IN (?)");
     expect(log.executed[2]!.params).toEqual([TROWBRIDGE]);
   });
 
@@ -953,22 +953,22 @@ const LOCATION_FULL_COLUMNS = [
   "id", "uuid", "foodbank_id", "name", "slug", "address", "postcode", "country", "lat_lng", "latitude", "longitude",
   "place_id", "plus_code_compound", "plus_code_global", "place_has_photo",
   "county", "district", "ward", "lsoa", "msoa",
-  "parliamentary_constituency_id", "parliamentary_constituency_name", "parliamentary_constituency_slug",
-  "mp", "mp_party", "mp_parl_id",
+  "parliamentary_constituency_id",
   "is_closed", "is_donation_point", "is_mobile", "boundary_geojson",
   "phone_number", "email", "modified", "edited",
   "foodbank_name", "foodbank_slug", "foodbank_network", "foodbank_phone_number", "foodbank_email",
+  "parliamentary_constituency_name", "parliamentary_constituency_slug", "mp", "mp_party", "mp_parl_id",
 ];
 
 const DONATION_POINT_FULL_COLUMNS = [
   "id", "uuid", "foodbank_id", "name", "slug", "address", "postcode", "country", "lat_lng", "latitude", "longitude",
   "place_id", "plus_code_compound", "plus_code_global", "place_has_photo",
   "county", "district", "ward", "lsoa", "msoa",
-  "parliamentary_constituency_id", "parliamentary_constituency_name", "parliamentary_constituency_slug",
-  "mp", "mp_party", "mp_parl_id",
+  "parliamentary_constituency_id",
   "is_closed", "in_store_only", "phone_number", "url", "opening_hours", "wheelchair_accessible",
   "company", "company_slug", "store_id", "notes", "modified", "edited",
   "foodbank_name", "foodbank_slug", "foodbank_network",
+  "parliamentary_constituency_name", "parliamentary_constituency_slug", "mp", "mp_party", "mp_parl_id",
 ];
 
 describe("the columns that come back", () => {
