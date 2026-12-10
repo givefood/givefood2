@@ -92,9 +92,7 @@ CREATE TABLE foodbank (
   parliamentary_constituency_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
   is_closed INTEGER NOT NULL, is_school INTEGER,
-  no_locations INTEGER NOT NULL, no_donation_points INTEGER,
-  days_between_needs INTEGER NOT NULL, footprint INTEGER,
-  bounds_north REAL, bounds_south REAL, bounds_east REAL, bounds_west REAL,
+  days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT, last_need TEXT, last_rfi TEXT, last_crawl TEXT,
   last_social_media_check TEXT, last_discrepancy_check TEXT,
@@ -200,9 +198,9 @@ function seedFoodbank({ id, slug, name, rssUrl = null, isClosed = 0, lastCrawl =
     `INSERT INTO foodbank (
        id, uuid, name, slug, address, postcode, country, lat_lng,
        charity_just_foodbank, contact_email, url, shopping_list_url,
-       rss_url, address_is_administrative, is_closed, no_locations,
+       rss_url, address_is_administrative, is_closed,
        days_between_needs, last_crawl, created, modified
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, 0, 14, ?, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, 14, ?, ?, ?)`,
   ).run(
     id,
     `${slug.replace(/-/g, "")}00000000000000000000000000`.slice(0, 32),
@@ -414,8 +412,8 @@ describe("getFoodbanksWithRss", () => {
     // than left at the fixture's NULLs so that `IS NULL`/`= 0` cannot match
     // them all by accident.
     db.exec(`
-      UPDATE foodbank SET network = 'Trussell', is_school = 1, no_locations = 3, latest_need_id = 4001 WHERE id = 61;
-      UPDATE foodbank SET network = 'IFAN', is_school = 0, no_locations = 12, latest_need_id = 4002, edited = '2026-08-30 11:02:14.000000' WHERE id = 62;
+      UPDATE foodbank SET network = 'Trussell', is_school = 1, latest_need_id = 4001 WHERE id = 61;
+      UPDATE foodbank SET network = 'IFAN', is_school = 0, latest_need_id = 4002, edited = '2026-08-30 11:02:14.000000' WHERE id = 62;
     `);
 
     expect(await getFoodbanksWithRss(session)).toEqual([

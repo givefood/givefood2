@@ -64,12 +64,7 @@ export async function sitemapXml(c: Context<AppEnv>): Promise<Response> {
     urls.push(`<url><loc>${u("wfbn:foodbank", foodbank.slug)}</loc><changefreq>${changefreq(foodbank.days_between_needs)}</changefreq></url>`);
     urls.push(`<url><loc>${u("wfbn:foodbank_nearby", foodbank.slug)}</loc></url>`);
     if (foodbank.no_locations !== 0) urls.push(`<url><loc>${u("wfbn:foodbank_locations", foodbank.slug)}</loc></url>`);
-    // no_donation_points is nullable in production (unlike no_locations) --
-    // a truthy check treats null the same as 0 ("unknown/none"), matching
-    // Django's own `if foodbank.no_donation_points:`. Same bug class
-    // already found and fixed once this session in wfbn/updates.ts -- see
-    // that file's identical comment.
-    if (Boolean(foodbank.no_donation_points)) urls.push(`<url><loc>${u("wfbn:foodbank_donationpoints", foodbank.slug)}</loc></url>`);
+    if (foodbank.no_donation_points !== 0) urls.push(`<url><loc>${u("wfbn:foodbank_donationpoints", foodbank.slug)}</loc></url>`);
     if (foodbank.rss_url || foodbank.news_url) urls.push(`<url><loc>${u("wfbn:foodbank_news", foodbank.slug)}</loc></url>`);
     if (foodbank.charity_name) urls.push(`<url><loc>${u("wfbn:foodbank_charity", foodbank.slug)}</loc></url>`);
   }

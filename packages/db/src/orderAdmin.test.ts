@@ -196,11 +196,11 @@ function seedFoodbank(id: number, name: string, slug: string): void {
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng,
                            charity_just_foodbank, contact_email, url, shopping_list_url,
-                           address_is_administrative, is_closed, no_locations, days_between_needs,
+                           address_is_administrative, is_closed, days_between_needs,
                            created, modified)
      VALUES (?, ?, ?, ?, '1 Test Street', 'SP2 9DY', 'England', '51.0812,-1.8231',
              1, 'info@example.org', 'https://example.org/', 'https://example.org/list/',
-             0, 0, 0, 7, ?, ?)`,
+             0, 0, 7, ?, ?)`,
   ).run(id, `uuid-${id}`, name, slug, ORDER_CREATED, ORDER_MODIFIED);
 }
 

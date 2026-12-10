@@ -67,14 +67,39 @@ export interface DumpLocationRow {
   is_mobile: number | null; boundary_geojson: string | null; modified: string; edited: string | null;
 }
 
+// bounds_* and footprint used to be stored on `foodbank`, frozen since the
+// Workers port (0028). Every food bank's box -- its own pin plus its OPEN
+// locations and donation points, as getFoodbankBySlugWithBounds draws it --
+// comes from one grouped pass over the three tables, joined to each page.
+const FOODBANK_BOUNDS_JOIN = `LEFT JOIN (
+  SELECT fid, MAX(lat) AS north, MIN(lat) AS south, MAX(lng) AS east, MIN(lng) AS west FROM (
+    SELECT id AS fid, latitude AS lat, longitude AS lng FROM foodbank
+    UNION ALL SELECT foodbank_id, latitude, longitude FROM foodbanklocation WHERE is_closed = 0
+    UNION ALL SELECT foodbank_id, latitude, longitude FROM foodbankdonationpoint WHERE is_closed = 0
+  ) GROUP BY fid
+) b ON b.fid = f.id`;
+
+// Django's get_footprint(): the box's area in square metres, rounded. Matched
+// against the stored values before 0028 dropped them: a flat rectangle on a
+// sphere of the WGS84 equatorial radius, its width taken at the middle
+// latitude, agrees to within 0.001% (exactly, for single-pin food banks: 0).
+const EARTH_RADIUS_M = 6378137;
+export function footprintSqm(north: number | null, south: number | null, east: number | null, west: number | null): number | null {
+  if (north === null || south === null || east === null || west === null) return null;
+  const rad = Math.PI / 180;
+  const height = (north - south) * rad * EARTH_RADIUS_M;
+  const width = (east - west) * rad * EARTH_RADIUS_M * Math.cos(((north + south) / 2) * rad);
+  return Math.round(height * width);
+}
+
 const FOODBANK_COLS = `f.id, f.uuid, f.name, f.alt_name, f.slug, f.url, f.shopping_list_url, f.rss_url,
   f.news_url, f.donation_points_url, f.locations_url, f.contacts_url, f.phone_number,
   f.secondary_phone_number, f.contact_email, f.address, f.postcode, f.country, f.lat_lng, f.place_id,
   f.plus_code_compound, f.plus_code_global, f.lsoa, f.msoa, f.parliamentary_constituency_name,
   f.mp_parl_id, f.mp, f.mp_party, f.ward, f.district, f.charity_number, f.charity_name,
   f.charity_type, f.charity_reg_date, f.charity_postcode, f.charity_website, f.charity_objectives,
-  f.charity_purpose, f.fsa_id, f.network, f.network_id, f.is_school, f.footprint, f.bounds_north,
-  f.bounds_south, f.bounds_east, f.bounds_west, f.created, f.modified, f.edited,
+  f.charity_purpose, f.fsa_id, f.network, f.network_id, f.is_school, b.north AS bounds_north,
+  b.south AS bounds_south, b.east AS bounds_east, b.west AS bounds_west, f.created, f.modified, f.edited,
   n.need_id AS need_id, n.change_text AS needed_items, n.excess_change_text AS excess_items,
   n.created AS need_found`;
 
@@ -87,10 +112,12 @@ export async function* dumpFoodbanks(session: Session): AsyncGenerator<DumpFoodb
   for (;;) {
     const sql: string =
       `SELECT ${FOODBANK_COLS} FROM foodbank_full f LEFT JOIN foodbankchange n ON n.id = f.latest_need_id
+       ${FOODBANK_BOUNDS_JOIN}
        WHERE f.is_closed = 0` +
       (cursor ? ` AND (f.name > ?1 OR (f.name = ?1 AND f.id > ?2))` : "") +
       ` ORDER BY f.name ASC, f.id ASC LIMIT ${PAGE}`;
-    const results: DumpFoodbankRow[] = await page<DumpFoodbankRow>(session, sql, cursor ? [cursor.name, cursor.id] : []);
+    const rows = await page<Omit<DumpFoodbankRow, "footprint">>(session, sql, cursor ? [cursor.name, cursor.id] : []);
+    const results: DumpFoodbankRow[] = rows.map((r) => ({ ...r, footprint: footprintSqm(r.bounds_north, r.bounds_south, r.bounds_east, r.bounds_west) }));
     if (results.length === 0) return;
     yield results;
     if (results.length < PAGE) return;

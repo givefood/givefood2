@@ -175,12 +175,8 @@ export async function wfbnFoodbankUpdates(c: Context<AppEnv>): Promise<Response>
       await confirmSubscriber(session, sub.id);
 
       const fullName = fullNameLocaleAware(foodbank.name, foodbank.alt_name, locale);
-      // no_donation_points is nullable in production (unlike its
-      // no_locations sibling) -- a truthy check treats null the same as
-      // 0 ("no/unknown donation points"), matching Django's own `if
-      // foodbank.no_donation_points:`. `!== 0` would wrongly treat a null
-      // (genuinely unknown count) as "has donation points".
-      const links = confirmedEmailText(c.env.SITE_DOMAIN, fullName, foodbank.slug, Boolean(foodbank.no_donation_points));
+      const hasDonationPoints = foodbank.no_donation_points !== 0;
+      const links = confirmedEmailText(c.env.SITE_DOMAIN, fullName, foodbank.slug, hasDonationPoints);
       const text = links.text;
       const html = await render("emails/subscribe_confirmed.njk", {
         foodbank_full_name: fullName,
@@ -188,7 +184,7 @@ export async function wfbnFoodbankUpdates(c: Context<AppEnv>): Promise<Response>
         donationpoints_url: links.donationPointsUrl,
         nearby_url: links.nearbyUrl,
         write_url: links.writeUrl,
-        has_donation_points: Boolean(foodbank.no_donation_points),
+        has_donation_points: hasDonationPoints,
       });
       await sendEmailShared(c, {
         to: sub.email,

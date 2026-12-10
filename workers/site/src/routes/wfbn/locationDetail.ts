@@ -132,9 +132,8 @@ export async function wfbnFoodbankDonationpoint(c: Context<AppEnv>): Promise<Res
   // The `no_locations === 0` short circuit this handler used to spell out
   // inline still applies -- it is inside getFoodbankBySlugWithServiceArea now,
   // shared with the two sibling pages instead of copied into each. This page is
-  // reachable for a food bank with no_locations === 0 (it is addressed by a
-  // donation point, not by the counter), so the guard is live here, not
-  // theoretical.
+  // reachable for a food bank with no open locations (it is addressed by a
+  // donation point), so the guard is live here, not theoretical.
   const { changeText, excessChangeText, getChangeText, excessTextList } = await resolveNeedDisplay(session, foodbank, locale);
   const hasNeed = changeText !== "Unknown" && changeText !== "Nothing" && changeText !== "Facebook";
 

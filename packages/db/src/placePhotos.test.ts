@@ -161,12 +161,12 @@ function seedFoodbank(
        id, uuid, name, slug, address, postcode, country, lat_lng,
        place_id, place_has_photo,
        charity_just_foodbank, contact_email, url, shopping_list_url,
-       address_is_administrative, is_closed, no_locations, days_between_needs,
+       address_is_administrative, is_closed, days_between_needs,
        created, modified
      ) VALUES (?, ?, ?, ?, 'Address', 'SP2 9DY', 'England', '51.06,-1.79',
        ?, ?,
        0, 'info@example.org', 'https://example.org/', 'https://example.org/list/',
-       0, 0, 0, 7, ?, ?)`,
+       0, 0, 7, ?, ?)`,
   ).run(id, `uuid-fb-${id}`, name, slug, placeId, hasPhoto, DJANGO_EPOCH, DJANGO_EPOCH);
 }
 

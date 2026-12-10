@@ -135,11 +135,11 @@ function seedFoodbank(db: DatabaseSync, fb: FoodbankSeed): void {
     `INSERT INTO foodbank (
        id, uuid, name, slug, address, postcode, country, lat_lng,
        charity_just_foodbank, contact_email, url, shopping_list_url,
-       address_is_administrative, is_closed, no_locations, days_between_needs,
+       address_is_administrative, is_closed, days_between_needs,
        created, modified, edited, last_need_check
      ) VALUES (?, ?, ?, ?, 'Address', 'SP2 9DY', 'England', '51.06,-1.79',
        0, 'info@example.org', 'https://example.org/', ?,
-       0, ?, 0, 7,
+       0, ?, 7,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000', ?, ?)`,
   ).run(
     fb.id,
@@ -727,10 +727,10 @@ describe("getAdminDashboardStats: oldestNeedCheck", () => {
         .prepare(
           `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng,
              charity_just_foodbank, contact_email, url, shopping_list_url,
-             address_is_administrative, is_closed, no_locations, days_between_needs, created, modified)
+             address_is_administrative, is_closed, days_between_needs, created, modified)
            VALUES (1, 'u', 'No List', 'no-list', 'Address', 'SP2 9DY', 'England', '51.06,-1.79',
              0, 'info@example.org', 'https://example.org/', NULL,
-             0, 0, 0, 7, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
+             0, 0, 7, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
         )
         .run();
     expect(insert).toThrow(/NOT NULL constraint failed: foodbank\.shopping_list_url/);

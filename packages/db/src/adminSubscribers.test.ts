@@ -155,9 +155,9 @@ beforeEach(() => {
     // shorter INSERT simply will not run.
     db.prepare(
       "INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng, charity_just_foodbank, " +
-        "contact_email, url, shopping_list_url, address_is_administrative, is_closed, no_locations, days_between_needs, created, modified) " +
+        "contact_email, url, shopping_list_url, address_is_administrative, is_closed, days_between_needs, created, modified) " +
         "VALUES (?, ?, ?, ?, '1 Test Street', 'SP2 9DY', 'England', '51.0688,-1.7945', 1, 'info@example.org', " +
-        "'https://example.org/', 'https://example.org/list/', 0, 0, 0, 7, ?, ?)",
+        "'https://example.org/', 'https://example.org/list/', 0, 0, 7, ?, ?)",
     ).run(fb.id, `uuid-${fb.slug}`, fb.name, fb.slug, "2020-01-01 00:00:00.000000", "2020-01-01 00:00:00.000000");
   }
   ({ session, prepared, batches } = d1Session(db));

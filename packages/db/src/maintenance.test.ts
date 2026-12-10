@@ -104,7 +104,6 @@ import type { Session } from "./types";
 //     other columns.
 //   * `ORDER BY modified`, `julianday(modified)`, and `modified AS created`
 //     -- every fixture wrote modified equal to created.
-//   * `AND no_locations = 0` on the UPDATE -- every fixture wrote 0.
 //   * `AND crawl_type = 'need'` on both prunes and on the stale stamp --
 //     every fixture wrote 'need', though four cron families write these
 //     tables.
@@ -223,17 +222,17 @@ function ago(ms: number): string {
 function seedFoodbank(
   db: DatabaseSync,
   id: number,
-  options: { closed?: boolean; noLocations?: boolean; daysBetweenNeeds?: number } = {},
+  options: { closed?: boolean; daysBetweenNeeds?: number } = {},
 ): void {
   db.prepare(
     `INSERT INTO foodbank (
        id, uuid, name, slug, address, postcode, country, lat_lng,
        charity_just_foodbank, contact_email, url, shopping_list_url,
-       address_is_administrative, is_closed, no_locations, days_between_needs,
+       address_is_administrative, is_closed, days_between_needs,
        created, modified
      ) VALUES (?, ?, ?, ?, 'Address', 'SP2 9DY', 'England', '51.06,-1.79',
        0, 'info@example.org', 'https://example.org/', 'https://example.org/list/',
-       0, ?, ?, ?,
+       0, ?, ?,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     id,
@@ -241,7 +240,6 @@ function seedFoodbank(
     `Food Bank ${id}`,
     `food-bank-${id}`,
     options.closed ? 1 : 0,
-    options.noLocations ? 1 : 0,
     options.daysBetweenNeeds ?? 7,
   );
 }
@@ -511,19 +509,11 @@ describe("updateDaysBetweenNeeds", () => {
   // alongside it proves the statement still does its job with the filter in
   // place -- a WHERE that matched nothing would pass an assertion made only
   // about the closed row.
-  //
-  // Food bank 3 is the OTHER half of "one clause": `no_locations = 1` (a food
-  // bank that operates without a published location list) is open, is in
-  // Django's queryset, and must be scored like any other. Until it was seeded
-  // here every fixture in the file wrote no_locations = 0, so a
-  // `WHERE is_closed = 0 AND no_locations = 0` mutant survived the whole
-  // suite -- the classic filter that passes because nothing was seeded to
-  // exclude.
   it("never touches a closed food bank, and still updates the open ones beside it", async () => {
     const db = freshDb();
     seedFoodbank(db, 1, { closed: true, daysBetweenNeeds: 42 });
     seedFoodbank(db, 2, { daysBetweenNeeds: 42 });
-    seedFoodbank(db, 3, { noLocations: true, daysBetweenNeeds: 42 });
+    seedFoodbank(db, 3, { daysBetweenNeeds: 42 });
     seedFiveNeeds(db, 1, 19.5);
     seedFiveNeeds(db, 2, 19.5);
     seedFiveNeeds(db, 3, 19.5);

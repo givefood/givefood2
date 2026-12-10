@@ -7,9 +7,8 @@ import { fullNameFoodbank, nonEmptyLines } from "@givefood/models";
 
 // gfwfbn `md_foodbank_locations` (GET /md/needs/at/<slug>/locations/,
 // untranslated -- outside i18n_patterns). no_locations === 0 is a bare
-// guard, not a lookup failure, but still a 404 (HttpResponseNotFound());
-// no_locations is a plain non-nullable number (packages/db/src/foodbank.ts),
-// unlike its nullable no_donation_points sibling, so a strict === 0 is safe.
+// guard, not a lookup failure, but still a 404 (HttpResponseNotFound()).
+// The count is a live count of open locations since 0028 (foodbank_full).
 export async function mdFoodbankLocations(c: Context<AppEnv>): Promise<Response> {
   const slug = c.req.param("slug")!;
   const session = dbSession(c);

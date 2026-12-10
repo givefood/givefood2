@@ -25,14 +25,14 @@ export async function wfbnFoodbank(c: Context<AppEnv>): Promise<Response> {
   // route pattern the way an inline `app.get("/x/:slug/", ...)` would be.
   const slug = c.req.param("slug")!;
   const session = dbSession(c);
-  // THREE STATEMENTS, ONE ROUND TRIP: the food bank row, its latest need, and
-  // has_service_area's COUNT(*). The count used to be a serial hop of its own
-  // after this line (github #52) -- it is keyed on the slug rather than the id
-  // precisely so it can travel with the lookup that would otherwise have had to
-  // tell it the id. `hasServiceAreaValue` ALREADY CARRIES Django's
-  // `no_locations == 0` short circuit; that guard lives inside the db function,
-  // where the count and the counter are both in hand. See its comment.
-  const { foodbank, hasServiceArea: hasServiceAreaValue } = await getFoodbankBySlugWithServiceArea(session, slug);
+  // FOUR STATEMENTS, ONE ROUND TRIP: the food bank row, its latest need,
+  // has_service_area's COUNT(*) and the map viewport. The count used to be a
+  // serial hop of its own after this line (github #52) -- it and the bounds
+  // are keyed on the slug rather than the id precisely so they can travel with
+  // the lookup that would otherwise have had to tell them the id.
+  // `hasServiceAreaValue` ALREADY CARRIES Django's `no_locations == 0` short
+  // circuit; that guard lives inside the db function. See its comment.
+  const { foodbank, hasServiceArea: hasServiceAreaValue, bounds } = await getFoodbankBySlugWithServiceArea(session, slug, true);
   if (!foodbank) return c.notFound();
 
   const locale = c.get("lang") as "en" | "cy" | "ga" | "gd";
@@ -64,14 +64,7 @@ export async function wfbnFoodbank(c: Context<AppEnv>): Promise<Response> {
     geojson: urlForLocale(locale, "wfbn:foodbank_geojson", foodbank.slug),
     max_zoom: 14,
   };
-  if (foodbank.bounds_north !== null) {
-    mapConfig.bounds = {
-      north: foodbank.bounds_north,
-      south: foodbank.bounds_south,
-      east: foodbank.bounds_east,
-      west: foodbank.bounds_west,
-    };
-  }
+  if (bounds !== null) mapConfig.bounds = bounds;
 
   const context = buildPageContext({
     path: c.req.path,

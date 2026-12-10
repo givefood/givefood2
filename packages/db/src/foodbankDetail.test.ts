@@ -296,11 +296,11 @@ function seedFoodbank(id: number, name: string, slug: string, network: string | 
     `INSERT INTO foodbank
        (id, uuid, name, slug, address, postcode, country, lat_lng, latitude, longitude,
         network, charity_just_foodbank, contact_email, url, shopping_list_url,
-        phone_number, address_is_administrative, is_closed, no_locations, days_between_needs,
+        phone_number, address_is_administrative, is_closed, days_between_needs,
         created, modified, edited)
      VALUES (?, ?, ?, ?, 'Unit 1\r\nSomewhere', 'SP2 9DY', 'England', '51.0688,-1.7945', 51.0688, -1.7945,
         ?, 1, ?, ?, ?,
-        '01722 349556', 0, 0, 0, 7,
+        '01722 349556', 0, 0, 7,
         ?, ?, ?)`,
   ).run(
     id,

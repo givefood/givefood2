@@ -14,11 +14,9 @@ export async function mdFoodbankDonationpoints(c: Context<AppEnv>): Promise<Resp
   const foodbank = await getFoodbankBySlug(session, slug);
   if (!foodbank) return c.notFound();
 
-  // no_donation_points is nullable in production (unlike its no_locations
-  // sibling) -- a truthy check treats null the same as 0, matching
-  // Django's own `if foodbank.no_donation_points == 0:`. Same bug class
-  // already fixed in ../updates.ts and ../../public/sitemaps.ts.
-  if (!foodbank.no_donation_points) return c.notFound();
+  // Django's own `if foodbank.no_donation_points == 0:`. The count is live
+  // since 0028 (foodbank_full), never NULL.
+  if (foodbank.no_donation_points === 0) return c.notFound();
 
   const donationPoints = await getDonationPointsByFoodbankId(session, foodbank.id);
 

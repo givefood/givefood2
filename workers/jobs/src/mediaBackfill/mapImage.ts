@@ -98,7 +98,7 @@ async function backfillFoodbankMap(env: Env, key: string, slug: string, sizePara
   // that order -- `markers` is repeatable, and Google draws later-appended
   // sets on top, so this ordering is what puts the food bank's own red pin
   // above the blue/yellow ones.
-  if (foodbank.no_donation_points) {
+  if (foodbank.no_donation_points !== 0) {
     const donationPoints = await getDonationPointsByFoodbankId(session, foodbank.id);
     if (donationPoints.length > 0) {
       params.append("markers", `icon:https://www.givefood.org.uk/static/img/mapmarkers/16/blue.png|${donationPoints.map((dp) => dp.lat_lng).join("|")}|`);
