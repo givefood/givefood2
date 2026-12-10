@@ -15,6 +15,7 @@ import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
 import { verifyCsrf } from "../../lib/csrf";
 import { FOODBANK_LOCATION_FIELDS, parseAdminFields } from "../../lib/adminFormFields";
+import { resolveConstituencyId } from "../../lib/constituencyLookup";
 import { adminPageContext } from "./pageContext";
 
 // gfadmin/views.py:1614-1644 fblocation_form -- create (no :locSlug) and
@@ -122,6 +123,11 @@ export async function adminFoodbankLocationForm(c: Context<AppEnv>): Promise<Res
     // which is the exact loss issue #12 is about: closing the common path
     // and leaving the rare one on the 500 page fixes the report, not the
     // class.
+    const constituencyId = await resolveConstituencyId(
+      db,
+      parsed.values.postcode as string | null,
+      String(parsed.values.lat_lng),
+    );
     let savedSlug: string;
     try {
       savedSlug = await upsertLocation(
@@ -146,6 +152,7 @@ export async function adminFoodbankLocationForm(c: Context<AppEnv>): Promise<Res
           placeId: parsed.values.place_id as string | null,
           phoneNumber: parsed.values.phone_number as string | null,
           email: parsed.values.email as string | null,
+          constituencyId,
         },
         existing?.id,
       );

@@ -14,6 +14,7 @@ import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
 import { verifyCsrf } from "../../lib/csrf";
 import { FOODBANK_DONATION_POINT_FIELDS, parseAdminFields } from "../../lib/adminFormFields";
+import { resolveConstituencyId } from "../../lib/constituencyLookup";
 import { adminPageContext } from "./pageContext";
 
 // gfadmin/views.py:1834-1862 donationpoint_form -- create (no :dpSlug) and
@@ -117,6 +118,7 @@ export async function adminDonationPointForm(c: Context<AppEnv>): Promise<Respon
 
     if (error) return renderForm({ ...parsed.values }, error);
 
+    const constituencyId = await resolveConstituencyId(db, String(parsed.values.postcode), String(parsed.values.lat_lng));
     const savedSlug = await upsertDonationPoint(
       db,
       {
@@ -135,6 +137,7 @@ export async function adminDonationPointForm(c: Context<AppEnv>): Promise<Respon
         notes: parsed.values.notes as string | null,
         latLng: String(parsed.values.lat_lng),
         placeId: parsed.values.place_id as string | null,
+        constituencyId,
       },
       existing?.id,
     );

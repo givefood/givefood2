@@ -351,3 +351,35 @@ describe("upsertLocation and place_id", () => {
     expect(updateBindings(only(edit.writes)).set.place_id).toBeNull();
   });
 });
+
+// The constituency looked up from the postcode or map pin when the form is
+// saved (workers/site lib/constituencyLookup.ts). A create stores whatever
+// came back, NULL included; an edit only writes it when the lookup found one,
+// so postcodes.io being down never wipes a constituency the row already has.
+describe("upsertLocation and the constituency", () => {
+  it("binds the looked-up constituency on create, and NULL when there was none", async () => {
+    const found = writingSession();
+    await upsertLocation(found.session, { ...upsertParams(null), constituencyId: 412 }, undefined);
+    expect(insertBindings(only(found.writes)).parliamentary_constituency_id).toBe(412);
+
+    const none = writingSession();
+    await upsertLocation(none.session, { ...upsertParams(null), constituencyId: null }, undefined);
+    expect(insertBindings(only(none.writes)).parliamentary_constituency_id).toBeNull();
+  });
+
+  it("writes the constituency on edit when the lookup found one", async () => {
+    const { session, writes } = writingSession();
+    await upsertLocation(session, { ...upsertParams(null), constituencyId: 412 }, 7);
+    const { set, whereId } = updateBindings(only(writes));
+    expect(set.parliamentary_constituency_id).toBe(412);
+    expect(whereId).toBe(7);
+  });
+
+  it("leaves the stored constituency alone on edit when the lookup found nothing", async () => {
+    for (const constituencyId of [null, undefined]) {
+      const { session, writes } = writingSession();
+      await upsertLocation(session, { ...upsertParams(null), constituencyId }, 7);
+      expect(updateBindings(only(writes)).set).not.toHaveProperty("parliamentary_constituency_id");
+    }
+  });
+});

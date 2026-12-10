@@ -78,6 +78,13 @@ export async function getConstituencySlugByPcon24cd(session: Session, pcon24cd: 
   return row?.slug ?? null;
 }
 
+// The row id for an ONS PCON24CD code, for writing parliamentary_constituency_id
+// on a food bank, location or donation point when it is saved.
+export async function getConstituencyIdByCode(session: Session, pcon24cd: string): Promise<number | null> {
+  const row = await session.prepare("SELECT id FROM parliamentaryconstituency WHERE pcon24cd = ?").bind(pcon24cd).first<{ id: number }>();
+  return row?.id ?? null;
+}
+
 export async function getConstituencyBySlug(session: Session, slug: string): Promise<ConstituencyRow | null> {
   const row = await session.prepare("SELECT * FROM parliamentaryconstituency WHERE slug = ?").bind(slug).first();
   return row ? mapConstituencyRow(row as Record<string, unknown>) : null;

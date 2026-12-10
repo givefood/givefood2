@@ -4,6 +4,7 @@ import { render } from "@givefood/templates";
 import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
 import { verifyCsrf } from "../../lib/csrf";
+import { resolveConstituencyId } from "../../lib/constituencyLookup";
 import { adminPageContext } from "./pageContext";
 
 const MAPIT_TIMEOUT_MS = 20_000;
@@ -106,6 +107,9 @@ export async function adminFoodbankLocationAreaForm(c: Context<AppEnv>): Promise
         // the 500 page over both typed fields, which is the loss issue #12
         // is about. Same backstop foodbank.ts and foodbankLocation.ts keep
         // around their own writes.
+        // The area's centroid stands in for a postcode: an area location has
+        // none, and without this it would belong to no constituency.
+        const constituencyId = await resolveConstituencyId(db, null, result.latLng);
         try {
           await upsertLocation(
             db,
@@ -122,6 +126,7 @@ export async function adminFoodbankLocationAreaForm(c: Context<AppEnv>): Promise
               placeId: null,
               phoneNumber: null,
               email: null,
+              constituencyId,
             },
             undefined,
           );
