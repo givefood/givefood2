@@ -265,6 +265,7 @@ beforeEach(() => {
       "slugredirect",
       "foodbank_full",
       "parliamentaryconstituency",
+      "foodbankdonationpoint",
     ),
   );
   seed();

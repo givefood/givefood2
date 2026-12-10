@@ -26,21 +26,10 @@ import type { AppEnv } from "../../../types";
 // the wrong thing. Four ways of getting that wrong are each pinned below:
 //
 //   * THE GATE AND THE LIST READ DIFFERENT THINGS. Whether the page exists
-//     at all is decided by `foodbank.no_donation_points`, a stored COUNTER;
-//     what it lists comes from a query over the table. The fixture makes the
-//     two DISAGREE in both directions -- a food bank whose counter is 0 while
-//     it really has a donation point (404, row hidden), and one whose counter
-//     is 2 while it has none (200, empty list) -- so neither can be mistaken
-//     for the other.
-//
-//   * THE COUNTER IS NULLABLE, and the module's own comment says so.
-//     `no_donation_points` is `INTEGER` with no NOT NULL (0001_core.sql)
-//     unlike its `no_locations` sibling, so Django's literal
-//     `if foodbank.no_donation_points == 0:` renders a page for a NULL, and
-//     the port's `if (!...)` 404s instead. Both halves are asserted, because
-//     the "faithful" strict-equality port is exactly the tidy-up this guard
-//     invites -- and the same bug class was already fixed twice (../updates.ts,
-//     ../../public/sitemaps.ts).
+//     at all is decided by `foodbank.no_donation_points` -- since 0028
+//     foodbank_full's live count of OPEN donation points -- while the list
+//     includes closed ones. So a food bank whose only donation point is
+//     closed 404s, and its row is still reachable at its own URL.
 //
 //   * THE PAIR IS THE IDENTITY on the detail leg. A donation point is
 //     addressed by (food bank slug, donation point slug); there is no unique
@@ -89,7 +78,7 @@ import type { AppEnv } from "../../../types";
 // renamed store (name "Asda Superstore", slug still "wilko-market-place")
 // separated the two and killed it. Three others needed a fixture rather than
 // an assertion: the counter guard relaxed to Django's literal `== 0` (only
-// fb-town, whose counter is NULL, notices), the sentinel check moved from
+// fb-town, whose counter was NULL before 0028, noticed), the sentinel check moved from
 // the raw need text to the stripped one (only padded-unknown notices), and
 // the excess block un-nested from has_need (only closed-town, which has both
 // a sentinel need and an excess list, notices).
@@ -175,8 +164,6 @@ interface FoodbankSeed {
   postcode?: string;
   addressIsAdministrative?: 0 | 1;
   deliveryAddress?: string | null;
-  noDonationPoints?: number | null;
-  noLocations?: number;
   isClosed?: 0 | 1;
   latestNeedId?: number | null;
 }
@@ -283,21 +270,19 @@ const HOURS = "Monday: 9:00 AM - 5:00 PM\nTuesday: Closed";
 // relative to its neighbour.
 //
 // Food banks:
-//   1 salisbury       counter 3, own address printed, delivery address set,
+//   1 salisbury       own address printed, delivery address set,
 //                     a real need list with a blank line inside it
 //   2 cardiff         alt_name set (which this English-only surface must
 //                     IGNORE), address_is_administrative = 1, delivery ""
 //                     -> neither address block; NO latest need at all
-//   3 closed-town     counter 0 WHILE OWNING A DONATION POINT; need "Unknown"
+//   3 closed-town     its only donation point is CLOSED; need "Unknown"
 //                     with an excess list (the excess block is nested inside
 //                     has_need and must vanish with it)
-//   4 fb-town         counter NULL -- the nullable column the module's comment
-//                     is about; need "Facebook"
+//   4 fb-town         need "Facebook"
 //   5 nothing-town    need "Nothing"
 //   6 salvation-army  a DONT_APPEND_FOOD_BANK name (no " Foodbank" suffix),
 //                     delivery_address NULL rather than "", and a need whose
 //                     text uses CRLF line endings
-//   7 phantom-points  counter 2 with NO donation point rows at all
 //   8 blank-excess    excess_change_text is WHITESPACE ONLY
 //   9 padded-unknown  change_text is "\nUnknown\n" -- a sentinel that is only
 //                     a sentinel after stripping, which the code does NOT do
@@ -311,7 +296,7 @@ const HOURS = "Monday: 9:00 AM - 5:00 PM\nTuesday: Closed";
 //   22 salisbury/aldi-express  country NULL, no url/phone/hours/notes
 //   23 salisbury/zebra-stores  is_closed = 1 -- must still be listed
 //   24 cardiff/tesco-extra     SAME slug, different parent
-//   25 closed-town/corner-shop the row its parent's counter hides
+//   25 closed-town/corner-shop closed, so its parent's list page 404s
 //   26 fb-town/fb-store        }
 //   27 nothing-town/no-need-shop } one per sentinel
 //   28 salvation-army/army-store
@@ -322,8 +307,6 @@ function seed(): void {
     id: 1,
     slug: "salisbury",
     name: "Salisbury",
-    noDonationPoints: 4,
-    noLocations: 2,
     deliveryAddress: "9 Depot Way",
     latestNeedId: 1,
   });
@@ -338,11 +321,10 @@ function seed(): void {
     addressIsAdministrative: 1,
     latestNeedId: null,
   });
-  seedFoodbank({ id: 3, slug: "closed-town", name: "Closed Town", noDonationPoints: 0, isClosed: 1, latestNeedId: 3 });
-  seedFoodbank({ id: 4, slug: "fb-town", name: "FB Town", noDonationPoints: null, latestNeedId: 4 });
+  seedFoodbank({ id: 3, slug: "closed-town", name: "Closed Town", isClosed: 1, latestNeedId: 3 });
+  seedFoodbank({ id: 4, slug: "fb-town", name: "FB Town", latestNeedId: 4 });
   seedFoodbank({ id: 5, slug: "nothing-town", name: "Nothing Town", latestNeedId: 5 });
   seedFoodbank({ id: 6, slug: "salvation-army", name: "Salvation Army", deliveryAddress: null, latestNeedId: 6 });
-  seedFoodbank({ id: 7, slug: "phantom-points", name: "Phantom Points", noDonationPoints: 2, latestNeedId: null });
   seedFoodbank({ id: 8, slug: "blank-excess", name: "Blank Excess", latestNeedId: 8 });
   seedFoodbank({ id: 9, slug: "padded-unknown", name: "Padded Unknown", latestNeedId: 9 });
 
@@ -407,7 +389,7 @@ function seed(): void {
     address: "3 Heol Y Bont",
     postcode: "CF11 2BB",
   });
-  seedDonationPoint({ id: 25, foodbankId: 3, name: "Corner Shop", slug: "corner-shop" });
+  seedDonationPoint({ id: 25, foodbankId: 3, name: "Corner Shop", slug: "corner-shop", isClosed: 1 });
   seedDonationPoint({ id: 26, foodbankId: 4, name: "FB Store", slug: "fb-store" });
   seedDonationPoint({ id: 27, foodbankId: 5, name: "No Need Shop", slug: "no-need-shop" });
   seedDonationPoint({ id: 28, foodbankId: 6, name: "Army Store", slug: "army-store" });
@@ -556,21 +538,9 @@ SP1 1AA
 });
 
 describe("mdFoodbankDonationpoints -- whether the page exists at all", () => {
-  // DJANGO'S GUARD IS `no_donation_points == 0` AND THE COLUMN IS NULLABLE.
-  // fb-town's counter is NULL, so Django renders it a page and this port
-  // 404s -- a deliberate divergence the module documents, and the reason the
-  // guard is a truthiness check. Asserted because "tidying" it back to a
-  // strict `=== 0` (which is right for no_locations next door) passes every
-  // other test in this file.
-  it("404s for a NULL donation-point counter, where Django's literal `== 0` would render a page", async () => {
-    expect((await get("/md/needs/at/fb-town/donationpoints/")).status).toBe(404);
-  });
-
-  // The counter is the gate and it is a stored, separately-maintained number:
-  // closed-town's says 0 while the table really holds Corner Shop. The page is
-  // 404 and the row is invisible -- Django behaves identically, so this is
-  // pinned as ported behaviour rather than reported as a defect.
-  it("404s on a zero counter even though the food bank really owns a donation point", async () => {
+  // The gate counts OPEN donation points: closed-town's only one is closed,
+  // so the list page 404s while the table really holds Corner Shop.
+  it("404s when the food bank's only donation point is closed", async () => {
     const res = await get("/md/needs/at/closed-town/donationpoints/");
 
     expect(res.status).toBe(404);
@@ -578,23 +548,11 @@ describe("mdFoodbankDonationpoints -- whether the page exists at all", () => {
     expect((await get("/md/needs/at/closed-town/donationpoint/corner-shop/")).status).toBe(200);
   });
 
-  // ...and the counter disagreeing the OTHER way renders a page with nothing
-  // on it, rather than 404ing. A guard that had been "fixed" to count the rows
-  // instead would 404 here, which is the plausible wrong implementation this
-  // exists to kill.
-  it("serves an empty list when the counter is positive but no donation points exist", async () => {
-    expect(await body("/md/needs/at/phantom-points/donationpoints/")).toBe(
-      `# Donation Points - Phantom Points Foodbank
+  // The count is live: reopening the donation point brings the page back.
+  it("serves the list as soon as the food bank has an open donation point", async () => {
+    db.prepare("UPDATE foodbankdonationpoint SET is_closed = 0 WHERE id = 25").run();
 
-## Main
-
-1 High Street
-SP1 1AA
-
-
-
-`,
-    );
+    expect((await get("/md/needs/at/closed-town/donationpoints/")).status).toBe(200);
   });
 
   // Django's get_object_or_404 comes first, so an unknown food bank must 404
@@ -770,7 +728,7 @@ describe("mdFoodbankDonationpoints -- envelope and D1 traffic", () => {
   // carries no Cache-Control and no Cache-Tag -- there is nothing in any cache
   // to purge, and cacheTag skips non-2xx for that reason.
   it("answers 404 with the HTML error page and no caching headers", async () => {
-    const res = await get("/md/needs/at/fb-town/donationpoints/");
+    const res = await get("/md/needs/at/closed-town/donationpoints/");
 
     expect(res.headers.get("Content-Type")).toBe("text/html; charset=UTF-8");
     expect(res.headers.get("Cache-Control")).toBeNull();
@@ -915,12 +873,11 @@ describe("mdFoodbankDonationpoint -- which row, if any", () => {
   // has no `if foodbank.no_donation_points == 0` line, only the two
   // get_object_or_404 calls. So the rows the LIST page hides are still served
   // individually -- by /md/sitemap.md, among other things, which links them
-  // straight from the table. The two counters that 404 the list are both
-  // asserted here, since a "consistency" fix would naturally copy the guard
-  // across and break exactly these two URLs.
-  it("serves a donation point whose food bank's counter is zero or NULL", async () => {
+  // straight from the table. Asserted, since a "consistency" fix would
+  // naturally copy the guard across and break this URL.
+  it("serves a donation point whose food bank has no open donation point", async () => {
+    expect((await get("/md/needs/at/closed-town/donationpoints/")).status).toBe(404);
     expect((await get("/md/needs/at/closed-town/donationpoint/corner-shop/")).status).toBe(200);
-    expect((await get("/md/needs/at/fb-town/donationpoint/fb-store/")).status).toBe(200);
   });
 
   it("does not answer a POST", async () => {

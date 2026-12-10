@@ -244,7 +244,8 @@ interface FoodbankSeed {
   altName?: string | null;
   country?: string;
   latLng?: string;
-  noDonationPoints?: number | null;
+  // Open donation point rows to seed: foodbank_full counts them (0028).
+  donationPoints?: number;
   charityName?: string | null;
 }
 
@@ -271,6 +272,12 @@ function seedFoodbank(s: FoodbankSeed): void {
     s.charityName ?? null,
     `info@${s.slug}.invalid`,
   );
+  for (let i = 1; i <= (s.donationPoints ?? 3); i++) {
+    db.prepare(
+      `INSERT INTO foodbankdonationpoint (uuid, foodbank_id, name, slug, address, postcode, lat_lng, is_closed, in_store_only, modified)
+       VALUES (?, ?, ?, ?, '1 Market Place', 'SP1 1AA', '51.07,-1.79', 0, 0, '2026-08-14 09:15:00.000000')`,
+    ).run(`dp${s.id}x${i}`, s.id, `Shop ${i}`, `shop-${i}`);
+  }
 }
 
 interface SubscriberSeed {
@@ -309,8 +316,8 @@ const NEW_ID = 53;
 //   2 caerdydd      alt_name (full_name's Welsh branch) and NO donation
 //                   points, which is the branch that removes a link from the
 //                   confirmed email
-//   3 jersey-town   country outside CHARITY_DETAIL_COUNTRIES, and a NULL
-//                   no_donation_points -- the nullable half of that gate
+//   3 jersey-town   country outside CHARITY_DETAIL_COUNTRIES, no donation
+//                   points
 //
 //  50 pat@ salisbury, unconfirmed  -- the confirm path's happy row
 //  51 alex@ salisbury, CONFIRMED   -- the "already confirmed, do nothing" row
@@ -319,7 +326,7 @@ const NEW_ID = 53;
 //                                     row a cross-food-bank key must not hit
 function seed(): void {
   seedFoodbank({ id: SALISBURY, slug: "salisbury", name: "Salisbury", charityName: "Salisbury Foodbank Trust" });
-  seedFoodbank({ id: CAERDYDD, slug: "caerdydd", name: "Caerdydd", altName: "Banc Bwyd Caerdydd", country: "Wales", noDonationPoints: 0 });
+  seedFoodbank({ id: CAERDYDD, slug: "caerdydd", name: "Caerdydd", altName: "Banc Bwyd Caerdydd", country: "Wales", donationPoints: 0 });
   // Its lat_lng is PADDED and space-separated on purpose -- see the meta-tag
   // test at the bottom of this file. Production holds coordinates in both
   // shapes, and it is the only fixture that can tell Number() apart from the
@@ -330,7 +337,7 @@ function seed(): void {
     name: "Jersey Town",
     country: "Jersey",
     latLng: "49.18630, -2.10500",
-    noDonationPoints: null,
+    donationPoints: 0,
     charityName: "Jersey Trust",
   });
 
@@ -356,7 +363,7 @@ beforeEach(() => {
   // `foodbankchange_full` unconditionally (github #51 -- eight suites 500'd at
   // once when it started doing so), so the fixture has to contain both views
   // and the tables underneath them.
-  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanksubscriber", "foodbanksubscriber_full", "foodbank_full", "parliamentaryconstituency"));
+  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanksubscriber", "foodbanksubscriber_full", "foodbank_full", "parliamentaryconstituency", "foodbanklocation", "foodbankdonationpoint"));
   prepared = [];
   sent = [];
   outbound = [];
@@ -1386,7 +1393,7 @@ describe("the confirmation-received email", () => {
     expect(mails()[0]?.Subject).toBe("Thank you for confirming your subscription to Caerdydd Food Bank");
   });
 
-  it("shows the donation-points link only when the counter is above zero", async () => {
+  it("shows the donation-points link only when the food bank has an open donation point", async () => {
     // Salisbury has three donation points, so the 🛒 line is in the HTML part
     // (the TEXT part never had it -- confirmed.txt has no such line in Django
     // either, which is why the text body above is complete without it).
@@ -1403,27 +1410,6 @@ describe("the confirmation-received email", () => {
     expect(mails()[0]?.HtmlBody).toContain(`<a href="${ORIGIN}/needs/at/caerdydd/">about the food bank</a>`);
     expect(mails()[0]?.HtmlBody).toContain(`<a href="${ORIGIN}/needs/at/caerdydd/nearby/">nearby food banks</a>`);
     expect(mails()[0]?.HtmlBody).toContain(`<a href="${ORIGIN}/write/">taking political action</a>`);
-  });
-
-  it("hides it for a NULL counter, where Django SHOWS it -- a real divergence", async () => {
-    // SUSPECT, PINNED AS-IS. no_donation_points is nullable in production, and
-    // the two implementations disagree about what NULL means:
-    //
-    //   Django's confirmed.html:  {% if foodbank.no_donation_points != 0 %}
-    //   this port:                has_donation_points: Boolean(no_donation_points)
-    //
-    // Rendered under Django 5.2.6 in the reference venv, that template emits
-    // the link for None and for 1, and hides it only for 0. `Boolean(null)` is
-    // false, so the port hides it for an unknown count. The port's answer is
-    // arguably the better one -- a NULL is "we don't know", and linking to a
-    // page that may list nothing is worse than not linking -- but the module's
-    // own comment cites `if foodbank.no_donation_points:` as the Django
-    // source, and the template it renders says `!= 0`.
-    seedJerseySubscriber();
-
-    await get("/needs/at/jersey-town/updates/confirm/?key=subkeypatjy00001");
-
-    expect(mails()[0]?.HtmlBody).not.toContain("/donationpoints/");
   });
 
   it("sends the HTML shell, not a copy of the text part", async () => {

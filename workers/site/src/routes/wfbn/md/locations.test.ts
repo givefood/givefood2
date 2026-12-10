@@ -30,12 +30,9 @@ import type { AppEnv } from "../../../types";
 //     deliberately named out of slug order, and a second food bank exists
 //     purely to separate "sorted" from "sorted BY A COLLATOR".
 //
-//   * THE 404 GATE IS A DENORMALISED COUNTER, not the location table.
-//     `no_locations === 0` 404s a food bank that owns location rows, exactly
-//     as Django's `if foodbank.no_locations == 0` does. The strict `=== 0` is
-//     safe only because no_locations is NOT NULL (0001_core.sql:38) -- unlike
-//     its nullable no_donation_points sibling, whose truthy-guard twin in
-//     ./donationpoints.ts really does diverge for NULL.
+//   * THE 404 GATE IS no_locations, as Django's `if foodbank.no_locations
+//     == 0`. Since 0028 it is foodbank_full's live count of OPEN locations,
+//     so a food bank whose only location is closed 404s.
 //
 //   * THE DETAIL PAGE HAS NO SUCH GATE, so a location of a
 //     no_locations = 0 food bank is reachable while its own parent's list
@@ -186,7 +183,6 @@ interface FoodbankSeed {
   email?: string;
   url?: string;
   isClosed?: 0 | 1;
-  noLocations?: number;
   latestNeedId?: number | null;
 }
 
@@ -274,10 +270,10 @@ function seedNeed(o: { id: number; foodbankId: number; changeText: string; exces
 //    1  salisbury       the full list page: four locations covering every
 //                       combination of address/postcode/closed, a need with
 //                       blank lines in it and an excess list
-//    2  bath            no_locations = 0 while OWNING a location -- the list
-//                       page's 404, and the detail page that renders anyway
+//    2  bath            its only location is CLOSED, so no_locations = 0 --
+//                       the list page's 404, and the detail page that
+//                       renders anyway
 //    3  cardiff         a location whose slug COLLIDES with Salisbury's
-//    4  ghost-town      no_locations = 3 with no location rows at all
 //    5  salvation-army  a DONT_APPEND_FOOD_BANK name -- no " Foodbank" suffix
 //    6  closed-town     is_closed + a delivery address + no phone number
 //    7  unknown-town    latest need "Unknown"      } the three sentinels that
@@ -289,7 +285,7 @@ function seedNeed(o: { id: number; foodbankId: number; changeText: string; exces
 //   12  collator-town   a lowercase-initial name, which a byte-wise SQL sort
 //                       and a linguistic collator order DIFFERENTLY
 function seed(): void {
-  seedFoodbank({ id: 1, slug: "salisbury", name: "Salisbury", phone: "01722 555000", latestNeedId: 1001, noLocations: 4 });
+  seedFoodbank({ id: 1, slug: "salisbury", name: "Salisbury", phone: "01722 555000", latestNeedId: 1001 });
   seedNeed({ id: 1001, foodbankId: 1, changeText: "Tinned tomatoes\n\nPasta\n   \nUHT milk", excess: "Baked beans\n\nSoup" });
   // ONE ROW IS DELIBERATELY NAMED OUT OF SLUG ORDER. Ids ascending in a
   // non-alphabetical order is not enough on its own: `SELECT * FROM
@@ -305,13 +301,11 @@ function seed(): void {
   seedLocation({ id: 13, foodbankId: 1, name: "Alderholt Rooms", slug: "closed-centre", isClosed: 1, address: null, postcode: null });
   seedLocation({ id: 14, foodbankId: 1, name: "Bemerton Heath", slug: "bemerton", address: null, postcode: "SP2 9DJ" });
 
-  seedFoodbank({ id: 2, slug: "bath", name: "Bath", noLocations: 0 });
-  seedLocation({ id: 31, foodbankId: 2, name: "Twerton Centre", slug: "twerton", address: "5 Twerton Road", postcode: "BA2 1AA" });
+  seedFoodbank({ id: 2, slug: "bath", name: "Bath" });
+  seedLocation({ id: 31, foodbankId: 2, name: "Twerton Centre", slug: "twerton", address: "5 Twerton Road", postcode: "BA2 1AA", isClosed: 1 });
 
   seedFoodbank({ id: 3, slug: "cardiff", name: "Cardiff" });
   seedLocation({ id: 41, foodbankId: 3, name: "Cardiff Amesbury Hall", slug: "amesbury", address: "9 Cardiff Way", postcode: "CF10 1AA" });
-
-  seedFoodbank({ id: 4, slug: "ghost-town", name: "Ghost Town", noLocations: 3 });
 
   seedFoodbank({ id: 5, slug: "salvation-army", name: "Salvation Army" });
   seedLocation({ id: 51, foodbankId: 5, name: "Citadel", slug: "citadel" });
@@ -340,7 +334,7 @@ function seed(): void {
   seedNeed({ id: 1011, foodbankId: 11, changeText: "Nothing" });
   seedLocation({ id: 111, foodbankId: 11, name: "Nothing Hall", slug: "nothing-hall" });
 
-  seedFoodbank({ id: 9, slug: "shadow-town", name: "Shadow Town", noLocations: 2 });
+  seedFoodbank({ id: 9, slug: "shadow-town", name: "Shadow Town" });
   seedLocation({ id: 91, foodbankId: 9, name: "Locations Hall", slug: "locations" });
   seedLocation({ id: 92, foodbankId: 9, name: "News Room", slug: "news" });
 
@@ -348,7 +342,7 @@ function seed(): void {
   seedNeed({ id: 1010, foodbankId: 10, changeText: "Rice & beans\n<b>Pasta</b>" });
   seedLocation({ id: 101, foodbankId: 10, name: "St Mary's <Hall> & Rooms", slug: "st-marys", address: "1 & 2 Church St", postcode: "AM1 1PP" });
 
-  seedFoodbank({ id: 12, slug: "collator-town", name: "Collator Town", noLocations: 2 });
+  seedFoodbank({ id: 12, slug: "collator-town", name: "Collator Town" });
   seedLocation({ id: 121, foodbankId: 12, name: "Zebra Hall", slug: "zebra" });
   seedLocation({ id: 122, foodbankId: 12, name: "the Old Mill", slug: "old-mill" });
 }
@@ -360,7 +354,7 @@ beforeEach(() => {
   // `foodbankchange_full` unconditionally (github #51 -- eight suites 500'd at
   // once when it started doing so), and `slugredirect` is read by the
   // slugRedirect middleware in the one test below that exercises it.
-  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanklocation", "foodbanklocation_full", "slugredirect", "foodbank_full", "parliamentaryconstituency"));
+  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanklocation", "foodbanklocation_full", "slugredirect", "foodbank_full", "parliamentaryconstituency", "foodbankdonationpoint"));
   seed();
   prepared = [];
   sessions = 0;
@@ -490,28 +484,21 @@ describe("mdFoodbankLocations -- the response envelope", () => {
     expect(res.headers.get("Cache-Tag")).toBeNull();
   });
 
-  // THE COUNTER GATE, matching gfwfbn/views.py:710-711 exactly. Bath's
-  // no_locations says zero while it owns a location row, and the page 404s
-  // anyway -- the counter is what decides, not the table. Django is identical,
-  // which is why this pins the 404 rather than the (arguably more useful)
-  // listing. The row is asserted present first, so this cannot pass by
-  // accident on an empty table.
-  it("404s a food bank whose no_locations counter is zero, even though it owns a location", async () => {
+  // THE no_locations GATE, gfwfbn/views.py:710-711. Bath owns a location
+  // row but it is closed, so the open count is zero and the page 404s. The
+  // row is asserted present first, so this cannot pass on an empty table.
+  it("404s a food bank whose only location is closed", async () => {
     expect(db.prepare("SELECT COUNT(*) AS n FROM foodbanklocation WHERE foodbank_id = 2").get()).toEqual({ n: 1 });
 
     expect((await get("/md/needs/at/bath/locations/")).status).toBe(404);
   });
 
-  // The opposite disagreement: a counter above zero with nothing behind it.
-  // no_locations is denormalised (Django recomputes it in Foodbank.save()), so
-  // it can be stale in either direction -- and THIS direction renders a
-  // perfectly valid page whose only entry is the food bank's own address,
-  // rather than 404ing or erroring.
-  it("renders a Main-only page when the counter says locations exist and none do", async () => {
-    const res = await get("/md/needs/at/ghost-town/locations/");
+  // The count is live: reopening the location is enough to bring the page
+  // back, with no stored counter to bump.
+  it("serves the list as soon as the food bank has an open location", async () => {
+    db.prepare("UPDATE foodbanklocation SET is_closed = 0 WHERE id = 31").run();
 
-    expect(res.status).toBe(200);
-    expect(await res.text()).toBe("# Locations - Ghost Town Foodbank\n\n## Main\n\n12 High Street\r\nHarnham\nSP2 8LZ\n\n\n\n");
+    expect((await get("/md/needs/at/bath/locations/")).status).toBe(200);
   });
 
   // lib/appendSlash.ts, Django's APPEND_SLASH. The slashless spelling is what
@@ -853,10 +840,10 @@ describe("mdFoodbankLocation -- the envelope, and the pair that is the identity"
   // THE DETAIL PAGE HAS NO COUNTER GATE, and that is Django's behaviour too:
   // md_foodbank_location (gfwfbn/views.py:721-734) is two get_object_or_404
   // calls and nothing else, where md_foodbank_locations above it checks
-  // no_locations first. So a stale zero counter takes the LIST page off the
-  // site while leaving every branch page under it reachable and correct.
+  // no_locations first. So a food bank with no open location has no LIST
+  // page while every branch page under it stays reachable and correct.
   // Asserted as a pair, because either half alone looks like a bug.
-  it("serves a location whose parent's list page 404s on its stale counter", async () => {
+  it("serves a location whose parent's list page 404s for want of an open location", async () => {
     expect((await get("/md/needs/at/bath/locations/")).status).toBe(404);
 
     const res = await get("/md/needs/at/bath/twerton/");

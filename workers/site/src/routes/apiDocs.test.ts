@@ -108,7 +108,7 @@ const execCtx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnExcep
 // migrations rather than hand-written DDL, which is the whole reason it exists
 // (github #51: eight suites broke at once on a hand-built fixture that lacked
 // a view a shared query had started reading).
-const SCHEMA = schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbank_full", "parliamentaryconstituency");
+const SCHEMA = schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbank_full", "parliamentaryconstituency", "foodbanklocation", "foodbankdonationpoint");
 
 let db: DatabaseSync;
 let prepared: string[];

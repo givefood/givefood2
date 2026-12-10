@@ -23,9 +23,9 @@ import type { AppEnv } from "../../types";
 //
 //   days_between_needs  -> <changefreq> (all four bands)
 //   no_locations        -> whether the /locations/ url exists
-//   no_donation_points  -> whether the /donationpoints/ url exists, with the
-//                          NULL case distinguished from 0 (the column is
-//                          nullable in production, unlike no_locations)
+//   no_donation_points  -> whether the /donationpoints/ url exists (both live
+//                          counts of OPEN rows from foodbank_full since 0028,
+//                          so they come from the seeded child rows)
 //   rss_url / news_url  -> whether the /news/ url exists, either one alone
 //   charity_name        -> whether the /charity/ url exists
 //   is_closed           -> whether the food bank appears at all
@@ -103,8 +103,6 @@ interface FoodbankSeed {
   slug: string;
   isClosed?: 0 | 1;
   daysBetweenNeeds?: number;
-  noLocations?: number;
-  noDonationPoints?: number | null;
   rssUrl?: string | null;
   newsUrl?: string | null;
   charityName?: string | null;
@@ -165,13 +163,12 @@ function seedConstituency(id: number, slug: string): void {
 // relative to its neighbour, so the expected body below reads as a truth
 // table rather than as a blob:
 //
-//   id 1 salisbury  everything on: 4 locations, 12 donation points, both
+//   id 1 salisbury  everything on: open locations and donation points, both
 //                   feed urls, a charity, days_between_needs 3 -> daily
-//   id 3 bath       everything off: no locations, no_donation_points NULL,
-//                   no feeds, no charity, days_between_needs 30 -> monthly
-//   id 4 truro      no_donation_points = 0 -- the OTHER falsy value, which
-//                   must behave exactly like NULL; news_url only (no rss);
-//                   days_between_needs 91 -> yearly
+//   id 3 bath       everything off: no locations or donation points, no
+//                   feeds, no charity, days_between_needs 30 -> monthly
+//   id 4 truro      only a CLOSED donation point, which must count as none;
+//                   news_url only (no rss); days_between_needs 91 -> yearly
 //   id 5 wells      rss_url only (no news); days_between_needs 7 -> weekly
 //   id 2 closed     is_closed = 1: absent entirely, and seeded in the MIDDLE
 //                   of the id range so its removal is visible in the order
@@ -183,16 +180,14 @@ function seed(): void {
     id: 1,
     slug: "salisbury",
     daysBetweenNeeds: 3,
-    noLocations: 4,
-    noDonationPoints: 12,
     rssUrl: "https://salisbury.invalid/feed/",
     newsUrl: "https://salisbury.invalid/news/",
     charityName: "Salisbury Foodbank Trust",
   });
-  seedFoodbank({ id: 2, slug: "closed-town", isClosed: 1, noLocations: 9, noDonationPoints: 9, charityName: "Gone" });
-  seedFoodbank({ id: 3, slug: "bath", daysBetweenNeeds: 30, noLocations: 0, noDonationPoints: null });
-  seedFoodbank({ id: 4, slug: "truro", daysBetweenNeeds: 91, noLocations: 0, noDonationPoints: 0, newsUrl: "https://truro.invalid/news/" });
-  seedFoodbank({ id: 5, slug: "wells", daysBetweenNeeds: 7, noLocations: 1, noDonationPoints: null, rssUrl: "https://wells.invalid/feed/" });
+  seedFoodbank({ id: 2, slug: "closed-town", isClosed: 1, charityName: "Gone" });
+  seedFoodbank({ id: 3, slug: "bath", daysBetweenNeeds: 30 });
+  seedFoodbank({ id: 4, slug: "truro", daysBetweenNeeds: 91, newsUrl: "https://truro.invalid/news/" });
+  seedFoodbank({ id: 5, slug: "wells", daysBetweenNeeds: 7, rssUrl: "https://wells.invalid/feed/" });
 
   // A closed location and a closed donation point, so the two `is_closed = 0`
   // filters in the projected queries are testable at all -- a fixture of only
@@ -202,7 +197,8 @@ function seed(): void {
   seedLocation(13, 5, "glastonbury");
   seedDonationPoint(21, 1, "tesco-extra");
   seedDonationPoint(22, 1, "boarded-up", 1);
-  seedDonationPoint(23, 3, "waitrose-bath");
+  seedDonationPoint(23, 1, "waitrose-salisbury");
+  seedDonationPoint(24, 4, "shut-shop", 1);
 
   seedConstituency(31, "salisbury");
   seedConstituency(32, "bath-and-north-east-somerset");
@@ -255,7 +251,7 @@ const EXPECTED_EN = `<?xml version="1.0" encoding="UTF-8"?>
 <url><loc>${ORIGIN}/needs/at/salisbury/amesbury/</loc></url>
 <url><loc>${ORIGIN}/needs/at/wells/glastonbury/</loc></url>
 <url><loc>${ORIGIN}/needs/at/salisbury/donationpoint/tesco-extra/</loc></url>
-<url><loc>${ORIGIN}/needs/at/bath/donationpoint/waitrose-bath/</loc></url>
+<url><loc>${ORIGIN}/needs/at/salisbury/donationpoint/waitrose-salisbury/</loc></url>
 <url><loc>${ORIGIN}/needs/in/constituency/bath-and-north-east-somerset/</loc></url>
 <url><loc>${ORIGIN}/needs/in/constituency/salisbury/</loc></url>
 </urlset>
@@ -290,11 +286,9 @@ describe("sitemapXml -- /sitemap.xml", () => {
     expect(body).toContain(`<loc>${ORIGIN}/needs/at/truro/</loc><changefreq>yearly</changefreq>`);
   });
 
-  // no_donation_points is NULLABLE in production where no_locations is not,
-  // and the handler branches on `Boolean(...)` precisely so NULL and 0 behave
-  // alike. Both falsy spellings are seeded (bath = NULL, truro = 0) and both
-  // must omit the url; salisbury's 12 must emit it.
-  it("treats a NULL no_donation_points exactly like 0", async () => {
+  // The count is of OPEN donation points: truro's only one is closed, so it
+  // gets no url, just like bath with none at all.
+  it("emits the donationpoints url only for a food bank with an open donation point", async () => {
     const body = await (await get("/sitemap.xml")).text();
 
     expect(body).toContain(`${ORIGIN}/needs/at/salisbury/donationpoints/`);
@@ -329,6 +323,7 @@ describe("sitemapXml -- /sitemap.xml", () => {
     expect(body).not.toContain("closed-town");
     expect(body).not.toContain("wilton");
     expect(body).not.toContain("boarded-up");
+    expect(body).not.toContain("shut-shop");
   });
 
   // Locale prefixing: Django resolves {% url %} in the active language, and
@@ -355,7 +350,7 @@ describe("sitemapXml -- /sitemap.xml", () => {
 
     const queries = prepared.filter((sql) => /FROM (foodbank|foodbanklocation|foodbankdonationpoint|parliamentary)/.test(sql));
     expect(queries).toEqual([
-      "SELECT slug, days_between_needs, no_locations, no_donation_points, rss_url, news_url, charity_name FROM foodbank WHERE is_closed = 0",
+      "SELECT slug, days_between_needs, no_locations, no_donation_points, rss_url, news_url, charity_name FROM foodbank_full WHERE is_closed = 0",
       "SELECT foodbank_slug, slug FROM foodbanklocation_full WHERE is_closed = 0",
       "SELECT foodbank_slug, slug FROM foodbankdonationpoint_full WHERE is_closed = 0",
       "SELECT slug FROM parliamentaryconstituency",

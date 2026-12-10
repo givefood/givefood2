@@ -332,7 +332,7 @@ beforeEach(async () => {
   // first of those started doing so), and `slugredirect` is read by the
   // slugRedirect middleware on every /needs/at/ URL whether this route wants it
   // or not.
-  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanklocation", "foodbanklocation_full", "slugredirect", "foodbank_full", "parliamentaryconstituency"));
+  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanklocation", "foodbanklocation_full", "slugredirect", "foodbank_full", "parliamentaryconstituency", "foodbankdonationpoint"));
   seed();
   prepared = [];
   sessions = 0;

@@ -91,7 +91,7 @@ beforeEach(() => {
   // `foodbank` as well as the change table and its view: the view LEFT JOINs
   // to it for foodbank_name, and SQLite will happily create a view over a
   // missing table and only fail at SELECT time.
-  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbank_full", "parliamentaryconstituency"));
+  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbank_full", "parliamentaryconstituency", "foodbanklocation", "foodbankdonationpoint"));
   statements.length = 0;
 });
 

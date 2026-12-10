@@ -124,7 +124,7 @@ function seedFoodbank(over: Partial<Record<string, unknown>> = {}): void {
   const f = {
     id: 1, uuid: "11111111111141118111111111111111", name: "Salisbury", slug: "salisbury",
     alt_name: null, address: "1 High St", postcode: "SP2 9DY", country: "England",
-    lat_lng: "51.06,-1.79", charity_just_foodbank: 0, contact_email: "info@example.org",
+    lat_lng: "51.06,-1.79", latitude: 51.06, longitude: -1.79, charity_just_foodbank: 0, contact_email: "info@example.org",
     url: "https://example.org/", shopping_list_url: "https://example.org/list/",
     address_is_administrative: 0, is_closed: 0, days_between_needs: 7,
     created: "2020-01-01 00:00:00.000000", modified: NOW, edited: null,
@@ -135,6 +135,15 @@ function seedFoodbank(over: Partial<Record<string, unknown>> = {}): void {
   db.prepare(`INSERT INTO foodbank (${cols.join(",")}) VALUES (${cols.map(() => "?").join(",")})`).run(
     ...(cols.map((c) => f[c]) as Bindable[]),
   );
+}
+
+// The items dump reaches its food bank through the need (0028 dropped the
+// line's own foodbank_id copy), so a line needs a real foodbankchange row.
+function seedNeed(id = 1, foodbankId = 1): void {
+  db.prepare(
+    `INSERT INTO foodbankchange (id, need_id, foodbank_id, change_text, input_method, published, created, modified)
+     VALUES (?, ?, ?, 'Beans', 'typed', 1, ?, ?)`,
+  ).run(id, String(id).padStart(32, "0"), foodbankId, NOW, NOW);
 }
 
 async function runDumps() {
@@ -172,9 +181,9 @@ describe("value coercion matches Python's csv.writer(QUOTE_ALL)", () => {
     seedFoodbank({ is_school: 1 });
     db.prepare(
       `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country,
-        lat_lng, is_closed, is_donation_point, is_mobile, boundary_geojson, modified)
+        lat_lng, latitude, longitude, is_closed, is_donation_point, is_mobile, boundary_geojson, modified)
        VALUES (1,'22222222222242228222222222222222',1,'Amesbury','amesbury','2 Low St','SP4 7AA',
-        'England','51.17,-1.78',0,1,0,'{"type":"Polygon"}',?)`,
+        'England','51.17,-1.78',51.17,-1.78,0,1,0,'{"type":"Polygon"}',?)`,
     ).run(NOW);
 
     const { bucket } = await runDumps();
@@ -187,7 +196,9 @@ describe("value coercion matches Python's csv.writer(QUOTE_ALL)", () => {
     expect(cols(parent!)[idx("is_school")]).toBe("True");
     expect(cols(parent!)[idx("is_mobile")]).toBe("");
     expect(cols(parent!)[idx("is_area")]).toBe("");
-    expect(cols(parent!)[idx("bounds_north")]).toBe("51.5");
+    // The box spans the food bank's own pin and its open location.
+    expect(cols(parent!)[idx("bounds_north")]).toBe("51.17");
+    expect(cols(parent!)[idx("bounds_south")]).toBe("51.06");
     // The location: is_area is bool(boundary_geojson).
     expect(cols(location!)[idx("is_mobile")]).toBe("False");
     expect(cols(location!)[idx("is_area")]).toBe("True");
@@ -204,6 +215,7 @@ describe("value coercion matches Python's csv.writer(QUOTE_ALL)", () => {
   // passes even without the conversion and the bug walks straight through.
   it("renders UUIDs dashed, as Django did, from the dashless column", async () => {
     seedFoodbank();
+    seedNeed();
     db.prepare(
       `INSERT INTO foodbankchangeline (id, need_id, item, type, category, group_name, created)
        VALUES (1, 1, 'Beans', 'need', 'Food', 'Tins', ?)`,
@@ -237,7 +249,7 @@ describe("value coercion matches Python's csv.writer(QUOTE_ALL)", () => {
   // whole-numbered today (0 of 1,070), which is exactly why it needs a test:
   // nothing in the real data would ever catch a regression here.
   it("renders a whole-numbered bound as a Python float", async () => {
-    seedFoodbank({ bounds_north: 51 });
+    seedFoodbank({ lat_lng: "51,-1.79", latitude: 51 });
     const { bucket } = await runDumps();
     const row = bodyOf(bucket, "foodbanks").split("\r\n")[1]!;
 
@@ -323,6 +335,7 @@ describe("multipart uploads", () => {
   // dump succeeded while the 63 MB items dump failed at completion.
   it("emits equal-sized parts for a dump larger than one part", async () => {
     seedFoodbank();
+    seedNeed();
     const filler = "x".repeat(5000);
     const insert = db.prepare(
       `INSERT INTO foodbankchangeline (id, need_id, item, type, category, group_name, created)
@@ -346,6 +359,7 @@ describe("multipart uploads", () => {
   // split one in half and corrupt the object.
   it("does not corrupt multi-byte text across a part boundary", async () => {
     seedFoodbank();
+    seedNeed();
     const filler = "é£—".repeat(1700); // ~5 KB encoded, every char multi-byte
     const insert = db.prepare(
       `INSERT INTO foodbankchangeline (id, need_id, item, type, category, group_name, created)

@@ -363,7 +363,7 @@ function env(): AppEnv["Bindings"] {
 // runs the location-detail handler. Without these two objects that request
 // comes back a 500 from a table that does not exist -- exactly the shared-
 // fixture breakage schema.testkit.ts's own header describes.
-const SCHEMA = schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanklocation", "foodbanklocation_full", "foodbank_full", "parliamentaryconstituency");
+const SCHEMA = schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanklocation", "foodbanklocation_full", "foodbank_full", "parliamentaryconstituency", "foodbankdonationpoint");
 
 // THE FIXTURE IS THE TEST. `url` and `shopping_list_url` are TEXT NOT NULL on
 // foodbank (0001_core.sql:27) so their "absent" value is the EMPTY STRING;

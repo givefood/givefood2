@@ -147,7 +147,7 @@ function countingD1(db: DatabaseSync, prepares: string[]): D1Database {
 // schemaFor() rather than hand-written DDL: a shared query that started
 // reading a view a hand-built fixture lacked is what broke eight suites at
 // once. Nothing here should touch the database at all -- see above.
-const SCHEMA = schemaFor("foodbank", "foodbank_full", "parliamentaryconstituency");
+const SCHEMA = schemaFor("foodbank", "foodbank_full", "parliamentaryconstituency", "foodbanklocation", "foodbankdonationpoint");
 
 let db: DatabaseSync;
 let prepares: string[];

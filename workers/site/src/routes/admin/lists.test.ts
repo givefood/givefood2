@@ -906,11 +906,16 @@ describe("adminFoodbanksList", () => {
     expect(cells((await getList("/admin/foodbanks/")).ctx, 0)[0]).toBe('<a href="/admin/foodbank/x" onmouseover="alert(1)/">Odd</a>');
   });
 
-  it("falls back to 0 donation points when the column is NULL", async () => {
-    seedFoodbank({ id: 1, no_locations: 4, no_donation_points: null });
+  // Live counts of OPEN rows from foodbank_full (0028): the closed location
+  // is not counted, and no donation points reads 0.
+  it("counts the food bank's open locations and donation points", async () => {
+    seedFoodbank({ id: 1 });
+    seedLocation({ id: 1, slug: "a", name: "A" });
+    seedLocation({ id: 2, slug: "b", name: "B" });
+    seedLocation({ id: 3, slug: "c", name: "C", is_closed: 1 });
 
     const rendered = cells((await getList("/admin/foodbanks/")).ctx, 0);
-    expect(rendered[4]).toBe("4");
+    expect(rendered[4]).toBe("2");
     expect(rendered[5]).toBe("0");
   });
 
@@ -1030,6 +1035,7 @@ describe("adminFoodbanksCsv", () => {
       created: "2026-01-02 00:00:00",
       modified: "2026-01-04 00:00:00",
     });
+    for (const n of [1, 2, 3]) seedLocation({ id: n, slug: `loc-${n}`, name: `Loc ${n}` });
 
     const lines = csvLines(await (await fetchPath("/admin/foodbanks/csv/")).text());
 

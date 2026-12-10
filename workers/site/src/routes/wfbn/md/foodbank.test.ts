@@ -407,7 +407,7 @@ beforeEach(async () => {
   // `foodbanklocation_full` (github #51 -- eight suites 500'd at once when the
   // first of those started doing so), and `slugredirect` is what the
   // slugRedirect middleware reads.
-  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanklocation", "foodbanklocation_full", "slugredirect", "foodbank_full", "parliamentaryconstituency"));
+  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanklocation", "foodbanklocation_full", "slugredirect", "foodbank_full", "parliamentaryconstituency", "foodbankdonationpoint"));
   seed();
   prepared = [];
   sessions = 0;

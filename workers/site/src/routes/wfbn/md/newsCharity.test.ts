@@ -406,7 +406,7 @@ beforeEach(async () => {
   // migration 0019, `foodbanklocation` is here only for the route-ordering
   // trap below, and `slugredirect` is read by the slugRedirect middleware on
   // every /needs/at/ URL whether these routes want it or not.
-  db.exec(schemaFor("foodbank", "charityyear", "foodbankchange", "foodbankchange_full", "foodbankarticle", "foodbanklocation", "foodbanklocation_full", "slugredirect", "foodbank_full", "parliamentaryconstituency"));
+  db.exec(schemaFor("foodbank", "charityyear", "foodbankchange", "foodbankchange_full", "foodbankarticle", "foodbanklocation", "foodbanklocation_full", "slugredirect", "foodbank_full", "parliamentaryconstituency", "foodbankdonationpoint"));
   seed();
   prepared = [];
   sessions = 0;

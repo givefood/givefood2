@@ -90,6 +90,8 @@ function foodbankFixture(overrides: Partial<FoodbankWithLatestNeed> = {}): Foodb
     address_is_administrative: false,
     is_closed: false,
     is_school: null,
+    no_locations: 3,
+    no_donation_points: 2,
     days_between_needs: 7,
     latest_need_id: 900,
     last_order: null,

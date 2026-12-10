@@ -237,7 +237,7 @@ function subs(): Array<Record<string, unknown>> {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   db = new DatabaseSync(":memory:");
-  db.exec(schemaFor("foodbank", "webpushsubscription", "foodbank_full", "parliamentaryconstituency"));
+  db.exec(schemaFor("foodbank", "webpushsubscription", "foodbank_full", "parliamentaryconstituency", "foodbanklocation", "foodbankdonationpoint"));
   prepared = [];
   sent = [];
   failOnPrefix = null;

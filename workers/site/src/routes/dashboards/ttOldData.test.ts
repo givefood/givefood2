@@ -204,7 +204,7 @@ function seedFoodbank({ id, name, lastNeed, network = "Trussell", isClosed = 0, 
 
 beforeEach(() => {
   db = new DatabaseSync(":memory:");
-  db.exec(schemaFor("foodbank", "foodbank_full", "parliamentaryconstituency"));
+  db.exec(schemaFor("foodbank", "foodbank_full", "parliamentaryconstituency", "foodbanklocation", "foodbankdonationpoint"));
   prepared = [];
   sessionModes = [];
   failQueries = false;

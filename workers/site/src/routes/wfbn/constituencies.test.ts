@@ -432,6 +432,7 @@ const SCHEMA_OBJECTS = [
   "foodbankchange_full",
   "foodbanklocation",
   "foodbanklocation_full",
+  "foodbankdonationpoint",
   "foodbankchangetranslation",
 ];
 

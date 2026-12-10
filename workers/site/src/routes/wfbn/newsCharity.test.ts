@@ -372,7 +372,7 @@ beforeEach(async () => {
   // migration 0019 and gained a UNIQUE index on url in 0010, and `slugredirect`
   // is read by the slugRedirect middleware on every /needs/at/ URL whether
   // these routes want it or not.
-  db.exec(schemaFor("foodbank", "charityyear", "foodbankchange", "foodbankchange_full", "foodbankarticle", "slugredirect", "foodbank_full", "parliamentaryconstituency"));
+  db.exec(schemaFor("foodbank", "charityyear", "foodbankchange", "foodbankchange_full", "foodbankarticle", "slugredirect", "foodbank_full", "parliamentaryconstituency", "foodbanklocation", "foodbankdonationpoint"));
   seed();
   prepared = [];
   sessions = 0;

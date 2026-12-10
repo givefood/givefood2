@@ -267,7 +267,7 @@ beforeEach(() => {
   // schemaFor rather than hand-written DDL: the query JOINs foodbank to
   // foodbankchange, and foodbank_name_uniq / foodbank_slug_uniq / need_need_id_uniq
   // are real constraints this fixture has to keep satisfying.
-  db.exec(schemaFor("foodbank", "foodbankchange", "foodbank_full", "parliamentaryconstituency"));
+  db.exec(schemaFor("foodbank", "foodbankchange", "foodbank_full", "parliamentaryconstituency", "foodbanklocation", "foodbankdonationpoint"));
   seed();
   prepared = [];
   sessionModes = [];

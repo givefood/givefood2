@@ -209,7 +209,7 @@ function subscribers(): Array<Record<string, unknown>> {
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   db = new DatabaseSync(":memory:");
-  db.exec(schemaFor("foodbank", "foodbankdonationpoint", "mobilesubscriber", "foodbank_full", "parliamentaryconstituency"));
+  db.exec(schemaFor("foodbank", "foodbankdonationpoint", "mobilesubscriber", "foodbank_full", "parliamentaryconstituency", "foodbanklocation"));
   prepared = [];
   sent = [];
   failOnPrefix = null;

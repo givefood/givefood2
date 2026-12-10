@@ -192,8 +192,6 @@ interface FoodbankSeed {
   network?: string | null;
   charityNumber?: string | null;
   latestNeedId?: number | null;
-  noLocations?: number;
-  noDonationPoints?: number | null;
   isClosed?: 0 | 1;
   phone?: string | null;
   email?: string;
@@ -380,7 +378,8 @@ const BOUNDARY = '{"type":"Polygon","coordinates":[[[-1.9,51.0],[-1.7,51.0],[-1.
 //   1 salisbury     open, Trussell, charity number, phone, bankuet_slug,
 //                   latest need 1 (a real list, with a blank line in it)
 //   2 cardiff       Wales, IFAN, alt_name set, NO phone, NO latest need at all
-//   3 closed-town   is_closed = 1, no_locations = 0, latest need "Unknown"
+//   3 closed-town   is_closed = 1, its one location closed too (so
+//                   no_locations = 0), latest need "Unknown"
 //   4 fb-town       latest need "Facebook", facebook_page set
 //   5 nothing-town  latest need "Nothing"
 //
@@ -398,7 +397,7 @@ const BOUNDARY = '{"type":"Polygon","coordinates":[[[-1.9,51.0],[-1.7,51.0],[-1.
 //   13 cardiff/amesbury      SAME slug as 11 under a different food bank; own
 //                            phone (whose parent has none) and own email
 //   14 fb-town/fb-centre     the Facebook-embed branch
-//   15 closed-town/shut      parent closed AND no_locations = 0
+//   15 closed-town/shut      closed, under a closed parent (no_locations = 0)
 //   16 salisbury/locations   a location whose slug collides with the
 //                            /locations/ LIST route -- the route-order trap
 //
@@ -418,8 +417,6 @@ function seed(): void {
     name: "Salisbury",
     charityNumber: "1147244",
     latestNeedId: 1,
-    noLocations: 4,
-    noDonationPoints: 3,
     phone: "01722 411900",
     email: "info@salisbury.invalid",
     url: "https://salisburyfoodbank.invalid/",
@@ -434,7 +431,7 @@ function seed(): void {
     network: "IFAN",
     latestNeedId: null,
   });
-  seedFoodbank({ id: 3, slug: "closed-town", name: "Closed Town", isClosed: 1, latestNeedId: 3, noLocations: 0 });
+  seedFoodbank({ id: 3, slug: "closed-town", name: "Closed Town", isClosed: 1, latestNeedId: 3 });
   seedFoodbank({ id: 4, slug: "fb-town", name: "FB Town", latestNeedId: 4, facebookPage: "fbtown" });
   seedFoodbank({ id: 5, slug: "nothing-town", name: "Nothing Town", latestNeedId: 5 });
 
@@ -486,7 +483,7 @@ function seed(): void {
     email: "hall@cardiff.invalid",
   });
   seedLocation({ id: 14, foodbankId: 4, name: "FB Centre", slug: "fb-centre", latLng: "52.0,-1.0" });
-  seedLocation({ id: 15, foodbankId: 3, name: "Shut Centre", slug: "shut", latLng: "53.5,-2.5" });
+  seedLocation({ id: 15, foodbankId: 3, name: "Shut Centre", slug: "shut", latLng: "53.5,-2.5", isClosed: 1 });
   seedLocation({ id: 16, foodbankId: 1, name: "Trap Centre", slug: "locations", latLng: "51.0,-1.0" });
 
   seedDonationPoint({
@@ -1098,15 +1095,12 @@ describe("wfbnFoodbankLocation -- the response envelope and D1 traffic", () => {
   // handler; it is a property of has_service_area, and github #52 item 3 moved
   // it to where the flag is computed, which fixes this page by construction.
   //
-  // A BEHAVIOUR CHANGE, NARROWLY: for a food bank whose cached no_locations is
-  // a stale 0 while a location really does carry a boundary, this page used to
-  // show a service area and now does not -- converging on the Python. Checked
-  // read-only against production before making it: 0 of 1,070 food banks are in
-  // that state, so no live page moves. The count still goes out (it has to --
-  // no_locations arrives in the same batch), so the ANSWER is the only
-  // observable, and the answer is what this asserts.
-  it("hides the service area when the parent's no_locations is 0, even though a location has a boundary", async () => {
-    // closed-town: no_locations = 0, and now a location with a real boundary.
+  // Since 0028 no_locations is a live count of OPEN locations, so the guard
+  // reads "has an open location". The count still goes out (no_locations
+  // arrives in the same batch), so the ANSWER is the only observable, and the
+  // answer is what this asserts.
+  it("hides the service area when the parent has no open location, even though a closed one has a boundary", async () => {
+    // closed-town: its only location is closed, and now carries a real boundary.
     db.prepare("UPDATE foodbanklocation SET boundary_geojson = ? WHERE id = 15").run(BOUNDARY);
 
     const html = await body("/needs/at/closed-town/shut/");
@@ -1117,11 +1111,11 @@ describe("wfbnFoodbankLocation -- the response envelope and D1 traffic", () => {
   });
 
   // The other half, without which the guard test above could pass on a
-  // hardcoded `false`: correct the counter, change nothing else, and the same
+  // hardcoded `false`: reopen the location, change nothing else, and the same
   // boundary on the same row lights both partials up.
-  it("shows it for the same rows once the stale counter is corrected", async () => {
+  it("shows it for the same rows once the location is open", async () => {
     db.prepare("UPDATE foodbanklocation SET boundary_geojson = ? WHERE id = 15").run(BOUNDARY);
-    db.prepare("UPDATE foodbank SET no_locations = 1 WHERE slug = 'closed-town'").run();
+    db.prepare("UPDATE foodbanklocation SET is_closed = 0 WHERE id = 15").run();
 
     const html = await body("/needs/at/closed-town/shut/");
 
@@ -1472,7 +1466,7 @@ describe("wfbnFoodbankDonationpoint -- D1 traffic and the response envelope", ()
   });
 
   // THE GUARD, WHICH SURVIVED github #52 ITEM 3 AS AN ANSWER RATHER THAN AS A
-  // SKIPPED QUERY. closed-town has no_locations = 0, so Django's
+  // SKIPPED QUERY. closed-town has no open location (no_locations = 0), so Django's
   // has_service_area() returns False without querying
   // (givefood/models/foodbank.py:296-298). The port used to reproduce that
   // literally, with a `?:` in this handler that skipped the round trip; it
@@ -1509,8 +1503,8 @@ describe("wfbnFoodbankDonationpoint -- D1 traffic and the response envelope", ()
 
     expect(html).not.toContain("Service area<br>");
 
-    // Non-vacuity: the same row, the same boundary, a corrected counter.
-    db.prepare("UPDATE foodbank SET no_locations = 1 WHERE slug = 'closed-town'").run();
+    // Non-vacuity: the same row, the same boundary, reopened.
+    db.prepare("UPDATE foodbanklocation SET is_closed = 0 WHERE id = 15").run();
     expect(await body("/needs/at/closed-town/donationpoint/corner-shop/")).toContain("Service area<br>");
   });
 

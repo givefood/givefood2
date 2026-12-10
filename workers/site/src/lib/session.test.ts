@@ -576,7 +576,7 @@ describe("through the real api3 sub-app", () => {
     // real migrations leave it, so a NOT NULL column added tomorrow fails this
     // fixture rather than letting it drift away from production.
     db = new DatabaseSync(":memory:");
-    db.exec(schemaFor("foodbank", "foodbank_full", "parliamentaryconstituency"));
+    db.exec(schemaFor("foodbank", "foodbank_full", "parliamentaryconstituency", "foodbanklocation", "foodbankdonationpoint"));
     seedFoodbank(1, "salisbury", SALISBURY_UUID_DASHLESS);
     // The row that must NOT come back. Without a second row, a query with its
     // WHERE clause deleted -- or a dbSession handing back a session pointed

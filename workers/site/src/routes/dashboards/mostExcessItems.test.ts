@@ -177,7 +177,7 @@ const DAY_BEFORE = (n: number) => `2026-09-0${8 - n} 10:00:00.000000`;
 
 beforeEach(() => {
   db = new DatabaseSync(":memory:");
-  db.exec(schemaFor("foodbank", "foodbankchange", "foodbank_full", "parliamentaryconstituency"));
+  db.exec(schemaFor("foodbank", "foodbankchange", "foodbank_full", "parliamentaryconstituency", "foodbanklocation", "foodbankdonationpoint"));
   prepared = [];
   sessions = 0;
   nextId = 0;

@@ -851,17 +851,17 @@ describe("adminFoodbankDetail -- the counts every tab strip label is drawn from"
     });
   });
 
-  // `counts.locations` is len(locations) -- the rows actually fetched --
-  // NOT the food bank's own denormalised `no_locations` column, which is a
-  // cached count maintained by the ETL and can be stale. Seeded deliberately
-  // inconsistent so a handler that reached for the cheaper column fails.
-  it("takes the locations count from the rows it fetched, not from the cached no_locations column", async () => {
-    seedFoodbank(3, "Andover", "andover", { no_locations: 99 });
+  // `counts.locations` is len(locations) -- the rows actually fetched, closed
+  // ones included -- NOT foodbank_full's `no_locations`, which counts only
+  // OPEN locations (0028). A closed location is what tells the two apart.
+  it("takes the locations count from the rows it fetched, not from no_locations", async () => {
+    seedFoodbank(3, "Andover", "andover");
     seedLocation(20, 3, "Andover Central");
+    seedLocation(21, 3, "Andover Old Hall", { is_closed: 1 });
 
     await request("/admin/foodbank/andover/");
 
-    expect(renderContext<{ locations: number }>("counts").locations).toBe(1);
+    expect(renderContext<{ locations: number }>("counts").locations).toBe(2);
   });
 
   // KNOWN DIVERGENCE, PINNED AS-IS. Django's counts["subscribers"]
