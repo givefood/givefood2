@@ -441,6 +441,8 @@ beforeEach(async () => {
       "foodbankdonationpoint",
       "foodbankdonationpoint_full",
       "slugredirect",
+      "foodbank_full",
+      "parliamentaryconstituency",
     ),
   );
   seed();
@@ -566,7 +568,7 @@ describe("wfbnFoodbankLocations -- the response envelope", () => {
 
     expect(sessions).toBe(1);
     expect(prepared.map((p) => [p.sql, p.params])).toEqual([
-      ["SELECT * FROM foodbank WHERE slug = ?", ["salisbury"]],
+      ["SELECT * FROM foodbank_full WHERE slug = ?", ["salisbury"]],
       ["SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)", ["salisbury"]],
       [LOCATIONS_SQL, [1]],
     ]);
@@ -576,7 +578,7 @@ describe("wfbnFoodbankLocations -- the response envelope", () => {
     // #52; the pair below is what it costs now.
     expect(roundTrips).toEqual([
       [
-        "SELECT * FROM foodbank WHERE slug = ?",
+        "SELECT * FROM foodbank_full WHERE slug = ?",
         "SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)",
       ],
       [LOCATIONS_SQL],
@@ -928,14 +930,14 @@ describe("wfbnFoodbankDonationpoints -- the gate, which is not the same gate", (
 
     expect(sessions).toBe(1);
     expect(prepared.map((p) => [p.sql, p.params])).toEqual([
-      ["SELECT * FROM foodbank WHERE slug = ?", ["salisbury"]],
+      ["SELECT * FROM foodbank_full WHERE slug = ?", ["salisbury"]],
       ["SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)", ["salisbury"]],
       [LOCATIONS_SQL, [1]],
       ["SELECT * FROM foodbankdonationpoint_full WHERE foodbank_id = ?", [1]],
     ]);
     expect(roundTrips).toEqual([
       [
-        "SELECT * FROM foodbank WHERE slug = ?",
+        "SELECT * FROM foodbank_full WHERE slug = ?",
         "SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)",
       ],
       [LOCATIONS_SQL, "SELECT * FROM foodbankdonationpoint_full WHERE foodbank_id = ?"],

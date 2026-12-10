@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { schemaFor } from "@givefood/db/src/schema.testkit";
+import { withConstituency } from "@givefood/db/src/constituency.testkit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../../index";
 import type { AppEnv } from "../../types";
@@ -224,6 +225,12 @@ interface FoodbankSeed {
   contactEmail?: string;
 }
 
+// The food bank's constituency is a row of its own now (migration 0027), so
+// a fixture naming one gets that row and points at it.
+function constituencyId(name: string): number {
+  return withConstituency(db, "foodbank", { parliamentary_constituency_name: name }).parliamentary_constituency_id as number;
+}
+
 function seedFoodbank(s: FoodbankSeed): void {
   const [north, south, east, west] = s.bounds ?? [null, null, null, null];
   db.prepare(
@@ -231,7 +238,7 @@ function seedFoodbank(s: FoodbankSeed): void {
        latitude, longitude, delivery_address, delivery_lat_lng, network, charity_number,
        charity_just_foodbank, charity_name, facebook_page, bankuet_slug, fsa_id, contact_email,
        phone_number, secondary_phone_number, url, shopping_list_url, rss_url, news_url,
-       place_id, plus_code_global, place_has_photo, district, parliamentary_constituency_name,
+       place_id, plus_code_global, place_has_photo, district, parliamentary_constituency_id,
        address_is_administrative, is_closed, is_school, no_locations, no_donation_points,
        days_between_needs, bounds_north, bounds_south, bounds_east, bounds_west, latest_need_id,
        created, modified)
@@ -267,7 +274,7 @@ function seedFoodbank(s: FoodbankSeed): void {
     s.plusCodeGlobal ?? null,
     s.placeHasPhoto ?? null,
     s.district ?? null,
-    s.constituencyName ?? null,
+    s.constituencyName ? constituencyId(s.constituencyName) : null,
     s.addressIsAdministrative ?? 0,
     s.isClosed ?? 0,
     s.isSchool ?? null,
@@ -420,7 +427,7 @@ beforeEach(async () => {
   // `foodbankchange_full` VIEW (github #51 -- eight suites 500'd at once when
   // it started doing so), and `slugredirect` is read by the slugRedirect
   // middleware on every /needs/at/ URL whether this route wants it or not.
-  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanklocation", "foodbankchangetranslation", "slugredirect"));
+  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanklocation", "foodbankchangetranslation", "slugredirect", "foodbank_full", "parliamentaryconstituency"));
   seed();
   prepared = [];
   roundTrips = [];
@@ -541,7 +548,7 @@ describe("wfbnFoodbank -- the response envelope", () => {
 
     expect(sessions).toBe(1);
     expect(prepared.map((p) => [p.sql, p.params])).toEqual([
-      ["SELECT * FROM foodbank WHERE slug = ?", ["salisbury"]],
+      ["SELECT * FROM foodbank_full WHERE slug = ?", ["salisbury"]],
       ["SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)", ["salisbury"]],
       [
         "SELECT COUNT(*) AS n FROM foodbanklocation l WHERE l.foodbank_id = (SELECT id FROM foodbank WHERE slug = ?) " +

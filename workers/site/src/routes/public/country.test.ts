@@ -332,6 +332,8 @@ beforeEach(() => {
       "foodbanklocation_full",
       "foodbankdonationpoint",
       "foodbankdonationpoint_full",
+      "foodbank_full",
+      "parliamentaryconstituency",
     ),
   );
   seed();
@@ -980,7 +982,7 @@ describe("publicCountryGeojson -- the response envelope", () => {
 
     expect(sessions).toBe(1);
     expect(prepared.map((p) => [p.sql, p.params])).toEqual([
-      ["SELECT * FROM foodbank WHERE country = ? AND is_closed = 0", ["England"]],
+      ["SELECT * FROM foodbank_full WHERE country = ? AND is_closed = 0", ["England"]],
       ["SELECT * FROM foodbanklocation_full WHERE country = ? AND is_closed = 0", ["England"]],
       ["SELECT * FROM foodbankdonationpoint_full WHERE country = ? AND is_closed = 0", ["England"]],
     ]);

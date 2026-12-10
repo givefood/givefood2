@@ -234,13 +234,13 @@ function seedFoodbank(f: FoodbankSeed): void {
         charity_just_foodbank, contact_email, url, shopping_list_url, facebook_page,
         phone_number, latest_need_id, address_is_administrative, is_closed, is_school,
         place_has_photo, no_locations, days_between_needs,
-        parliamentary_constituency_id, parliamentary_constituency_name, parliamentary_constituency_slug,
+        parliamentary_constituency_id,
         created, modified, edited)
      VALUES (?, ?, ?, ?, 'Unit 1\r\nSomewhere', 'SP2 9DY', 'England', '51.0688,-1.7945', 51.0688, -1.7945,
         ?, ?, ?, ?, 'https://www.facebook.com/example',
         '01722 349556', 12345, 0, ?, ?,
         NULL, 0, 7,
-        ?, NULL, NULL,
+        ?,
         '2024-07-04 12:00:00.000000', '2026-09-05 19:28:08.853000', '2026-09-05 19:28:08.853000')`,
   ).run(
     f.id,
@@ -274,12 +274,11 @@ function seedLocation(l: LocationSeed): void {
   db.prepare(
     `INSERT INTO foodbanklocation
        (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng, latitude, longitude,
-        place_id, place_has_photo, parliamentary_constituency_id, parliamentary_constituency_name,
-        parliamentary_constituency_slug, is_closed, is_donation_point, is_mobile, boundary_geojson,
+        place_id, place_has_photo, parliamentary_constituency_id, is_closed, is_donation_point, is_mobile, boundary_geojson,
         phone_number, email, modified, edited)
      VALUES (?, ?, ?, ?, ?, 'Pembroke Road', 'SP2 9DY', 'England', '51.0812,-1.8231', 51.0812, -1.8231,
-        'ChIJVXealLU_xkcRja_At0z9AGY', ?, ?, NULL,
-        NULL, ?, ?, ?, ?,
+        'ChIJVXealLU_xkcRja_At0z9AGY', ?, ?,
+        ?, ?, ?, ?,
         NULL, NULL, '2026-09-05 19:28:08.853000', NULL)`,
   ).run(
     l.id,
@@ -979,7 +978,7 @@ describe("getFoodbanksForConstituency", () => {
 
     const { foodbanks } = await getFoodbanksForConstituency(session, MID_BEDS_ID);
 
-    expect(Object.keys(foodbanks[0]!).sort()).toEqual(columnsOf("foodbank").sort());
+    expect(Object.keys(foodbanks[0]!).sort()).toEqual(columnsOf("foodbank_full").sort());
     expect(foodbanks[0]!.lat_lng).toBe("51.0688,-1.7945");
     expect(foodbanks[0]!.url).toBe("https://bedford.foodbank.org.uk/");
     expect(foodbanks[0]!.shopping_list_url).toBe("https://bedford.foodbank.org.uk/give-help/donate-food/");

@@ -89,12 +89,16 @@ interface FoodbankSeed {
 
 function seedFoodbank(s: FoodbankSeed): void {
   db.prepare(
+    `INSERT OR IGNORE INTO parliamentaryconstituency (id, name, slug, country, mp, mp_party, mp_parl_id, centroid)
+     VALUES (4001, 'Salisbury', 'salisbury', 'England', 'John Glen', 'Conservative', 4051, '51.07,-1.79')`,
+  ).run();
+  db.prepare(
     `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng,
        delivery_address, delivery_lat_lng, network, charity_just_foodbank, contact_email,
        phone_number, url, shopping_list_url, address_is_administrative, is_closed,
-       no_locations, days_between_needs, parliamentary_constituency_name, created, modified)
+       no_locations, days_between_needs, parliamentary_constituency_id, created, modified)
      VALUES (?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', '51.07,-1.79',
-       ?, ?, ?, 0, ?, '01722 411900', ?, ?, 0, 0, 0, 14, 'Salisbury',
+       ?, ?, ?, 0, ?, '01722 411900', ?, ?, 0, 0, 0, 14, 4001,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
@@ -133,13 +137,12 @@ function seedDonationPoint(s: DonationPointSeed): void {
     `INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode,
        country, lat_lng, latitude, longitude, place_id, plus_code_compound, plus_code_global,
        place_has_photo, county, district, ward, lsoa, msoa,
-       parliamentary_constituency_id, parliamentary_constituency_name, parliamentary_constituency_slug,
-       mp, mp_party, mp_parl_id, is_closed, in_store_only, phone_number, url, opening_hours,
+       parliamentary_constituency_id, is_closed, in_store_only, phone_number, url, opening_hours,
        wheelchair_accessible, company, company_slug, store_id, notes, modified)
      VALUES (?, ?, ?, ?, ?, '12 Castle Street', 'SP1 3TA', 'England', ?, ?, -1.79,
        'ChIJdd4hrwug2EcRmSrV3Vo6llI', 'PLUSCODECOMPOUND', 'PLUSCODEGLOBAL', 1,
        'Wiltshire', 'Salisbury District', 'Bemerton Ward', 'E01032015', 'E02006697',
-       4001, 'Salisbury', 'salisbury', 'John Glen', 'Conservative', 4051,
+       4001,
        ?, 1, ?, ?, 'Mon-Sat 08:00-20:00', 1, ?, ?, 'STORE-4471',
        'Internal note, never published', '2026-08-14 11:02:03.918000')`,
   ).run(
@@ -515,9 +518,9 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/search/ company field
       UPDATE foodbank SET latest_need_id = 700 WHERE id = 1;
       UPDATE foodbank SET latest_need_id = 701 WHERE id = 2;
       INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng,
-          latitude, longitude, is_closed, is_donation_point, parliamentary_constituency_slug, modified, edited)
+          latitude, longitude, is_closed, is_donation_point, parliamentary_constituency_id, modified, edited)
         VALUES (40, '${"4".repeat(32)}', 1, 'Church Hall', 'church-hall', '10 Church Lane', 'SP2 7RB', 'England',
-          '51.025,-1.79', 51.025, -1.79, 0, 1, 'salisbury', '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
+          '51.025,-1.79', 51.025, -1.79, 0, 1, 4001, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
     `);
     seedDonationPoint({ id: 15, foodbankId: 1, slug: "local", name: "Sainsbury's Local", latitude: 51.02, company: "Sainsbury's", companySlug: null });
 
@@ -552,9 +555,9 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/search/ url", () => {
       UPDATE foodbank SET latest_need_id = 700 WHERE id = 1;
       UPDATE foodbank SET latest_need_id = 701 WHERE id = 2;
       INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng,
-          latitude, longitude, is_closed, is_donation_point, parliamentary_constituency_slug, modified, edited)
+          latitude, longitude, is_closed, is_donation_point, parliamentary_constituency_id, modified, edited)
         VALUES (40, '${"4".repeat(32)}', 1, 'Church Hall', 'church-hall', '10 Church Lane', 'SP2 7RB', 'England',
-          '51.025,-1.79', 51.025, -1.79, 0, 1, 'salisbury', '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
+          '51.025,-1.79', 51.025, -1.79, 0, 1, 4001, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
     `);
     seedDonationPoint({ id: 15, foodbankId: 1, slug: "blank", name: "Blank Website", latitude: 51.02, url: "" });
 
@@ -589,9 +592,9 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/search/ url", () => {
       UPDATE foodbank SET latest_need_id = 700 WHERE id = 1;
       UPDATE foodbank SET latest_need_id = 701 WHERE id = 2;
       INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng,
-          latitude, longitude, is_closed, is_donation_point, parliamentary_constituency_slug, modified, edited)
+          latitude, longitude, is_closed, is_donation_point, parliamentary_constituency_id, modified, edited)
         VALUES (40, '${"4".repeat(32)}', 1, 'Church Hall', 'church-hall', '10 Church Lane', 'SP2 7RB', 'England',
-          '51.025,-1.79', 51.025, -1.79, 0, 1, 'salisbury', '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
+          '51.025,-1.79', 51.025, -1.79, 0, 1, 4001, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
     `);
     seedDonationPoint({ id: 15, foodbankId: 1, slug: "blank", name: "No Hours", latitude: 51.02 });
     db.exec(`UPDATE foodbankdonationpoint SET opening_hours = '' WHERE id = 15`);

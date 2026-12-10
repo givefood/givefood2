@@ -224,7 +224,7 @@ function seed(): void {
 
 beforeEach(() => {
   db = new DatabaseSync(":memory:");
-  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbankhit", "foodbankarticle", "site_stats"));
+  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbankhit", "foodbankarticle", "site_stats", "foodbank_full", "parliamentaryconstituency"));
   seed();
   prepared = [];
   sessions = 0;

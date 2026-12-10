@@ -1,3 +1,4 @@
+import { withConstituency } from "@givefood/db/src/constituency.testkit";
 import { DatabaseSync } from "node:sqlite";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -116,8 +117,6 @@ CREATE TABLE foodbank (
   place_has_photo INTEGER,
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
-  parliamentary_constituency_name TEXT, parliamentary_constituency_slug TEXT,
-  mp TEXT, mp_party TEXT, mp_parl_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
   is_closed INTEGER NOT NULL, is_school INTEGER,
   no_locations INTEGER NOT NULL, no_donation_points INTEGER,
@@ -129,6 +128,16 @@ CREATE TABLE foodbank (
   last_need_check TEXT, last_charity_check TEXT,
   created TEXT NOT NULL, modified TEXT NOT NULL, edited TEXT
 );
+
+CREATE VIEW foodbank_full AS
+  SELECT f.*,
+         p.name       AS parliamentary_constituency_name,
+         p.slug       AS parliamentary_constituency_slug,
+         p.mp         AS mp,
+         p.mp_party   AS mp_party,
+         p.mp_parl_id AS mp_parl_id
+    FROM foodbank f
+    LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
 CREATE UNIQUE INDEX foodbank_name_uniq ON foodbank(name);
 CREATE UNIQUE INDEX foodbank_slug_uniq ON foodbank(slug);
 
@@ -141,8 +150,6 @@ CREATE TABLE foodbanklocation (
   place_id TEXT, plus_code_compound TEXT, plus_code_global TEXT, place_has_photo INTEGER,
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
-  parliamentary_constituency_name TEXT, parliamentary_constituency_slug TEXT,
-  mp TEXT, mp_party TEXT, mp_parl_id INTEGER,
   is_closed INTEGER NOT NULL,
   is_donation_point INTEGER, is_mobile INTEGER,
   boundary_geojson TEXT,
@@ -160,8 +167,6 @@ CREATE TABLE foodbankdonationpoint (
   place_id TEXT, plus_code_compound TEXT, plus_code_global TEXT, place_has_photo INTEGER,
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
-  parliamentary_constituency_name TEXT, parliamentary_constituency_slug TEXT,
-  mp TEXT, mp_party TEXT, mp_parl_id INTEGER,
   is_closed INTEGER NOT NULL, in_store_only INTEGER NOT NULL,
   phone_number TEXT, url TEXT, opening_hours TEXT,
   wheelchair_accessible INTEGER,
@@ -259,17 +264,29 @@ CREATE VIEW foodbanklocation_full AS
          f.slug          AS foodbank_slug,
          f.network       AS foodbank_network,
          f.phone_number  AS foodbank_phone_number,
-         f.contact_email AS foodbank_email
+         f.contact_email AS foodbank_email,
+         p.name          AS parliamentary_constituency_name,
+         p.slug          AS parliamentary_constituency_slug,
+         p.mp            AS mp,
+         p.mp_party      AS mp_party,
+         p.mp_parl_id    AS mp_parl_id
     FROM foodbanklocation l
-    LEFT JOIN foodbank f ON f.id = l.foodbank_id;
+    LEFT JOIN foodbank f ON f.id = l.foodbank_id
+    LEFT JOIN parliamentaryconstituency p ON p.id = l.parliamentary_constituency_id;
 
 CREATE VIEW foodbankdonationpoint_full AS
   SELECT d.*,
-         f.name    AS foodbank_name,
-         f.slug    AS foodbank_slug,
-         f.network AS foodbank_network
+         f.name       AS foodbank_name,
+         f.slug       AS foodbank_slug,
+         f.network    AS foodbank_network,
+         p.name       AS parliamentary_constituency_name,
+         p.slug       AS parliamentary_constituency_slug,
+         p.mp         AS mp,
+         p.mp_party   AS mp_party,
+         p.mp_parl_id AS mp_parl_id
     FROM foodbankdonationpoint d
-    LEFT JOIN foodbank f ON f.id = d.foodbank_id;
+    LEFT JOIN foodbank f ON f.id = d.foodbank_id
+    LEFT JOIN parliamentaryconstituency p ON p.id = d.parliamentary_constituency_id;
 
 CREATE VIEW foodbankchange_full AS
   SELECT c.*, f.name AS foodbank_name, f.slug AS foodbank_slug
@@ -318,7 +335,8 @@ let db: DatabaseSync;
 // The Access token the next request carries, or null for none at all.
 let accessToken: string | null;
 
-function insert(table: string, values: Record<string, Bindable>): void {
+function insert(table: string, given: Record<string, Bindable>): void {
+  const values = withConstituency(db, table, given);
   const cols = Object.keys(values);
   db.prepare(`INSERT INTO ${table} (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`).run(
     ...cols.map((col) => values[col] ?? null),

@@ -81,6 +81,7 @@ import { accessEnv, adminAccessHeaders, ACCESS_JWT_HEADER, signAccessJwt } from 
 const SCHEMA = `
 CREATE TABLE foodbank (
   id INTEGER PRIMARY KEY,
+  parliamentary_constituency_id INTEGER,
   uuid TEXT NOT NULL,
   name TEXT NOT NULL, slug TEXT NOT NULL,
   country TEXT NOT NULL,
@@ -90,6 +91,23 @@ CREATE TABLE foodbank (
   charity_number TEXT,
   is_closed INTEGER NOT NULL,
   latest_need_id INTEGER
+);
+
+CREATE VIEW foodbank_full AS
+  SELECT f.*,
+         p.name       AS parliamentary_constituency_name,
+         p.slug       AS parliamentary_constituency_slug,
+         p.mp         AS mp,
+         p.mp_party   AS mp_party,
+         p.mp_parl_id AS mp_parl_id
+    FROM foodbank f
+    LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
+
+CREATE TABLE parliamentaryconstituency (
+  id INTEGER PRIMARY KEY,
+  name TEXT, slug TEXT NOT NULL, country TEXT,
+  mp TEXT, mp_party TEXT, mp_parl_id INTEGER NOT NULL, mp_display_name TEXT, email TEXT,
+  centroid TEXT NOT NULL, latitude REAL, longitude REAL, boundary_geojson TEXT, pcon24cd TEXT
 );
 CREATE UNIQUE INDEX foodbank_slug_uniq ON foodbank(slug);
 CREATE TABLE crawlset (

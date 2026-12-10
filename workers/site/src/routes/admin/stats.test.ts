@@ -102,6 +102,7 @@ import { adminApp } from "./index";
 const SCHEMA = `
 CREATE TABLE foodbank (
   id INTEGER PRIMARY KEY,
+  parliamentary_constituency_id INTEGER,
   name TEXT NOT NULL, slug TEXT NOT NULL,
   network TEXT, phone_number TEXT, contact_email TEXT,
   delivery_address TEXT,
@@ -110,11 +111,29 @@ CREATE TABLE foodbank (
   no_donation_points INTEGER,
   created TEXT NOT NULL, modified TEXT NOT NULL, edited TEXT
 );
+
+CREATE VIEW foodbank_full AS
+  SELECT f.*,
+         p.name       AS parliamentary_constituency_name,
+         p.slug       AS parliamentary_constituency_slug,
+         p.mp         AS mp,
+         p.mp_party   AS mp_party,
+         p.mp_parl_id AS mp_parl_id
+    FROM foodbank f
+    LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
+
+CREATE TABLE parliamentaryconstituency (
+  id INTEGER PRIMARY KEY,
+  name TEXT, slug TEXT NOT NULL, country TEXT,
+  mp TEXT, mp_party TEXT, mp_parl_id INTEGER NOT NULL, mp_display_name TEXT, email TEXT,
+  centroid TEXT NOT NULL, latitude REAL, longitude REAL, boundary_geojson TEXT, pcon24cd TEXT
+);
 CREATE UNIQUE INDEX foodbank_slug_uniq ON foodbank(slug);
 CREATE INDEX foodbank_edited_idx       ON foodbank(edited);
 
 CREATE TABLE foodbanklocation (
   id INTEGER PRIMARY KEY,
+  parliamentary_constituency_id INTEGER,
   foodbank_id INTEGER NOT NULL,
   name TEXT NOT NULL, slug TEXT NOT NULL,
   is_closed INTEGER NOT NULL,
@@ -128,9 +147,15 @@ CREATE VIEW foodbanklocation_full AS
          f.slug          AS foodbank_slug,
          f.network       AS foodbank_network,
          f.phone_number  AS foodbank_phone_number,
-         f.contact_email AS foodbank_email
+         f.contact_email AS foodbank_email,
+         p.name          AS parliamentary_constituency_name,
+         p.slug          AS parliamentary_constituency_slug,
+         p.mp            AS mp,
+         p.mp_party      AS mp_party,
+         p.mp_parl_id    AS mp_parl_id
     FROM foodbanklocation l
-    LEFT JOIN foodbank f ON f.id = l.foodbank_id;
+    LEFT JOIN foodbank f ON f.id = l.foodbank_id
+    LEFT JOIN parliamentaryconstituency p ON p.id = l.parliamentary_constituency_id;
 
 CREATE TABLE foodbankdonationpoint (
   id INTEGER PRIMARY KEY,

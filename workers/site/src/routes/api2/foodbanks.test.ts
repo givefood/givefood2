@@ -178,15 +178,13 @@ function seedFoodbank(s: FoodbankSeed): void {
        (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng, latitude, longitude,
         delivery_address, delivery_lat_lng, network, charity_number, charity_name, facebook_page, contact_email,
         phone_number, secondary_phone_number, url, shopping_list_url,
-        parliamentary_constituency_id, parliamentary_constituency_name, parliamentary_constituency_slug,
-        mp, mp_party, mp_parl_id, ward, district,
+        parliamentary_constituency_id, ward, district,
         charity_just_foodbank, address_is_administrative, is_closed, is_school, no_locations, days_between_needs,
         latest_need_id, created, modified)
      VALUES (?, ?, ?, ?, ?, '1 High Street', 'SP1 1AA', ?, ?, ?, ?,
         '2 Depot Way', '51.0700,-1.8000', ?, ?, ?, ?, ?,
         '01722 411900', '01722 411901', ?, ?,
-        41, 'Salisbury', 'salisbury',
-        'John Glen', 'Conservative', 4051, 'Bemerton Ward', 'Salisbury District',
+        41, 'Bemerton Ward', 'Salisbury District',
         0, ?, ?, ?, 0, 14,
         ?, ?, ?)`,
   ).run(
@@ -250,15 +248,13 @@ function seedLocation(l: LocationSeed): void {
        (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng, latitude, longitude,
         place_id, plus_code_compound, plus_code_global, place_has_photo,
         county, district, ward, lsoa, msoa,
-        parliamentary_constituency_id, parliamentary_constituency_name, parliamentary_constituency_slug,
-        mp, mp_party, mp_parl_id,
+        parliamentary_constituency_id,
         is_closed, is_donation_point, is_mobile, boundary_geojson,
         phone_number, email, modified, edited)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'England', ?, ?, ?,
         'ChIJdd4hrwug2EcRmSrV3Vo6llI', 'PLUSCODECOMPOUND', 'PLUSCODEGLOBAL', 1,
         'Wiltshire', 'Salisbury LocDistrict', 'Bemerton LocWard', 'E01032015', 'E02006697',
-        41, 'Salisbury', 'salisbury',
-        'John Glen', 'Conservative', 9999,
+        42,
         ?, ?, ?, ?,
         ?, ?, ?, '2026-08-15 10:00:00.000000')`,
   ).run(
@@ -310,15 +306,13 @@ function seedDonationPoint(d: DonationPointSeed): void {
        (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng, latitude, longitude,
         place_id, plus_code_compound, plus_code_global, place_has_photo,
         county, district, ward, lsoa, msoa,
-        parliamentary_constituency_id, parliamentary_constituency_name, parliamentary_constituency_slug,
-        mp, mp_party, mp_parl_id,
+        parliamentary_constituency_id,
         is_closed, in_store_only, phone_number, url, opening_hours, wheelchair_accessible,
         company, company_slug, store_id, notes, modified)
      VALUES (?, ?, ?, ?, ?, '12 Castle Street', 'SP1 3TA', ?, ?, ?, ?,
         'ChIJ68J3tUsbdkgRDVK5UPlkX4A', 'DPPLUSCOMPOUND', 'DPPLUSGLOBAL', 1,
         'Wiltshire', 'Salisbury DpDistrict', 'Bemerton DpWard', 'E01032099', 'E02006699',
-        41, 'Salisbury', 'salisbury',
-        'John Glen', 'Conservative', 4242,
+        43,
         ?, ?, '01722 333333', ?, 'Mon-Sat 08:00-20:00', ?,
         ?, ?, 'STORE-4471', ?, ?)`,
   ).run(
@@ -368,7 +362,21 @@ const NEIGHBOURS = Array.from({ length: 12 }, (_, i) => ({
   longitude: SALISBURY_LNG + 0.01 * (i + 1),
 }));
 
+// Three constituency rows that share Salisbury's name, slug and MP and differ
+// only in the member id: 41 for the food banks, 42 for the locations, 43 for
+// the donation points. Frozen bug B2 (a location's politics carries its
+// PARENT's mp_parl_id) is invisible if all three ids agree, so they don't.
+function seedConstituencies(): void {
+  for (const [id, mpParlId] of [[41, 4051], [42, 9999], [43, 4242]] as const) {
+    db.prepare(
+      `INSERT INTO parliamentaryconstituency (id, name, slug, country, mp, mp_party, mp_parl_id, centroid)
+       VALUES (?, 'Salisbury', 'salisbury', 'England', 'John Glen', 'Conservative', ?, '51.07,-1.79')`,
+    ).run(id, mpParlId);
+  }
+}
+
 function seed(): void {
+  seedConstituencies();
   seedFoodbank({
     id: 1,
     slug: "salisbury",
@@ -1482,7 +1490,7 @@ describe("GET /api/2/foodbanks/search/", () => {
     // subsequent index, so a positional zip gets all of the remainder wrong
     // rather than none of them.
     onPrepare = (sql) => {
-      if (sql.startsWith("SELECT * FROM foodbank WHERE id IN")) db.exec("DELETE FROM foodbank WHERE slug = 'salisbury'");
+      if (sql.startsWith("SELECT * FROM foodbank_full WHERE id IN")) db.exec("DELETE FROM foodbank WHERE slug = 'salisbury'");
     };
     const afterDelete = await searchBody();
 

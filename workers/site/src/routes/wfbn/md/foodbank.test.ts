@@ -407,7 +407,7 @@ beforeEach(async () => {
   // `foodbanklocation_full` (github #51 -- eight suites 500'd at once when the
   // first of those started doing so), and `slugredirect` is what the
   // slugRedirect middleware reads.
-  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanklocation", "foodbanklocation_full", "slugredirect"));
+  db.exec(schemaFor("foodbank", "foodbankchange", "foodbankchange_full", "foodbanklocation", "foodbanklocation_full", "slugredirect", "foodbank_full", "parliamentaryconstituency"));
   seed();
   prepared = [];
   sessions = 0;
@@ -829,7 +829,7 @@ describe("mdFoodbank -- the response envelope", () => {
 
     expect(sessions).toBe(1);
     expect(prepared.map((p) => [p.sql, p.params])).toEqual([
-      ["SELECT * FROM foodbank WHERE slug = ?", ["salisbury"]],
+      ["SELECT * FROM foodbank_full WHERE slug = ?", ["salisbury"]],
       ["SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)", ["salisbury"]],
     ]);
   });
@@ -1396,11 +1396,11 @@ describe("mdFoodbankNearby -- the envelope, and the route that nearly is not one
 
     expect(sessions).toBe(1);
     expect(prepared.map((p) => [p.sql, p.params])).toEqual([
-      ["SELECT * FROM foodbank WHERE slug = ?", ["salisbury"]],
+      ["SELECT * FROM foodbank_full WHERE slug = ?", ["salisbury"]],
       ["SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)", ["salisbury"]],
       ["SELECT id, latitude, longitude FROM foodbank WHERE is_closed = 0", []],
       ["SELECT id, latitude, longitude FROM foodbanklocation WHERE is_closed = 0", []],
-      ["SELECT * FROM foodbank WHERE id IN (?, ?, ?, ?, ?, ?, ?, ?)", [2, 3, 5, 6, 7, 8, 9, 11]],
+      ["SELECT * FROM foodbank_full WHERE id IN (?, ?, ?, ?, ?, ?, ?, ?)", [2, 3, 5, 6, 7, 8, 9, 11]],
       // ...and their needs, issued WITH that read rather than after it
       // (github #53): the binds are the food bank ids and a subquery finds
       // the need ids, so the statement no longer waits on the row result and
@@ -1414,7 +1414,7 @@ describe("mdFoodbankNearby -- the envelope, and the route that nearly is not one
       // over -- as a winner in its own right and as Bemerton's parent) and,
       // per findLocations' documented redundancy, re-read even though the
       // statement two lines up already had most of them.
-      ["SELECT * FROM foodbank WHERE id IN (?, ?, ?, ?)", [1, 2, 3, 5]],
+      ["SELECT * FROM foodbank_full WHERE id IN (?, ?, ?, ?)", [1, 2, 3, 5]],
       ["SELECT * FROM foodbankchange_full WHERE id IN (SELECT latest_need_id FROM foodbank WHERE id IN (?, ?, ?, ?))", [1, 2, 3, 5]],
     ]);
   });
@@ -1430,7 +1430,7 @@ describe("mdFoodbankNearby -- the envelope, and the route that nearly is not one
     expect(res.headers.get("Cache-Control")).toBeNull();
     expect(res.headers.get("Cache-Tag")).toBeNull();
     expect(prepared.map((p) => p.sql)).toEqual([
-      "SELECT * FROM foodbank WHERE slug = ?",
+      "SELECT * FROM foodbank_full WHERE slug = ?",
       "SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)",
     ]);
   });

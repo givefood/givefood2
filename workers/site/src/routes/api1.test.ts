@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { LOCATION_COLUMNS_NARROW } from "@givefood/db";
 import { MIGRATIONS_SQL as SCHEMA } from "@givefood/db/src/schema.testkit";
+import { withConstituency } from "@givefood/db/src/constituency.testkit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../index";
 import type { AppEnv } from "../types";
@@ -236,13 +237,13 @@ function seedFoodbank(s: FoodbankSeed): void {
        (id, uuid, name, slug, address, postcode, country, lat_lng, latitude, longitude,
         network, charity_number, charity_just_foodbank, contact_email, phone_number,
         url, shopping_list_url,
-        parliamentary_constituency_name, parliamentary_constituency_slug, mp, mp_party, ward, district,
+        parliamentary_constituency_id, ward, district,
         address_is_administrative, is_closed, no_locations, days_between_needs,
         latest_need_id, last_need, created, modified)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
         ?, ?, 0, ?, ?,
         ?, ?,
-        ?, 'unused-parlcon-slug', ?, ?, ?, ?,
+        ?, ?, ?,
         0, ?, 0, 14,
         ?, ?, '2019-06-01 09:00:00.000000', '2026-08-14 09:15:00.000000')`,
   ).run(
@@ -262,9 +263,9 @@ function seedFoodbank(s: FoodbankSeed): void {
     s.phone,
     s.url,
     s.shoppingListUrl,
-    s.parlcon,
-    s.mp,
-    s.mpParty,
+    s.parlcon === null
+      ? null
+      : withConstituency(db, "foodbank", { parliamentary_constituency_name: s.parlcon, mp: s.mp, mp_party: s.mpParty }).parliamentary_constituency_id ?? null,
     s.ward,
     s.district,
     s.isClosed,
@@ -303,10 +304,10 @@ function seedLocation(l: LocationSeed): void {
   db.prepare(
     `INSERT INTO foodbanklocation
        (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng, latitude, longitude,
-        parliamentary_constituency_name, parliamentary_constituency_slug, mp, mp_party, ward, district,
+        parliamentary_constituency_id, ward, district,
         is_closed, is_donation_point, phone_number, email, modified)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'England', ?, 51.08, -1.82,
-        'Salisbury', 'salisbury', 'John Glen', 'Conservative', 'Bemerton LocWard', 'Salisbury LocDistrict',
+        ?, 'Bemerton LocWard', 'Salisbury LocDistrict',
         ?, 0, ?, 'loc@salisburyfoodbank.invalid', '2026-08-15 10:00:00.000000')`,
   ).run(
     l.id,
@@ -317,6 +318,12 @@ function seedLocation(l: LocationSeed): void {
     l.address,
     l.postcode,
     l.latLng,
+    withConstituency(db, "foodbanklocation", {
+      parliamentary_constituency_name: "Salisbury",
+      parliamentary_constituency_slug: "salisbury",
+      mp: "John Glen",
+      mp_party: "Conservative",
+    }).parliamentary_constituency_id ?? null,
     l.isClosed,
     l.phone,
   );
@@ -802,7 +809,7 @@ describe("GET /api/1/foodbanks/", () => {
   it("reads the whole table in a single unordered query", async () => {
     await get("/api/1/foodbanks/");
 
-    expect(prepared).toEqual(["SELECT * FROM foodbank"]);
+    expect(prepared).toEqual(["SELECT * FROM foodbank_full"]);
   });
 });
 
@@ -1052,7 +1059,7 @@ describe("GET /api/1/foodbanks/search/", () => {
     // subsequent index, so a positional zip gets all of the remainder wrong
     // rather than none of them.
     onPrepare = (sql) => {
-      if (sql.startsWith("SELECT * FROM foodbank WHERE id IN")) db.exec("DELETE FROM foodbank WHERE slug = 'salisbury'");
+      if (sql.startsWith("SELECT * FROM foodbank_full WHERE id IN")) db.exec("DELETE FROM foodbank WHERE slug = 'salisbury'");
     };
 
     const afterDelete = (await json(`/api/1/foodbanks/search/?lattlong=${QUERY_LAT_LNG}`)) as Array<{ slug: string; distance_m: number }>;
@@ -1075,11 +1082,11 @@ describe("GET /api/1/foodbanks/search/", () => {
     await get(`/api/1/foodbanks/search/?lattlong=${QUERY_LAT_LNG}`);
 
     expect(prepared).toContain("SELECT id, latitude, longitude FROM foodbank WHERE is_closed = 0");
-    expect(prepared).not.toContain("SELECT * FROM foodbank WHERE is_closed = 0");
+    expect(prepared).not.toContain("SELECT * FROM foodbank_full WHERE is_closed = 0");
     // Full rows for the three survivors come back in ONE `IN (...)` query, and
     // their needs in one more -- not one round trip per result, which is what
     // the Django view's per-row `foodbank.latest_need` access would have been.
-    expect(prepared.filter((sql) => sql.startsWith("SELECT * FROM foodbank WHERE id IN"))).toHaveLength(1);
+    expect(prepared.filter((sql) => sql.startsWith("SELECT * FROM foodbank_full WHERE id IN"))).toHaveLength(1);
     expect(prepared.filter((sql) => sql.startsWith("SELECT * FROM foodbankchange_full WHERE id IN"))).toHaveLength(1);
   });
 

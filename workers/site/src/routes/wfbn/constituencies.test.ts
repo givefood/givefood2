@@ -244,12 +244,12 @@ function seedFoodbank(s: FoodbankSeed): void {
     `INSERT INTO foodbank
        (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng, latitude, longitude,
         network, charity_number, facebook_page, contact_email, phone_number, url, shopping_list_url,
-        parliamentary_constituency_id, parliamentary_constituency_name, parliamentary_constituency_slug,
+        parliamentary_constituency_id,
         district, charity_just_foodbank, address_is_administrative, is_closed, no_locations,
         days_between_needs, latest_need_id, created, modified)
      VALUES (?, ?, ?, ?, ?, ?, 'SP1 1AA', 'England', ?, NULL, NULL,
         'Trussell', '1110522', ?, ?, ?, ?, ?,
-        ?, 'Salisbury', 'salisbury',
+        ?,
         'Salisbury District', 0, 0, ?, 0,
         14, ?, ?, ?)`,
   ).run(
@@ -289,12 +289,10 @@ function seedLocation(s: LocationSeed): void {
   db.prepare(
     `INSERT INTO foodbanklocation
        (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng, latitude, longitude,
-        district, parliamentary_constituency_id, parliamentary_constituency_name,
-        parliamentary_constituency_slug, is_closed, is_donation_point, is_mobile,
+        district, parliamentary_constituency_id, is_closed, is_donation_point, is_mobile,
         phone_number, email, modified)
      VALUES (?, ?, ?, ?, ?, ?, 'SP2 2BB', 'England', ?, NULL, NULL,
-        'Salisbury District', ?, 'Salisbury',
-        'salisbury', ?, 0, 0,
+        'Salisbury District', ?, ?, 0, 0,
         ?, ?, ?)`,
   ).run(
     s.id,
@@ -429,6 +427,7 @@ function seed(): void {
 const SCHEMA_OBJECTS = [
   "parliamentaryconstituency",
   "foodbank",
+  "foodbank_full",
   "foodbankchange",
   "foodbankchange_full",
   "foodbanklocation",
@@ -1094,7 +1093,7 @@ describe("the constituency page: which rows appear", () => {
     const table = rows(await body("/needs/in/constituency/salisbury/"));
     expect(table.find((r) => r.name === "Andover Outreach")?.needCell).toBe("Tea<br>Coffee");
 
-    const byIds = prepared.find((p) => p.sql.startsWith("SELECT * FROM foodbank WHERE id IN"));
+    const byIds = prepared.find((p) => p.sql.startsWith("SELECT * FROM foodbank_full WHERE id IN"));
     // 1-5 are the constituency's own, then the parents in location order:
     // 1 again (deduped away), 8 (Andover), 6 (closed) and 999 (the orphan).
     expect(byIds?.params).toEqual([1, 2, 3, 4, 5, 8, 6, 999]);
@@ -1494,10 +1493,10 @@ describe("the constituency page: the MP, the map and the nearby list", () => {
       ["SELECT id, name, slug, country, mp, mp_party, mp_parl_id, mp_display_name, email, centroid, latitude, longitude FROM parliamentaryconstituency WHERE slug = ?"],
       ["SELECT name, slug, country, centroid FROM parliamentaryconstituency ORDER BY name"],
       [
-        "SELECT * FROM foodbank WHERE parliamentary_constituency_id = ? AND is_closed = 0",
+        "SELECT * FROM foodbank_full WHERE parliamentary_constituency_id = ? AND is_closed = 0",
         expect.stringContaining("FROM foodbanklocation_full WHERE parliamentary_constituency_id = ? AND is_closed = 0") as unknown as string,
       ],
-      ["SELECT * FROM foodbank WHERE id IN (?, ?, ?, ?, ?, ?, ?, ?)"],
+      ["SELECT * FROM foodbank_full WHERE id IN (?, ?, ?, ?, ?, ?, ?, ?)"],
       // github #53: the need read is now a subquery bound to the FOOD BANK
       // ids, so it goes out with the row read above rather than after it --
       // eight binds, not the six distinct need ids the two-step form derived.

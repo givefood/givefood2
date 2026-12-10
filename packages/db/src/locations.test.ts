@@ -104,8 +104,6 @@ CREATE TABLE foodbank (
   place_has_photo INTEGER,
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
-  parliamentary_constituency_name TEXT, parliamentary_constituency_slug TEXT,
-  mp TEXT, mp_party TEXT, mp_parl_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
   is_closed INTEGER NOT NULL, is_school INTEGER,
   no_locations INTEGER NOT NULL, no_donation_points INTEGER,
@@ -116,6 +114,23 @@ CREATE TABLE foodbank (
   last_social_media_check TEXT, last_discrepancy_check TEXT,
   last_need_check TEXT, last_charity_check TEXT,
   created TEXT NOT NULL, modified TEXT NOT NULL, edited TEXT
+);
+
+CREATE VIEW foodbank_full AS
+  SELECT f.*,
+         p.name       AS parliamentary_constituency_name,
+         p.slug       AS parliamentary_constituency_slug,
+         p.mp         AS mp,
+         p.mp_party   AS mp_party,
+         p.mp_parl_id AS mp_parl_id
+    FROM foodbank f
+    LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
+
+CREATE TABLE parliamentaryconstituency (
+  id INTEGER PRIMARY KEY,
+  name TEXT, slug TEXT NOT NULL, country TEXT,
+  mp TEXT, mp_party TEXT, mp_parl_id INTEGER NOT NULL, mp_display_name TEXT, email TEXT,
+  centroid TEXT NOT NULL, latitude REAL, longitude REAL, boundary_geojson TEXT, pcon24cd TEXT
 );
 CREATE UNIQUE INDEX foodbank_name_uniq ON foodbank(name);
 CREATE UNIQUE INDEX foodbank_slug_uniq ON foodbank(slug);
@@ -145,8 +160,6 @@ CREATE TABLE foodbanklocation (
   place_id TEXT, plus_code_compound TEXT, plus_code_global TEXT, place_has_photo INTEGER,
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
-  parliamentary_constituency_name TEXT, parliamentary_constituency_slug TEXT,
-  mp TEXT, mp_party TEXT, mp_parl_id INTEGER,
   is_closed INTEGER NOT NULL,
   is_donation_point INTEGER, is_mobile INTEGER,
   boundary_geojson TEXT,
@@ -156,7 +169,6 @@ CREATE TABLE foodbanklocation (
 CREATE UNIQUE INDEX loc_fb_name_uniq    ON foodbanklocation(foodbank_id, name);
 CREATE INDEX loc_foodbank_slug_idx      ON foodbanklocation(foodbank_id, slug);
 CREATE INDEX loc_uuid_idx               ON foodbanklocation(uuid);
-CREATE INDEX loc_parlcon_slug_idx       ON foodbanklocation(parliamentary_constituency_slug);
 CREATE INDEX loc_open_latlng_idx        ON foodbanklocation(latitude, longitude) WHERE is_closed = 0;
 CREATE INDEX loc_open_dp_latlng_idx     ON foodbanklocation(latitude, longitude)
                                         WHERE is_closed = 0 AND is_donation_point = 1;
@@ -173,9 +185,15 @@ CREATE VIEW foodbanklocation_full AS
          f.slug          AS foodbank_slug,
          f.network       AS foodbank_network,
          f.phone_number  AS foodbank_phone_number,
-         f.contact_email AS foodbank_email
+         f.contact_email AS foodbank_email,
+         p.name          AS parliamentary_constituency_name,
+         p.slug          AS parliamentary_constituency_slug,
+         p.mp            AS mp,
+         p.mp_party      AS mp_party,
+         p.mp_parl_id    AS mp_parl_id
     FROM foodbanklocation l
-    LEFT JOIN foodbank f ON f.id = l.foodbank_id;
+    LEFT JOIN foodbank f ON f.id = l.foodbank_id
+    LEFT JOIN parliamentaryconstituency p ON p.id = l.parliamentary_constituency_id;
 `;
 
 // ---------------------------------------------------------------------------
@@ -307,11 +325,10 @@ function seedLocation(row: LocationSeed): void {
        id, uuid, foodbank_id, name, slug, address, postcode, country,
        lat_lng, latitude, longitude, place_id, plus_code_compound, plus_code_global,
        place_has_photo, county, district, ward, lsoa, msoa,
-       parliamentary_constituency_id, parliamentary_constituency_name,
-       parliamentary_constituency_slug, mp, mp_party, mp_parl_id,
+       parliamentary_constituency_id,
        is_closed, is_donation_point, is_mobile, boundary_geojson,
        phone_number, email, modified, edited
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     row.id,
     row.uuid ?? String(row.id).padStart(32, "e"),
@@ -338,11 +355,6 @@ function seedLocation(row: LocationSeed): void {
     "Wiltshire 021A",
     "Wiltshire 021",
     row.pconId === undefined ? SALISBURY_PCON : row.pconId,
-    "Salisbury",
-    "salisbury",
-    "John Glen",
-    "Conservative",
-    4051,
     row.isClosed ?? 0,
     row.isDonationPoint === undefined ? 0 : row.isDonationPoint,
     row.isMobile === undefined ? 0 : row.isMobile,
@@ -360,6 +372,10 @@ function seedLocation(row: LocationSeed): void {
 beforeEach(() => {
   db = new DatabaseSync(":memory:");
   db.exec(SCHEMA_FOODBANK);
+  db.exec(
+    `INSERT INTO parliamentaryconstituency (id, name, slug, country, mp, mp_party, mp_parl_id, centroid)
+     VALUES (${SALISBURY_PCON}, 'Salisbury', 'salisbury', 'England', 'John Glen', 'Conservative', 4051, '51.07,-1.79')`,
+  );
   db.exec(SCHEMA_LOCATION);
   prepared = [];
   session = d1Session(db, prepared);
@@ -954,6 +970,7 @@ describe("getLocationsByFoodbankIdFlagged", () => {
     expect(planFor(flaggedSql!.replace("?", String(SALISBURY)))).toEqual([
       "SEARCH l USING INDEX loc_foodbank_slug_idx (foodbank_id=?)",
       "SEARCH f USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN",
+      "SEARCH p USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN",
     ]);
   });
 
@@ -1268,6 +1285,7 @@ describe("getLocationsByFoodbankIdNarrow", () => {
     expect(planFor(narrowSql!.replace("?", String(SALISBURY)))).toEqual([
       "SEARCH l USING INDEX loc_foodbank_slug_idx (foodbank_id=?)",
       "SEARCH f USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN",
+      "SEARCH p USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN",
     ]);
   });
 
@@ -2420,21 +2438,6 @@ describe("getOpenLocationsByConstituencyId", () => {
     seedLocation({ id: 404, foodbankId: SALISBURY, name: "Bemerton Heath", pconId: SALISBURY_PCON, isClosed: 0, latitude: 51.04 });
 
     expect(asc(ids(await getOpenLocationsByConstituencyId(session, SALISBURY_PCON)))).toEqual([401, 404]);
-  });
-
-  // FILTERS THE ID COLUMN, NOT THE DENORMALISED SLUG. Django's location_obj()
-  // uses the foreign key (`parliamentary_constituency = self`), and the row
-  // carries BOTH parliamentary_constituency_id and
-  // parliamentary_constituency_slug. The two can disagree -- the slug is
-  // written by the geocoder, the id resolved separately -- so a query moved to
-  // the slug column would answer a different question. Seeded with a
-  // deliberately mismatched slug so that swap fails here.
-  it("matches on the constituency id even when the denormalised slug disagrees", async () => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", pconId: SALISBURY_PCON });
-    db.prepare("UPDATE foodbanklocation SET parliamentary_constituency_slug = ? WHERE id = ?").run("east-wiltshire", 401);
-
-    expect(ids(await getOpenLocationsByConstituencyId(session, SALISBURY_PCON))).toEqual([401]);
   });
 
   // parliamentary_constituency_id is nullable -- a location outside the

@@ -91,7 +91,7 @@ export async function getFoodbanksPage(
         // the source table -- a `f.` prefix would work for the former but
         // is invalid SQL for the latter (it isn't a column on `f`).
         `SELECT f.*, COALESCE((SELECT SUM(hits) FROM foodbankhit WHERE foodbank_id = f.id AND day >= ?1), 0) AS hits_last_28_days
-         FROM foodbank f WHERE f.is_closed = 0 ORDER BY ${sort} ${direction === "desc" ? "DESC" : "ASC"} LIMIT ?2 OFFSET ?3`,
+         FROM foodbank_full f WHERE f.is_closed = 0 ORDER BY ${sort} ${direction === "desc" ? "DESC" : "ASC"} LIMIT ?2 OFFSET ?3`,
       )
       .bind(cutoff, pageSize, offset)
       .all(),
@@ -111,7 +111,7 @@ export async function getFoodbanksPage(
 // order: name, postcode, charity_number, country, last_order, last_need,
 // no_locations, network, closed, url, created, modified.
 export async function getAllFoodbanksForCsv(session: Session): Promise<FoodbankRow[]> {
-  const result = await session.prepare("SELECT * FROM foodbank ORDER BY created DESC").all();
+  const result = await session.prepare("SELECT * FROM foodbank_full ORDER BY created DESC").all();
   return result.results.map((r) => mapFoodbankRow(r as Record<string, unknown>));
 }
 
@@ -221,10 +221,10 @@ export interface ParlconCsvRow {
 export async function getParlconCsvRows(session: Session): Promise<ParlconCsvRow[]> {
   const [foodbankRows, locationRows] = await Promise.all([
     session
-      .prepare("SELECT parliamentary_constituency_name AS constituency, mp, mp_party, mp_parl_id FROM foodbank")
+      .prepare("SELECT parliamentary_constituency_name AS constituency, mp, mp_party, mp_parl_id FROM foodbank_full")
       .all<ParlconCsvRow>(),
     session
-      .prepare("SELECT parliamentary_constituency_name AS constituency, mp, mp_party, mp_parl_id FROM foodbanklocation")
+      .prepare("SELECT parliamentary_constituency_name AS constituency, mp, mp_party, mp_parl_id FROM foodbanklocation_full")
       .all<ParlconCsvRow>(),
   ]);
   return [...foodbankRows.results, ...locationRows.results];

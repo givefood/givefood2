@@ -958,7 +958,7 @@ describe("backfillPlacePhoto: what it stores on success", () => {
     await backfillPlacePhoto(env, FOODBANK_KEY);
 
     expect(events).toEqual([
-      "d1 SELECT foodbank",
+      "d1 SELECT foodbank_full",
       "d1 SELECT foodbankchange_full",
       `r2 head ${FOODBANK_KEY}`,
       `r2 head ${FOODBANK_MARKER}`,

@@ -104,7 +104,7 @@ export function mapFoodbankRow(raw: Record<string, unknown>): FoodbankRow {
 // PLAN.md §7.3: v1 includes closed food banks, v2 does not -- do not
 // "harmonise" the two).
 export async function getAllFoodbanks(session: Session): Promise<FoodbankRow[]> {
-  const result = await session.prepare("SELECT * FROM foodbank").all();
+  const result = await session.prepare("SELECT * FROM foodbank_full").all();
   return result.results.map(mapFoodbankRow);
 }
 
@@ -113,7 +113,7 @@ export async function getAllFoodbanks(session: Session): Promise<FoodbankRow[]> 
 // `Foodbank.nearby()`) -- ranking and top-N selection is WP 2.5's job, this
 // just returns the full open set the way `get_all_open_foodbanks()` does.
 export async function getAllOpenFoodbanks(session: Session): Promise<FoodbankRow[]> {
-  const result = await session.prepare("SELECT * FROM foodbank WHERE is_closed = 0").all();
+  const result = await session.prepare("SELECT * FROM foodbank_full WHERE is_closed = 0").all();
   return result.results.map(mapFoodbankRow);
 }
 
@@ -225,7 +225,7 @@ export async function getOpenFoodbankCoordinates(session: Session): Promise<Coor
 // second thing to keep in step with `foodbankchange_full`.
 function foodbankBySlugStatements(session: Session, slug: string): D1PreparedStatement[] {
   return [
-    session.prepare("SELECT * FROM foodbank WHERE slug = ?").bind(slug),
+    session.prepare("SELECT * FROM foodbank_full WHERE slug = ?").bind(slug),
     session
       .prepare("SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)")
       .bind(slug),
@@ -413,7 +413,7 @@ export async function getFoodbankBySlugWithOpenCoordinates(
 // rowid order instead of by distance, which no response-shape test would see.
 export function foodbanksByIdsStatement(session: Session, ids: readonly number[]): D1PreparedStatement {
   const placeholders = ids.map(() => "?").join(", ");
-  return session.prepare(`SELECT * FROM foodbank WHERE id IN (${placeholders})`).bind(...ids);
+  return session.prepare(`SELECT * FROM foodbank_full WHERE id IN (${placeholders})`).bind(...ids);
 }
 
 // Rows back into the caller's `ids` order, dropping any id that matched no
@@ -547,7 +547,7 @@ export async function getFoodbankIdBySlug(session: Session, slug: string): Promi
 // `constituency.foodbanks()`.
 export async function getFoodbanksByConstituencyId(session: Session, constituencyId: number): Promise<FoodbankRow[]> {
   const result = await session
-    .prepare("SELECT * FROM foodbank WHERE parliamentary_constituency_id = ? AND is_closed = 0")
+    .prepare("SELECT * FROM foodbank_full WHERE parliamentary_constituency_id = ? AND is_closed = 0")
     .bind(constituencyId)
     .all();
   return result.results.map(mapFoodbankRow);
@@ -560,7 +560,7 @@ export async function getFoodbanksByConstituencyId(session: Session, constituenc
 // three-valued WHERE logic), so no separate `IS NOT NULL` guard is needed.
 export async function getOpenFoodbanksWithDeliveryAddress(session: Session): Promise<FoodbankRow[]> {
   const result = await session
-    .prepare("SELECT * FROM foodbank WHERE is_closed = 0 AND delivery_address != ''")
+    .prepare("SELECT * FROM foodbank_full WHERE is_closed = 0 AND delivery_address != ''")
     .all();
   return result.results.map(mapFoodbankRow);
 }
@@ -572,7 +572,7 @@ export async function getOpenFoodbanksWithDeliveryAddress(session: Session): Pro
 // `country` column instead of a constituency id.
 export async function getFoodbanksByCountry(session: Session, countryName: string): Promise<FoodbankRow[]> {
   const result = await session
-    .prepare("SELECT * FROM foodbank WHERE country = ? AND is_closed = 0")
+    .prepare("SELECT * FROM foodbank_full WHERE country = ? AND is_closed = 0")
     .bind(countryName)
     .all();
   return result.results.map(mapFoodbankRow);

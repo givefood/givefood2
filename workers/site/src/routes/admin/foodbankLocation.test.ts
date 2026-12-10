@@ -85,11 +85,30 @@ const { adminFoodbankLocationForm } = await import("./foodbankLocation");
 const SCHEMA = `
 CREATE TABLE foodbank (
   id INTEGER PRIMARY KEY,
+  parliamentary_constituency_id INTEGER,
   name TEXT NOT NULL, slug TEXT NOT NULL,
   network TEXT, phone_number TEXT, contact_email TEXT
 );
+
+CREATE VIEW foodbank_full AS
+  SELECT f.*,
+         p.name       AS parliamentary_constituency_name,
+         p.slug       AS parliamentary_constituency_slug,
+         p.mp         AS mp,
+         p.mp_party   AS mp_party,
+         p.mp_parl_id AS mp_parl_id
+    FROM foodbank f
+    LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
+
+CREATE TABLE parliamentaryconstituency (
+  id INTEGER PRIMARY KEY,
+  name TEXT, slug TEXT NOT NULL, country TEXT,
+  mp TEXT, mp_party TEXT, mp_parl_id INTEGER NOT NULL, mp_display_name TEXT, email TEXT,
+  centroid TEXT NOT NULL, latitude REAL, longitude REAL, boundary_geojson TEXT, pcon24cd TEXT
+);
 CREATE TABLE foodbanklocation (
   id INTEGER PRIMARY KEY, uuid TEXT NOT NULL,
+  parliamentary_constituency_id INTEGER,
   foodbank_id INTEGER NOT NULL,
   name TEXT NOT NULL, slug TEXT NOT NULL,
   address TEXT, postcode TEXT,
@@ -108,9 +127,15 @@ CREATE VIEW foodbanklocation_full AS
          f.slug          AS foodbank_slug,
          f.network       AS foodbank_network,
          f.phone_number  AS foodbank_phone_number,
-         f.contact_email AS foodbank_email
+         f.contact_email AS foodbank_email,
+         p.name          AS parliamentary_constituency_name,
+         p.slug          AS parliamentary_constituency_slug,
+         p.mp            AS mp,
+         p.mp_party      AS mp_party,
+         p.mp_parl_id    AS mp_parl_id
     FROM foodbanklocation l
-    LEFT JOIN foodbank f ON f.id = l.foodbank_id;
+    LEFT JOIN foodbank f ON f.id = l.foodbank_id
+    LEFT JOIN parliamentaryconstituency p ON p.id = l.parliamentary_constituency_id;
 `;
 
 type Bindable = null | number | bigint | string | Uint8Array;

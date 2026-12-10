@@ -584,7 +584,7 @@ describe("where the beacon is and is not mounted", () => {
     // Proof of WHICH route answered, and therefore of why the status is 404
     // and not 405: `SELECT *` is wfbnFoodbankLocation's getFoodbankBySlug, and
     // hit.ts never issues it.
-    expect(foodbankQueries()).toContain("SELECT * FROM foodbank WHERE slug = ?");
+    expect(foodbankQueries()).toContain("SELECT * FROM foodbank_full WHERE slug = ?");
   });
 
   it("does not fire on HEAD, PUT, DELETE or PATCH either", async () => {

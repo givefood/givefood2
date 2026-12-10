@@ -86,7 +86,7 @@ export async function* dumpFoodbanks(session: Session): AsyncGenerator<DumpFoodb
   let cursor: { name: string; id: number } | null = null;
   for (;;) {
     const sql: string =
-      `SELECT ${FOODBANK_COLS} FROM foodbank f LEFT JOIN foodbankchange n ON n.id = f.latest_need_id
+      `SELECT ${FOODBANK_COLS} FROM foodbank_full f LEFT JOIN foodbankchange n ON n.id = f.latest_need_id
        WHERE f.is_closed = 0` +
       (cursor ? ` AND (f.name > ?1 OR (f.name = ?1 AND f.id > ?2))` : "") +
       ` ORDER BY f.name ASC, f.id ASC LIMIT ${PAGE}`;
@@ -121,7 +121,7 @@ export async function locationsForFoodbanks(session: Session, foodbankIds: numbe
               place_id, plus_code_compound, plus_code_global, lsoa, msoa,
               parliamentary_constituency_name, mp_parl_id, mp, mp_party, ward, district,
               is_mobile, boundary_geojson, modified, edited
-       FROM foodbanklocation WHERE foodbank_id IN (${placeholders}) ORDER BY name ASC, id ASC`,
+       FROM foodbanklocation_full WHERE foodbank_id IN (${placeholders}) ORDER BY name ASC, id ASC`,
       ids,
     );
     for (const row of rows) {
@@ -184,7 +184,7 @@ export async function* dumpDonationPoints(session: Session): AsyncGenerator<Dump
               d.place_id, d.plus_code_compound, d.plus_code_global, d.lsoa, d.msoa,
               d.parliamentary_constituency_name, d.mp_parl_id, d.mp, d.mp_party, d.ward, d.district,
               ${FB_JOIN_COLS}
-       FROM foodbankdonationpoint d JOIN foodbank f ON f.id = d.foodbank_id
+       FROM foodbankdonationpoint_full d JOIN foodbank f ON f.id = d.foodbank_id
        WHERE d.is_closed = 0` +
       (cursor ? ` AND (d.name > ?1 OR (d.name = ?1 AND d.id > ?2))` : "") +
       ` ORDER BY d.name ASC, d.id ASC LIMIT ${PAGE}`;
@@ -217,7 +217,7 @@ export async function* dumpDonationPointLocations(session: Session): AsyncGenera
               l.lsoa, l.msoa, l.parliamentary_constituency_name, l.mp_parl_id, l.mp, l.mp_party,
               l.ward, l.district, l.is_mobile, l.boundary_geojson, l.modified, l.edited,
               ${FB_JOIN_COLS}
-       FROM foodbanklocation l JOIN foodbank f ON f.id = l.foodbank_id
+       FROM foodbanklocation_full l JOIN foodbank f ON f.id = l.foodbank_id
        WHERE l.is_closed = 0 AND l.is_donation_point = 1` +
       (cursor ? ` AND (l.name > ?1 OR (l.name = ?1 AND l.id > ?2))` : "") +
       ` ORDER BY l.name ASC, l.id ASC LIMIT ${PAGE}`;

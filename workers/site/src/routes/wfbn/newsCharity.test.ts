@@ -156,7 +156,7 @@ function env(): AppEnv["Bindings"] {
 
 // The two statements getFoodbankBySlug batches, spelled out so the per-page
 // statement-log assertions can say "these two AND NOTHING ELSE".
-const FOODBANK_SQL = "SELECT * FROM foodbank WHERE slug = ?";
+const FOODBANK_SQL = "SELECT * FROM foodbank_full WHERE slug = ?";
 const LATEST_NEED_SQL = "SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)";
 // packages/db/src/homepage.ts's getArticlesByFoodbankId, verbatim.
 const ARTICLES_SQL =
@@ -378,7 +378,7 @@ beforeEach(async () => {
   // migration 0019 and gained a UNIQUE index on url in 0010, and `slugredirect`
   // is read by the slugRedirect middleware on every /needs/at/ URL whether
   // these routes want it or not.
-  db.exec(schemaFor("foodbank", "charityyear", "foodbankchange", "foodbankchange_full", "foodbankarticle", "slugredirect"));
+  db.exec(schemaFor("foodbank", "charityyear", "foodbankchange", "foodbankchange_full", "foodbankarticle", "slugredirect", "foodbank_full", "parliamentaryconstituency"));
   seed();
   prepared = [];
   sessions = 0;
