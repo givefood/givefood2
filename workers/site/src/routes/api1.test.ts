@@ -238,13 +238,13 @@ function seedFoodbank(s: FoodbankSeed): void {
         network, charity_number, charity_just_foodbank, contact_email, phone_number,
         url, shopping_list_url,
         parliamentary_constituency_id, ward, district,
-        address_is_administrative, is_closed, no_locations, days_between_needs,
+        address_is_administrative, is_closed, days_between_needs,
         latest_need_id, last_need, created, modified)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
         ?, ?, 0, ?, ?,
         ?, ?,
         ?, ?, ?,
-        0, ?, 0, 14,
+        0, ?, 14,
         ?, ?, '2019-06-01 09:00:00.000000', '2026-08-14 09:15:00.000000')`,
   ).run(
     s.id,

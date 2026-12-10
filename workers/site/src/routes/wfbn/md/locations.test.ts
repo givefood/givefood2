@@ -203,12 +203,12 @@ function seedFoodbank(s: FoodbankSeed): void {
     `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng,
        latitude, longitude, delivery_address, network, charity_just_foodbank,
        contact_email, phone_number, url, shopping_list_url,
-       address_is_administrative, is_closed, no_locations, no_donation_points, days_between_needs,
+       address_is_administrative, is_closed, days_between_needs,
        latest_need_id, created, modified)
      VALUES (?, ?, ?, ?, ?, ?, 'England', '51.07,-1.79',
        51.07, -1.79, ?, 'Trussell', 0,
        ?, ?, ?, 'https://example.invalid/list/',
-       0, ?, ?, 1, 14,
+       0, ?, 14,
        ?, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
@@ -222,9 +222,6 @@ function seedFoodbank(s: FoodbankSeed): void {
     s.phone ?? null,
     s.url ?? `https://${s.slug}.invalid/`,
     s.isClosed ?? 0,
-    // `?? 1` on a deliberate 0 would silently delete the counter-gate tests,
-    // which are the whole reason this column is parameterised.
-    s.noLocations === undefined ? 1 : s.noLocations,
     s.latestNeedId ?? null,
   );
 }

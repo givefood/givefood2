@@ -249,12 +249,11 @@ function previewUrl(needId: string = NEED_DASHLESS, format?: string): string {
 }
 
 function seedFoodbank(fb: { id: number; name: string; slug: string; altName?: string | null; noDonationPoints?: number | null }): void {
-  db.prepare("INSERT INTO foodbank (id, name, alt_name, slug, no_donation_points) VALUES (?, ?, ?, ?, ?)").run(
+  db.prepare("INSERT INTO foodbank (id, name, alt_name, slug) VALUES (?, ?, ?, ?)").run(
     fb.id,
     fb.name,
     fb.altName ?? null,
     fb.slug,
-    fb.noDonationPoints === undefined ? 3 : fb.noDonationPoints,
   );
 }
 

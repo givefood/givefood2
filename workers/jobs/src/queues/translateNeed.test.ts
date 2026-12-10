@@ -225,8 +225,8 @@ function seedFoodbank(seed: FoodbankSeed = {}): void {
     `INSERT INTO foodbank (
        id, uuid, name, slug, address, postcode, country, lat_lng,
        charity_just_foodbank, contact_email, url, shopping_list_url,
-       address_is_administrative, is_closed, no_locations, days_between_needs, created, modified
-     ) VALUES (?, ?, ?, ?, '1 Bemerton Heath', 'SP2 9DY', 'England', '51.0688,-1.7945', 0, 'info@example.test', 'https://example.test/', 'https://example.test/need/', 0, 0, 0, 14, ?, ?)`,
+       address_is_administrative, is_closed, days_between_needs, created, modified
+     ) VALUES (?, ?, ?, ?, '1 Bemerton Heath', 'SP2 9DY', 'England', '51.0688,-1.7945', 0, 'info@example.test', 'https://example.test/', 'https://example.test/need/', 0, 0, 14, ?, ?)`,
   ).run(seed.id ?? SALISBURY, `uuid-${seed.slug ?? "salisbury"}`, seed.name ?? "Salisbury Foodbank", seed.slug ?? "salisbury", DJANGO_NOW, DJANGO_NOW);
 }
 

@@ -151,7 +151,7 @@ CREATE TABLE foodbank (
   locations_url TEXT, contacts_url TEXT,
   address_is_administrative INTEGER NOT NULL,
   is_closed INTEGER NOT NULL,
-  no_locations INTEGER NOT NULL, days_between_needs INTEGER NOT NULL,
+  days_between_needs INTEGER NOT NULL,
   created TEXT NOT NULL, modified TEXT NOT NULL
 );
 
@@ -161,7 +161,11 @@ CREATE VIEW foodbank_full AS
          p.slug       AS parliamentary_constituency_slug,
          p.mp         AS mp,
          p.mp_party   AS mp_party,
-         p.mp_parl_id AS mp_parl_id
+         p.mp_parl_id AS mp_parl_id,
+         (SELECT COUNT(*) FROM foodbanklocation l
+           WHERE l.foodbank_id = f.id AND l.is_closed = 0)      AS no_locations,
+         (SELECT COUNT(*) FROM foodbankdonationpoint d
+           WHERE d.foodbank_id = f.id AND d.is_closed = 0)      AS no_donation_points
     FROM foodbank f
     LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
 CREATE UNIQUE INDEX foodbank_name_uniq ON foodbank(name);
@@ -412,7 +416,6 @@ function seedFoodbank(over: Record<string, Bindable>): number {
     shopping_list_url: `https://example.org/fb/${id}/list/`,
     address_is_administrative: 0,
     is_closed: 0,
-    no_locations: 0,
     days_between_needs: 7,
     created: PY_NOW,
     modified: PY_NOW,

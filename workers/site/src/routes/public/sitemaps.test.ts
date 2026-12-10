@@ -117,10 +117,10 @@ function seedFoodbank(s: FoodbankSeed): void {
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng,
        network, charity_just_foodbank, charity_name, contact_email, url, shopping_list_url,
-       rss_url, news_url, address_is_administrative, is_closed, no_locations, no_donation_points,
+       rss_url, news_url, address_is_administrative, is_closed,
        days_between_needs, created, modified)
      VALUES (?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', '51.07,-1.79',
-       'Trussell Trust', 0, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
+       'Trussell Trust', 0, ?, ?, ?, ?, ?, ?, 0, ?, ?, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
     String(s.id).padStart(32, "a"),
@@ -133,8 +133,6 @@ function seedFoodbank(s: FoodbankSeed): void {
     s.rssUrl ?? null,
     s.newsUrl ?? null,
     s.isClosed ?? 0,
-    s.noLocations ?? 0,
-    s.noDonationPoints === undefined ? null : s.noDonationPoints,
     s.daysBetweenNeeds ?? 14,
   );
 }

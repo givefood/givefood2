@@ -220,11 +220,11 @@ function seedFoodbank(id: number, slug: string): void {
     `INSERT INTO foodbank
        (id, uuid, name, slug, address, postcode, country, lat_lng,
         charity_just_foodbank, contact_email, url, shopping_list_url,
-        address_is_administrative, is_closed, no_locations, days_between_needs,
+        address_is_administrative, is_closed, days_between_needs,
         created, modified)
      VALUES (?, ?, ?, ?, '1 High St', 'SP1 1AA', 'England', '51.06,-1.79',
         0, 'mail@example.org', 'https://example.org/', 'https://example.org/list/',
-        0, 0, 0, 14,
+        0, 0, 14,
         '2019-06-01 09:00:00.000000', '2026-08-14 09:15:00.000000')`,
   ).run(id, `uuid-${id}`.padEnd(32, "0"), `Food bank ${id}`, slug);
 }

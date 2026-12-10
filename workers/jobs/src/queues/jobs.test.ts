@@ -364,8 +364,6 @@ interface FoodbankSeed {
   url?: string;
   shoppingListUrl?: string;
   phoneNumber?: string | null;
-  noLocations?: number;
-  noDonationPoints?: number | null;
 }
 
 /**
@@ -378,9 +376,9 @@ function seedFoodbank(seed: FoodbankSeed): void {
        id, uuid, name, slug, address, postcode, country, lat_lng,
        charity_just_foodbank, contact_email, url, shopping_list_url,
        phone_number, place_id, place_has_photo,
-       address_is_administrative, is_closed, no_locations, no_donation_points,
+       address_is_administrative, is_closed,
        days_between_needs, created, modified
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, 14, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, 0, 0, 14, ?, ?)`,
   ).run(
     seed.id,
     `uuid-${seed.slug}`,
@@ -396,8 +394,6 @@ function seedFoodbank(seed: FoodbankSeed): void {
     seed.phoneNumber ?? null,
     seed.placeId ?? null,
     seed.placeHasPhoto ?? null,
-    seed.noLocations ?? 0,
-    seed.noDonationPoints ?? 0,
     "2020-01-01 00:00:00.000000",
     "2026-08-01 09:15:22.412000",
   );

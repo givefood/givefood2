@@ -192,12 +192,10 @@ function seedFoodbank(s: FoodbankSeed): void {
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng,
        latitude, longitude, delivery_address, delivery_lat_lng, network, charity_just_foodbank,
-       contact_email, url, shopping_list_url, address_is_administrative, is_closed, no_locations,
-       no_donation_points, days_between_needs, latest_need_id, created, modified)
+       contact_email, url, shopping_list_url, address_is_administrative, is_closed, days_between_needs, latest_need_id, created, modified)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, '51.07,-1.79',
        51.07, -1.79, ?, '51.5,-1.5', 'Trussell', 0,
-       ?, ?, ?, ?, ?, ?,
-       ?, 14, ?, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
+       ?, ?, ?, ?, ?, 14, ?, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
     String(s.id).padStart(32, "a"),
@@ -213,8 +211,6 @@ function seedFoodbank(s: FoodbankSeed): void {
     `https://${s.slug}.invalid/list/`,
     s.addressIsAdministrative ?? 0,
     s.isClosed ?? 0,
-    s.noLocations ?? 1,
-    s.noDonationPoints === undefined ? 1 : s.noDonationPoints,
     s.latestNeedId ?? null,
   );
 }

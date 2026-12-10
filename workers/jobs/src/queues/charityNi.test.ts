@@ -237,8 +237,8 @@ function seedFoodbank(seed: FoodbankSeed = {}): void {
        id, uuid, name, slug, address, postcode, country, lat_lng,
        charity_number, charity_just_foodbank, charity_id, charity_name,
        contact_email, url, shopping_list_url,
-       address_is_administrative, is_closed, no_locations, days_between_needs, created, modified
-     ) VALUES (?, ?, ?, ?, '10 Sandy Row', 'BT12 5EY', ?, '54.5896,-5.9370', ?, 0, ?, ?, 'info@example.test', 'https://example.test/', 'https://example.test/need/', 0, 0, 0, 14, ?, ?)`,
+       address_is_administrative, is_closed, days_between_needs, created, modified
+     ) VALUES (?, ?, ?, ?, '10 Sandy Row', 'BT12 5EY', ?, '54.5896,-5.9370', ?, 0, ?, ?, 'info@example.test', 'https://example.test/', 'https://example.test/need/', 0, 0, 14, ?, ?)`,
   ).run(
     seed.id ?? BELFAST,
     `uuid-${seed.slug ?? "belfast"}`,

@@ -245,12 +245,12 @@ function seedFoodbank(s: FoodbankSeed): void {
        (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng, latitude, longitude,
         network, charity_number, facebook_page, contact_email, phone_number, url, shopping_list_url,
         parliamentary_constituency_id,
-        district, charity_just_foodbank, address_is_administrative, is_closed, no_locations,
+        district, charity_just_foodbank, address_is_administrative, is_closed,
         days_between_needs, latest_need_id, created, modified)
      VALUES (?, ?, ?, ?, ?, ?, 'SP1 1AA', 'England', ?, NULL, NULL,
         'Trussell', '1110522', ?, ?, ?, ?, ?,
         ?,
-        'Salisbury District', 0, 0, ?, 0,
+        'Salisbury District', 0, 0, ?,
         14, ?, ?, ?)`,
   ).run(
     s.id,

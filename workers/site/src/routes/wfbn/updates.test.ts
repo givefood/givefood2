@@ -256,12 +256,10 @@ function seedFoodbank(s: FoodbankSeed): void {
     `INSERT INTO foodbank
        (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng,
         network, charity_number, charity_just_foodbank, charity_name, contact_email,
-        url, shopping_list_url, address_is_administrative, is_closed,
-        no_locations, no_donation_points, days_between_needs, created, modified)
+        url, shopping_list_url, address_is_administrative, is_closed, days_between_needs, created, modified)
      VALUES (?, ?, ?, ?, ?, '12 High Street', 'SP2 8LZ', ?, ?,
         'Trussell', '1130237', 0, ?, ?,
-        'https://example.org/', 'https://example.org/list/', 0, 0,
-        2, ?, 14, '2019-06-01 09:00:00.000000', '2026-08-14 09:15:00.000000')`,
+        'https://example.org/', 'https://example.org/list/', 0, 0, 14, '2019-06-01 09:00:00.000000', '2026-08-14 09:15:00.000000')`,
   ).run(
     s.id,
     String(s.id).padStart(32, "a"),
@@ -272,7 +270,6 @@ function seedFoodbank(s: FoodbankSeed): void {
     s.latLng ?? "51.0688,-1.7945",
     s.charityName ?? null,
     `info@${s.slug}.invalid`,
-    s.noDonationPoints === undefined ? 3 : s.noDonationPoints,
   );
 }
 

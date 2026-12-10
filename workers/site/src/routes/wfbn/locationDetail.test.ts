@@ -215,13 +215,13 @@ function seedFoodbank(s: FoodbankSeed): void {
        latitude, longitude, delivery_address, delivery_lat_lng, network, charity_just_foodbank,
        charity_number, charity_name, facebook_page, bankuet_slug, contact_email, phone_number, url,
        shopping_list_url, plus_code_global, place_id, district, parliamentary_constituency_id,
-       address_is_administrative, is_closed, no_locations, no_donation_points, days_between_needs,
+       address_is_administrative, is_closed, days_between_needs,
        latest_need_id, created, modified)
      VALUES (?, ?, ?, ?, ?, '1 High Street', 'SP1 1AA', ?, '51.07,-1.79',
        51.07, -1.79, NULL, '51.5,-1.5', ?, 0,
        ?, 'The Trussell Trust', ?, ?, ?, ?, ?,
        'https://example.invalid/list/', '9C3V+2X Salisbury', 'ChIJplaceid', 'Salisbury', 4001,
-       0, ?, ?, ?, 14,
+       0, ?, 14,
        ?, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
@@ -238,8 +238,6 @@ function seedFoodbank(s: FoodbankSeed): void {
     s.phone ?? null,
     s.url ?? `https://${s.slug}.invalid/`,
     s.isClosed ?? 0,
-    s.noLocations ?? 1,
-    s.noDonationPoints ?? 1,
     s.latestNeedId ?? null,
   );
 }

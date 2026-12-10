@@ -207,9 +207,9 @@ function seedFoodbank(s: FoodbankSeed): void {
     `INSERT INTO foodbank (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng,
        latitude, longitude, delivery_address, network, charity_number, charity_just_foodbank,
        charity_name, facebook_page, contact_email, phone_number, secondary_phone_number, url,
-       shopping_list_url, address_is_administrative, is_closed, no_locations, no_donation_points,
+       shopping_list_url, address_is_administrative, is_closed,
        days_between_needs, latest_need_id, created, modified)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, 0, 14, ?,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?, ?, ?, ?, ?, ?, 0, ?, 14, ?,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,

@@ -313,7 +313,6 @@ function seedFoodbank(id: number, slug: string, name: string, lat: number, lng: 
     shopping_list_url: `https://${slug}.example/list/`,
     address_is_administrative: 0,
     is_closed: 0,
-    no_locations: 0,
     days_between_needs: 14,
     latest_need_id: null,
     last_need: null,

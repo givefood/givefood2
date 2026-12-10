@@ -231,9 +231,9 @@ function seedFoodbank(seed: FoodbankSeed): void {
        id, uuid, name, slug, address, postcode, country, lat_lng,
        delivery_address, delivery_lat_lng,
        charity_just_foodbank, contact_email, url, shopping_list_url,
-       address_is_administrative, is_closed, no_locations, no_donation_points,
+       address_is_administrative, is_closed,
        days_between_needs, created, modified
-     ) VALUES (?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', ?, ?, ?, 0, ?, ?, ?, 0, 0, ?, ?, 14, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', ?, ?, ?, 0, ?, ?, ?, 0, 0, 14, ?, ?)`,
   ).run(
     seed.id,
     `uuid-${seed.slug}`,
@@ -245,8 +245,6 @@ function seedFoodbank(seed: FoodbankSeed): void {
     `info@${seed.slug}.example`,
     `https://${seed.slug}.example/`,
     `https://${seed.slug}.example/shopping-list/`,
-    seed.noLocations ?? 0,
-    seed.noDonationPoints === undefined ? 0 : seed.noDonationPoints,
     "2020-01-01 00:00:00.000000",
     "2026-08-01 09:15:22.412000",
   );
