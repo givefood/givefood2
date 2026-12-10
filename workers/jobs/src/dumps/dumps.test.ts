@@ -205,8 +205,8 @@ describe("value coercion matches Python's csv.writer(QUOTE_ALL)", () => {
   it("renders UUIDs dashed, as Django did, from the dashless column", async () => {
     seedFoodbank();
     db.prepare(
-      `INSERT INTO foodbankchangeline (id, need_id, foodbank_id, item, type, category, group_name, created)
-       VALUES (1, 1, 1, 'Beans', 'need', 'Food', 'Tins', ?)`,
+      `INSERT INTO foodbankchangeline (id, need_id, item, type, category, group_name, created)
+       VALUES (1, 1, 'Beans', 'need', 'Food', 'Tins', ?)`,
     ).run(NOW);
     const { bucket } = await runDumps();
 
@@ -325,8 +325,8 @@ describe("multipart uploads", () => {
     seedFoodbank();
     const filler = "x".repeat(5000);
     const insert = db.prepare(
-      `INSERT INTO foodbankchangeline (id, need_id, foodbank_id, item, type, category, group_name, created)
-       VALUES (?, 1, 1, ?, 'need', 'Food', 'Tins', ?)`,
+      `INSERT INTO foodbankchangeline (id, need_id, item, type, category, group_name, created)
+       VALUES (?, 1, ?, 'need', 'Food', 'Tins', ?)`,
     );
     for (let i = 1; i <= 4000; i++) insert.run(i, `${filler}-${i}`, NOW);
 
@@ -348,8 +348,8 @@ describe("multipart uploads", () => {
     seedFoodbank();
     const filler = "é£—".repeat(1700); // ~5 KB encoded, every char multi-byte
     const insert = db.prepare(
-      `INSERT INTO foodbankchangeline (id, need_id, foodbank_id, item, type, category, group_name, created)
-       VALUES (?, 1, 1, ?, 'need', 'Food', 'Tins', ?)`,
+      `INSERT INTO foodbankchangeline (id, need_id, item, type, category, group_name, created)
+       VALUES (?, 1, ?, 'need', 'Food', 'Tins', ?)`,
     );
     for (let i = 1; i <= 4000; i++) insert.run(i, `${filler}-${i}`, NOW);
 

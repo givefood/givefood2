@@ -51,7 +51,6 @@ function seedFoodbank(row: Record<string, unknown>): void {
     shopping_list_url: "https://example.org/list/",
     address_is_administrative: 0,
     is_closed: 0,
-    no_locations: 0,
     days_between_needs: 7,
     created: "2020-01-01 00:00:00.000000",
     modified: "2020-01-01 00:00:00.000000",

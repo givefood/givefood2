@@ -155,9 +155,9 @@ function seedFoodbank(s: { id: number; slug: string; name: string; altName?: str
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng,
        charity_just_foodbank, contact_email, url, shopping_list_url,
-       address_is_administrative, is_closed, no_locations, days_between_needs, created, modified)
+       address_is_administrative, is_closed, days_between_needs, created, modified)
      VALUES (?, ?, ?, ?, ?, '12 High Street', 'SP2 8LZ', 'England', '51.0688,-1.7945',
-       0, ?, ?, ?, 0, 0, 0, 14, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
+       0, ?, ?, ?, 0, 0, 14, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
     String(s.id).padStart(32, "a"),
@@ -198,7 +198,7 @@ function seedArticle(o: { id: number; foodbankId: number | null; title: string; 
 
 function seedTranslation(o: { id: number; needId: number; language: string; changeText?: string | null }): void {
   db.prepare(
-    "INSERT INTO foodbankchangetranslation (id, need_id, foodbank_id, language, change_text, excess_change_text) VALUES (?, ?, NULL, ?, ?, NULL)",
+    "INSERT INTO foodbankchangetranslation (id, need_id, language, change_text, excess_change_text) VALUES (?, ?, ?, ?, NULL)",
   ).run(o.id, o.needId, o.language, o.changeText ?? null);
 }
 

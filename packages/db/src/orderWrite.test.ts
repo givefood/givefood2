@@ -321,7 +321,6 @@ function seedFoodbank(row: { id: number; name: string; slug: string; country?: s
     shopping_list_url: "https://example.org/list/",
     address_is_administrative: 0,
     is_closed: row.is_closed ?? 0,
-    no_locations: 0,
     days_between_needs: 7,
     last_order: row.last_order ?? null,
     created: EARLIER,
@@ -420,7 +419,6 @@ function seedNeedLine(row: { id: number; item: string; category: string; created
   insert("foodbankchangeline", {
     id: row.id,
     need_id: NEED_ROW,
-    foodbank_id: SALISBURY,
     item: row.item,
     type: row.type ?? "need",
     category: row.category,

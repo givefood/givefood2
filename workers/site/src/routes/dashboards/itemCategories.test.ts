@@ -174,7 +174,6 @@ function seedLine(row: Record<string, Bindable> = {}): void {
   const full: Record<string, Bindable> = {
     id: n,
     need_id: 1,
-    foodbank_id: 1,
     item: `Item ${n}`,
     type: "need",
     category: "Soup",
@@ -437,9 +436,9 @@ describe("what the page shows", () => {
   it("comma-groups the table's count but not the chart's, which must stay a number", async () => {
     db.prepare("DELETE FROM foodbankchangeline").run();
     db.prepare(
-      "INSERT INTO foodbankchangeline (need_id, foodbank_id, item, type, category, group_name, created) " +
+      "INSERT INTO foodbankchangeline (need_id, item, type, category, group_name, created) " +
         "WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < 1234) " +
-        "SELECT 1, 1, 'Soup ' || n, 'need', 'Soup', 'Meal Food', '2024-01-01 12:00:00.000000' FROM seq",
+        "SELECT 1, 'Soup ' || n, 'need', 'Soup', 'Meal Food', '2024-01-01 12:00:00.000000' FROM seq",
     ).run();
 
     const html = await body(PATH);

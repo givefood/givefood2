@@ -125,7 +125,20 @@ function d1Session(db: DatabaseSync): Session {
       return { success: true, meta: {} };
     },
   });
-  return { prepare: (sql: string) => statement(sql, []), getBookmark: () => null } as unknown as Session;
+  // batch() runs its statements in order inside one transaction, as D1 does.
+  const batch = async (stmts: Array<{ run: () => Promise<unknown> }>) => {
+    db.exec("BEGIN");
+    try {
+      const out = [];
+      for (const s of stmts) out.push(await s.run());
+      db.exec("COMMIT");
+      return out;
+    } catch (err) {
+      db.exec("ROLLBACK");
+      throw err;
+    }
+  };
+  return { prepare: (sql: string) => statement(sql, []), batch, getBookmark: () => null } as unknown as Session;
 }
 
 let db: DatabaseSync;
@@ -223,11 +236,11 @@ function seedFoodbank(db: DatabaseSync, fb: FoodbankSeed): void {
     `INSERT INTO foodbank (
        id, uuid, name, slug, address, postcode, country, lat_lng,
        charity_just_foodbank, contact_email, url, shopping_list_url,
-       address_is_administrative, is_closed, no_locations, days_between_needs,
+       address_is_administrative, is_closed, days_between_needs,
        created, modified, last_need, latest_need_id
      ) VALUES (?, ?, ?, ?, 'Address', 'SP2 9DY', 'England', '51.06,-1.79',
        0, 'info@example.org', 'https://example.org/', 'https://example.org/list/',
-       0, 0, 0, 7,
+       0, 0, 7,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000', ?, ?)`,
   ).run(
     fb.id,
@@ -985,7 +998,7 @@ describe("getTranslationCountForNeed", () => {
     seedFoodbank(db, { id: 1 });
     seedNeed(db, { id: 1, created: at(1) });
     seedNeed(db, { id: 2, created: at(2) });
-    const t = db.prepare("INSERT INTO foodbankchangetranslation (id, need_id, foodbank_id, language, change_text) VALUES (?, ?, 1, ?, 'Ffa, Pasta')");
+    const t = db.prepare("INSERT INTO foodbankchangetranslation (id, need_id, language, change_text) VALUES (?, ?, ?, 'Ffa, Pasta')");
     t.run(1, 1, "cy");
     t.run(2, 1, "ga");
     t.run(3, 1, "gd");
@@ -1550,35 +1563,25 @@ describe("deleteNeedByUuid", () => {
     expect(countStatements(/^UPDATE foodbank /)).toBe(0);
   });
 
-  // DIVERGENCE FROM DJANGO, pinned as CURRENT behaviour rather than fixed --
-  // asserting the wish here would leave the suite red and tell nobody
-  // anything. FoodbankChange.delete() (givefood/models/needs.py:319-323)
-  // explicitly deletes the need's FoodbankChangeLine and
-  // FoodbankChangeTranslation rows before calling super(); this port deletes
-  // neither, and D1 has no FK constraints to cascade for it (§4.5), so both
-  // survive pointing at a need_id that is gone. needAdmin.ts's own comment
-  // asserts the opposite ("Django's model delete() doesn't touch them
-  // either"), and the source contradicts it.
-  //
-  // WHY THIS TEST IS NOT COSMETIC. foodbankchange.id is `INTEGER PRIMARY KEY`
-  // with no AUTOINCREMENT (0001_core.sql:110), so SQLite reuses max(rowid)+1
-  // -- verified by running it, not by reading the docs. Deleting the newest
-  // need (which is exactly what the review queue's Delete all does) frees its
-  // id for the next need needcheck.ts inserts, and that new need then inherits
-  // the deleted one's orphaned lines and translations, for a different food
-  // bank. dashboards.ts:106 and :121 also COUNT foodbankchangeline with no
-  // join to a surviving need, so every orphan permanently inflates the public
-  // "most needed items" figures.
-  it("leaves change lines and translations behind, orphaned against the deleted need", async () => {
-    db.prepare("INSERT INTO foodbankchangeline (id, need_id, foodbank_id, item, type, category, group_name, created) VALUES (1, 2, 1, 'Pasta', 'need', 'Food', 'Dry', ?)").run(
-      at(2),
-    );
-    db.prepare("INSERT INTO foodbankchangetranslation (id, need_id, foodbank_id, language, change_text) VALUES (1, 2, 1, 'cy', 'Pasta')").run();
+  // The need's lines and translations go with it, as FoodbankChange.delete()
+  // (givefood/models/needs.py:319-323) did. They used to survive, and
+  // foodbankchange.id is `INTEGER PRIMARY KEY` with no AUTOINCREMENT, so the
+  // next need inserted reused the id and inherited them -- for a different
+  // food bank -- while dashboards.ts counted them in "most needed items".
+  // Another need's rows (need 1) are untouched.
+  it("deletes the need's change lines and translations, and no other need's", async () => {
+    const line = db.prepare("INSERT INTO foodbankchangeline (id, need_id, item, type, category, group_name, created) VALUES (?, ?, 'Pasta', 'need', 'Food', 'Dry', ?)");
+    line.run(1, 2, at(2));
+    line.run(2, 1, at(1));
+    const t = db.prepare("INSERT INTO foodbankchangetranslation (id, need_id, language, change_text) VALUES (?, ?, 'cy', 'Pasta')");
+    t.run(1, 2);
+    t.run(2, 1);
 
     await deleteNeedByUuid(session, uuid(2));
 
-    expect(db.prepare("SELECT COUNT(*) AS n FROM foodbankchangeline WHERE need_id = 2").get()).toEqual({ n: 1 });
-    expect(await getTranslationCountForNeed(session, 2)).toBe(1);
+    expect(db.prepare("SELECT need_id FROM foodbankchangeline").all()).toEqual([{ need_id: 1 }]);
+    expect(await getTranslationCountForNeed(session, 2)).toBe(0);
+    expect(await getTranslationCountForNeed(session, 1)).toBe(1);
   });
 });
 
@@ -1780,6 +1783,19 @@ describe("deleteNeedsByUuids", () => {
     expect(db.prepare("SELECT id FROM foodbankchange ORDER BY id").all()).toEqual([{ id: 1 }, { id: 3 }, { id: 5 }]);
   });
 
+  it("deletes the named needs' change lines and translations, and leaves the rest", async () => {
+    seedMany(3);
+    const line = db.prepare("INSERT INTO foodbankchangeline (need_id, item, type, category, group_name, created) VALUES (?, 'Pasta', 'need', 'Food', 'Dry', ?)");
+    const t = db.prepare("INSERT INTO foodbankchangetranslation (need_id, language, change_text) VALUES (?, 'cy', 'Pasta')");
+    for (const id of [1, 2, 3]) {
+      line.run(id, at(id));
+      t.run(id);
+    }
+    await deleteNeedsByUuids(session, [uuid(1), uuid(3)]);
+    expect(db.prepare("SELECT need_id FROM foodbankchangeline").all()).toEqual([{ need_id: 2 }]);
+    expect(db.prepare("SELECT need_id FROM foodbankchangetranslation").all()).toEqual([{ need_id: 2 }]);
+  });
+
   it("ignores ids that match nothing", async () => {
     seedMany(2);
     await deleteNeedsByUuids(session, [uuid(1), uuid(999)]);
@@ -1796,7 +1812,7 @@ describe("deleteNeedsByUuids", () => {
     const all = seedMany(90);
     await deleteNeedsByUuids(session, all);
 
-    expect(boundCounts()).toEqual([90, 90]); // one SELECT, one DELETE
+    expect(boundCounts()).toEqual([90, 90, 90, 90]); // one SELECT, then lines, translations and needs
     expect(db.prepare("SELECT COUNT(*) AS n FROM foodbankchange").get()).toEqual({ n: 0 });
   });
 
@@ -1807,7 +1823,7 @@ describe("deleteNeedsByUuids", () => {
     const all = seedMany(91);
     await deleteNeedsByUuids(session, all);
 
-    expect(boundCounts()).toEqual([90, 90, 1, 1]);
+    expect(boundCounts()).toEqual([90, 90, 90, 90, 1, 1, 1, 1]);
     expect(db.prepare("SELECT COUNT(*) AS n FROM foodbankchange").get()).toEqual({ n: 0 });
   });
 
@@ -1817,7 +1833,7 @@ describe("deleteNeedsByUuids", () => {
     const all = seedMany(181);
     await deleteNeedsByUuids(session, all);
 
-    expect(boundCounts()).toEqual([90, 90, 90, 90, 1, 1]);
+    expect(boundCounts()).toEqual([90, 90, 90, 90, 90, 90, 90, 90, 1, 1, 1, 1]);
     expect(Math.max(...boundCounts())).toBeLessThanOrEqual(100);
     expect(db.prepare("SELECT COUNT(*) AS n FROM foodbankchange").get()).toEqual({ n: 0 });
   });
@@ -1852,7 +1868,7 @@ describe("deleteNeedsByUuids", () => {
     const all = seedMany(120);
     await deleteNeedsByUuids(session, all);
 
-    expect(boundCounts()).toEqual([90, 90, 30, 30]);
+    expect(boundCounts()).toEqual([90, 90, 90, 90, 30, 30, 30, 30]);
     expect(countStatements(/^UPDATE foodbank /)).toBe(1);
   });
 

@@ -313,7 +313,6 @@ function seedFoodbank(id: number, slug: string, name: string, lat: number, lng: 
     shopping_list_url: `https://${slug}.example/list/`,
     address_is_administrative: 0,
     is_closed: 0,
-    no_locations: 0,
     days_between_needs: 14,
     latest_need_id: null,
     last_need: null,
@@ -360,10 +359,9 @@ function seedFoodbankWithNeed(
   seedNeed(needId, id, changeText, needExtra);
 }
 
-function seedChangeLine(needId: number, foodbankId: number, item: string, category: string): void {
+function seedChangeLine(needId: number, item: string, category: string): void {
   insert("foodbankchangeline", {
     need_id: needId,
-    foodbank_id: foodbankId,
     item,
     type: "need",
     category,
@@ -491,10 +489,10 @@ function seed(): void {
   // admin's publish flow leaves it; last_need moved (needAdmin.ts counts every
   // need). Its text must never be published.
   seedNeed(102, 1, "PRIVATE-unpub", { published: 0, created: LAMBETH_LAST_NEED, excess_change_text: "PRIVATE-unpub-excess" });
-  seedChangeLine(101, 1, "Tinned Tomatoes", "Tinned Tomatoes");
-  seedChangeLine(101, 1, "UHT Milk", "Milk");
-  seedChangeLine(101, 1, "Pasta", "Pasta");
-  seedChangeLine(101, 1, "Tea Bags", "Tea");
+  seedChangeLine(101, "Tinned Tomatoes", "Tinned Tomatoes");
+  seedChangeLine(101, "UHT Milk", "Milk");
+  seedChangeLine(101, "Pasta", "Pasta");
+  seedChangeLine(101, "Tea Bags", "Tea");
   // Open, a donation point, no phone or email of its own: both fall back to
   // the parent's.
   seedLocation(11, 1, "lambeth-centre", "Lambeth Centre", 51.496, -0.11, { is_donation_point: 1 });
@@ -529,21 +527,21 @@ function seed(): void {
   // CLOSED, nearer SE1 7PB than anything open, with a categorised need, an
   // open location (a donation point) and an open donation point nearer still.
   seedFoodbankWithNeed(6, "closedfb", "Closed Town", 51.4985, -0.1121, "Tinned Tomatoes\nCoffee", { is_closed: 1 });
-  seedChangeLine(106, 6, "Tinned Tomatoes", "Tinned Tomatoes");
+  seedChangeLine(106, "Tinned Tomatoes", "Tinned Tomatoes");
   seedLocation(13, 6, "closedfb-centre", "Closed Town Centre", 51.4985, -0.1122, { is_donation_point: 1 });
   seedDonationPoint(24, 6, "closedfb-tesco", "Tesco Closed Town", 51.4986, -0.1122, { company: "Tesco" });
 
   // Two names that share a word, for the ambiguous-name path, ~10 km out.
   seedFoodbankWithNeed(7, "newham-north", "Newham North", 51.545, 0.03, "Chopped tomatoes\nRice", { network: "IFAN" });
-  seedChangeLine(107, 7, "Chopped tomatoes", "Tinned Tomatoes");
-  seedChangeLine(107, 7, "Rice", "Rice");
+  seedChangeLine(107, "Chopped tomatoes", "Tinned Tomatoes");
+  seedChangeLine(107, "Rice", "Rice");
   seedFoodbank(8, "newham-south", "Newham South", 51.52, 0.03);
 
   // ~33 km from SE1 7PB and needs Tinned Tomatoes: inside the nearest-N but
   // outside findLocationsByCategory's 20 km cut. Its last_need is older than
   // 30 days, so get_most_requested_items' days filter has something to drop.
   seedFoodbankWithNeed(9, "stalbans", "St Albans", 51.752, -0.336, "Tinned Tomatoes\nSugar", {}, { created: "2026-11-01 09:00:00.000000" });
-  seedChangeLine(109, 9, "Tinned Tomatoes", "Tinned Tomatoes");
+  seedChangeLine(109, "Tinned Tomatoes", "Tinned Tomatoes");
 
   // "Bath Foodbank" must pick Bath, not Bathgate (exact name over prefix).
   seedFoodbank(10, "bath", "Bath", 51.3811, -2.359);

@@ -272,20 +272,25 @@ export async function setNeedNotified(session: Session, needId: string): Promise
 // gfadmin/views.py:1929-1935 need_delete -- `FoodbankChange.delete()`
 // (needs.py:319-328) always recomputes the foodbank's fields regardless of
 // the deleted need's published state (unlike need_publish's unpublish
-// path, this one Django gets right). foodbankchangeline/
-// foodbankchangetranslation rows for this need are NOT cascade-deleted
-// (Django's model delete() doesn't touch them either -- confirmed no
-// on_delete=CASCADE anywhere on these FKs, §4.5's no-FK-constraints
-// convention means D1 wouldn't cascade automatically either way) -- an
-// orphaned line/translation row pointing at a deleted need_id is existing,
-// accepted behaviour, not something this port introduces.
+// path, this one Django gets right).
+//
+// The need's foodbankchangeline and foodbankchangetranslation rows go with
+// it, in one batch, as FoodbankChange.delete() (needs.py:319-323) did. The
+// port used to leave them behind, so they counted in the item stats and
+// dumps, and a new need reusing the id inherited them: migration 0028
+// deleted 17 orphaned lines and 25 orphaned translations. Both tables key
+// on foodbankchange.id (INTEGER), not the TEXT need_id hash.
 export async function deleteNeedByUuid(session: Session, needId: string): Promise<boolean> {
   const need = await session
-    .prepare("SELECT foodbank_id, published FROM foodbankchange WHERE need_id = ?")
+    .prepare("SELECT id, foodbank_id, published FROM foodbankchange WHERE need_id = ?")
     .bind(needId)
-    .first<{ foodbank_id: number | null; published: number }>();
+    .first<{ id: number; foodbank_id: number | null; published: number }>();
   if (!need) return false;
-  await session.prepare("DELETE FROM foodbankchange WHERE need_id = ?").bind(needId).run();
+  await session.batch([
+    session.prepare("DELETE FROM foodbankchangeline WHERE need_id = ?").bind(need.id),
+    session.prepare("DELETE FROM foodbankchangetranslation WHERE need_id = ?").bind(need.id),
+    session.prepare("DELETE FROM foodbankchange WHERE id = ?").bind(need.id),
+  ]);
   if (need.foodbank_id !== null) await recomputeFoodbankNeedFields(session, need.foodbank_id, need.published === 1);
   return true;
 }
@@ -370,7 +375,14 @@ export async function deleteNeedsByUuids(session: Session, needIds: readonly str
     for (const { foodbank_id, published } of affected.results) {
       affectedFoodbanks.set(foodbank_id, (affectedFoodbanks.get(foodbank_id) ?? false) || published === 1);
     }
-    await session.prepare(`DELETE FROM foodbankchange WHERE need_id IN (${placeholders})`).bind(...chunk).run();
+    // Lines and translations first, by subquery (they key on the INTEGER
+    // foodbankchange.id), so the same 90 bound params serve all three.
+    const ids = `SELECT id FROM foodbankchange WHERE need_id IN (${placeholders})`;
+    await session.batch([
+      session.prepare(`DELETE FROM foodbankchangeline WHERE need_id IN (${ids})`).bind(...chunk),
+      session.prepare(`DELETE FROM foodbankchangetranslation WHERE need_id IN (${ids})`).bind(...chunk),
+      session.prepare(`DELETE FROM foodbankchange WHERE need_id IN (${placeholders})`).bind(...chunk),
+    ]);
   }
 
   // Deduped across chunks and recomputed once per food bank: a bulk delete

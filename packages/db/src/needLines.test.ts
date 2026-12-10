@@ -213,7 +213,6 @@ const OTHER_NEED = 42;
 interface LineSeed {
   id: number;
   need_id: number;
-  foodbank_id?: number;
   item: string;
   type?: NeedLineType;
   category?: string;
@@ -227,12 +226,11 @@ interface LineSeed {
 // ITEM_CATEGORY_GROUPS would make upsertNeedLine's derivation circular.
 function seedLine(db: DatabaseSync, line: LineSeed): void {
   db.prepare(
-    `INSERT INTO foodbankchangeline (id, need_id, foodbank_id, item, type, category, group_name, created)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO foodbankchangeline (id, need_id, item, type, category, group_name, created)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     line.id,
     line.need_id,
-    line.foodbank_id ?? SALISBURY,
     line.item,
     line.type ?? "need",
     line.category ?? "Other",
@@ -477,11 +475,10 @@ describe("getChangeLinesForNeed", () => {
     seedLine(db, { id: 10, need_id: NEED, item: "Tinned Tomatoes", type: "need", category: "Tinned Tomatoes", group_name: "Meal Food" });
 
     const line = (await getChangeLinesForNeed(d1Session(db), NEED)).get("Tinned Tomatoes")!;
-    expect(Object.keys(line).sort()).toEqual(["category", "created", "foodbank_id", "group_name", "id", "item", "need_id", "type"]);
+    expect(Object.keys(line).sort()).toEqual(["category", "created", "group_name", "id", "item", "need_id", "type"]);
     expect(line).toEqual({
       id: 10,
       need_id: NEED,
-      foodbank_id: SALISBURY,
       item: "Tinned Tomatoes",
       type: "need",
       category: "Tinned Tomatoes",
@@ -669,12 +666,12 @@ describe("getLatestLineForItem", () => {
   // food bank's first need and nobody would see an error.
   it("finds the highest id anywhere, across needs and across food banks", async () => {
     const db = freshDb();
-    seedLine(db, { id: 10, need_id: NEED, foodbank_id: SALISBURY, item: "Tinned Tomatoes", category: "Soup" });
-    seedLine(db, { id: 11, need_id: OTHER_NEED, foodbank_id: 99, item: "Tinned Tomatoes", category: "Tinned Tomatoes" });
+    seedLine(db, { id: 10, need_id: NEED, item: "Tinned Tomatoes", category: "Soup" });
+    seedLine(db, { id: 11, need_id: OTHER_NEED, item: "Tinned Tomatoes", category: "Tinned Tomatoes" });
 
     const line = await getLatestLineForItem(d1Session(db), "Tinned Tomatoes");
     expect(line!.id).toBe(11);
-    expect(line!.foodbank_id).toBe(99);
+    expect(line!.need_id).toBe(OTHER_NEED);
     expect(line!.category).toBe("Tinned Tomatoes");
   });
 
@@ -834,7 +831,7 @@ describe("getLatestLineForItem", () => {
     seedLine(db, { id: 10, need_id: NEED, item: "Rice", category: "Rice", group_name: "Meal Food" });
 
     const line = await getLatestLineForItem(d1Session(db), "Rice");
-    expect(Object.keys(line!).sort()).toEqual(["category", "created", "foodbank_id", "group_name", "id", "item", "need_id", "type"]);
+    expect(Object.keys(line!).sort()).toEqual(["category", "created", "group_name", "id", "item", "need_id", "type"]);
   });
 });
 
@@ -844,7 +841,7 @@ describe("replaceNeedLines", () => {
   // the same shape upsertNeedLine took.
   const NEED_UUID = "11111111-2222-3333-4444-555555555555";
   const MODIFIED = "2026-09-11 16:45:00.000000";
-  const base = { needId: NEED, foodbankId: SALISBURY, needCreated: NEED_CREATED, needUuid: NEED_UUID, modified: MODIFIED };
+  const base = { needId: NEED, needCreated: NEED_CREATED, needUuid: NEED_UUID, modified: MODIFIED };
 
   // One line, the shape the route builds. Most tests below submit exactly
   // one, which under set semantics means "this need has exactly this line".
@@ -923,7 +920,6 @@ describe("replaceNeedLines", () => {
       {
         id: 1,
         need_id: NEED,
-        foodbank_id: SALISBURY,
         item: "Tinned Tomatoes",
         type: "need",
         category: "Tinned Tomatoes",
@@ -1006,7 +1002,7 @@ describe("replaceNeedLines", () => {
     await expect(save(d1Session(db), [one({ category: "" })])).rejects.toThrow("unknown item category: ");
 
     expect(allLines(db)).toEqual([
-      { id: 10, need_id: NEED, foodbank_id: SALISBURY, item: "Tinned Tomatoes", type: "need", category: "Tinned Tomatoes", group_name: "Meal Food", created: NEED_CREATED },
+      { id: 10, need_id: NEED, item: "Tinned Tomatoes", type: "need", category: "Tinned Tomatoes", group_name: "Meal Food", created: NEED_CREATED },
     ]);
     // Not even the prefetch ran: the guard is above it.
     expect(trips.batches).toBe(0);

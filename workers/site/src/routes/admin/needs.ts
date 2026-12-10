@@ -365,7 +365,7 @@ export async function adminNeedCategorise(c: Context<AppEnv>): Promise<Response>
     // setNeedCategorised's own pyNow() made it.
     await replaceNeedLines(
       db,
-      { needId: need.id, foodbankId: need.foodbank_id, needCreated: need.created, needUuid: need.need_id, modified: pyNow() },
+      { needId: need.id, needCreated: need.created, needUuid: need.need_id, modified: pyNow() },
       lines,
     );
     return c.redirect(`/admin/need/${need.need_id}/`, 302);

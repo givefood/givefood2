@@ -53,10 +53,9 @@ import { DatabaseSync } from "node:sqlite";
 // PARITY. givefood/utils/general.py:179-221 (get_translation /
 // translate_need) and givefood/models/needs.py:345-355
 // (FoodbankChangeTranslation) at /Users/jasoncartwright/Sites/foodcharity were
-// read directly for every Django claim below. Four real divergences are pinned
+// read directly for every Django claim below. Three real divergences are pinned
 // as the port behaves, each flagged in place: the HTTP method, the failure
-// mode of a non-200, the order of the delete relative to the API call, and a
-// NULL foodbank_id. No Python was executed for this file and nothing below
+// mode of a non-200, and the order of the delete relative to the API call. No Python was executed for this file and nothing below
 // claims otherwise -- the citations are line references, read.
 //
 // REVIEWED by mutation, 2026-09-08: 46 mutants were applied to a COPY of the
@@ -208,7 +207,6 @@ let errors: unknown[][];
 const DJANGO_NOW = "2026-09-05 19:28:08.853000";
 
 const SALISBURY = 22;
-const DUNDEE = 23;
 const NEED = 501;
 const OTHER_NEED = 502;
 
@@ -225,8 +223,8 @@ function seedFoodbank(seed: FoodbankSeed = {}): void {
     `INSERT INTO foodbank (
        id, uuid, name, slug, address, postcode, country, lat_lng,
        charity_just_foodbank, contact_email, url, shopping_list_url,
-       address_is_administrative, is_closed, no_locations, days_between_needs, created, modified
-     ) VALUES (?, ?, ?, ?, '1 Bemerton Heath', 'SP2 9DY', 'England', '51.0688,-1.7945', 0, 'info@example.test', 'https://example.test/', 'https://example.test/need/', 0, 0, 0, 14, ?, ?)`,
+       address_is_administrative, is_closed, days_between_needs, created, modified
+     ) VALUES (?, ?, ?, ?, '1 Bemerton Heath', 'SP2 9DY', 'England', '51.0688,-1.7945', 0, 'info@example.test', 'https://example.test/', 'https://example.test/need/', 0, 0, 14, ?, ?)`,
   ).run(seed.id ?? SALISBURY, `uuid-${seed.slug ?? "salisbury"}`, seed.name ?? "Salisbury Foodbank", seed.slug ?? "salisbury", DJANGO_NOW, DJANGO_NOW);
 }
 
@@ -261,20 +259,18 @@ function seedNeed(seed: NeedSeed = {}): void {
 interface TranslationRow {
   id: number;
   need_id: number;
-  foodbank_id: number | null;
   language: string;
   change_text: string | null;
   excess_change_text: string | null;
 }
 
 function translations(): TranslationRow[] {
-  return db.prepare("SELECT id, need_id, foodbank_id, language, change_text, excess_change_text FROM foodbankchangetranslation ORDER BY id").all() as unknown as TranslationRow[];
+  return db.prepare("SELECT id, need_id, language, change_text, excess_change_text FROM foodbankchangetranslation ORDER BY id").all() as unknown as TranslationRow[];
 }
 
-function seedTranslation(row: { needId: number; language: string; changeText: string | null; excessChangeText?: string | null; foodbankId?: number | null }): void {
-  db.prepare("INSERT INTO foodbankchangetranslation (need_id, foodbank_id, language, change_text, excess_change_text) VALUES (?, ?, ?, ?, ?)").run(
+function seedTranslation(row: { needId: number; language: string; changeText: string | null; excessChangeText?: string | null }): void {
+  db.prepare("INSERT INTO foodbankchangetranslation (need_id, language, change_text, excess_change_text) VALUES (?, ?, ?, ?)").run(
     row.needId,
-    row.foodbankId === undefined ? SALISBURY : row.foodbankId,
     row.language,
     row.changeText,
     row.excessChangeText === undefined ? null : row.excessChangeText,
@@ -379,7 +375,6 @@ describe("a need with change text only", () => {
       {
         id: 1,
         need_id: NEED,
-        foodbank_id: SALISBURY,
         language: "cy",
         change_text: "[cy] Beans, Soup, Nappies",
         // No excess text on the need, so no second call and a NULL column --
@@ -478,7 +473,7 @@ describe("a need that also has excess text", () => {
     expect(fetchCalls.map((call) => call.params.get("q"))).toEqual(["Beans, Soup, Nappies", "Pasta, Rice"]);
     expect(fetchCalls.map((call) => call.params.get("target"))).toEqual(["ga", "ga"]);
     expect(translations()).toEqual([
-      { id: 1, need_id: NEED, foodbank_id: SALISBURY, language: "ga", change_text: "[ga] Beans, Soup, Nappies", excess_change_text: "[ga] Pasta, Rice" },
+      { id: 1, need_id: NEED, language: "ga", change_text: "[ga] Beans, Soup, Nappies", excess_change_text: "[ga] Pasta, Rice" },
     ]);
   });
 
@@ -566,7 +561,7 @@ describe("the response Google returns", () => {
 
     await handleTranslateNeed(message(), env);
 
-    expect(translations()).toEqual([{ id: 1, need_id: NEED, foodbank_id: SALISBURY, language: "cy", change_text: null, excess_change_text: null }]);
+    expect(translations()).toEqual([{ id: 1, need_id: NEED, language: "cy", change_text: null, excess_change_text: null }]);
   });
 
   it("stores NULL when the translations array is empty", async () => {
@@ -711,43 +706,21 @@ describe("the need row it works from", () => {
 
     expect(fetchCalls[0]!.params.get("q")).toBe("the wrong need");
     expect(translations()).toEqual([
-      { id: 1, need_id: OTHER_NEED, foodbank_id: SALISBURY, language: "cy", change_text: "[cy] the wrong need", excess_change_text: null },
+      { id: 1, need_id: OTHER_NEED, language: "cy", change_text: "[cy] the wrong need", excess_change_text: null },
     ]);
   });
 
-  // foodbank_id is copied off the NEED row -- the message does not carry one.
-  // Django reaches the same value through `self.foodbank = self.need.foodbank`
-  // in FoodbankChangeTranslation.save() (needs.py:353-355). A wrong value here
-  // is invisible: every read path in this app filters on (language, need_id)
-  // and never on foodbank_id, so the column is denormalised bookkeeping that
-  // only an analyst would ever notice being wrong.
-  it("copies foodbank_id from the need row", async () => {
-    seedFoodbank();
-    seedFoodbank({ id: DUNDEE, slug: "dundee", name: "Dundee Foodbank" });
-    seedNeed({ foodbankId: DUNDEE });
-
-    await handleTranslateNeed(message(), env);
-
-    expect(translations()[0]!.foodbank_id).toBe(DUNDEE);
-  });
-
-  // A DELIBERATE DIVERGENCE, pinned rather than wished away. foodbankchange
-  // .foodbank_id is nullable in D1 (0001_core.sql:112) and the port writes the
-  // NULL straight through. Django cannot reach this state: its
-  // FoodbankChangeTranslation.foodbank is a non-null FK, so
-  // `self.foodbank = self.need.foodbank` with a food-bank-less need raises
-  // IntegrityError and no row is written at all. The port silently writes a
-  // half-orphaned row instead.
-  //
+  // A need with no food bank still gets its translation: the row carries no
+  // food bank of its own (migration 0028), so there is nothing to refuse.
   // In practice the admin refuses to publish a need with no food bank
   // ("Cannot publish a need with no food bank set", routes/admin/needs.ts:186),
   // so nothing enqueues one today -- this is what a manual enqueue would do.
-  it("writes a NULL foodbank_id for a need with no food bank, where Django would refuse the row", async () => {
+  it("writes the translation for a need with no food bank", async () => {
     seedNeed({ foodbankId: null });
 
     await handleTranslateNeed(message(), env);
 
-    expect(translations()).toEqual([{ id: 1, need_id: NEED, foodbank_id: null, language: "cy", change_text: "[cy] Beans, Soup, Nappies", excess_change_text: null }]);
+    expect(translations()).toEqual([{ id: 1, need_id: NEED, language: "cy", change_text: "[cy] Beans, Soup, Nappies", excess_change_text: null }]);
   });
 
   // No `published` guard anywhere in this module. Django only ever enqueues on
@@ -765,7 +738,7 @@ describe("the need row it works from", () => {
     // The whole row, not a count: "one row exists" would still hold for a
     // version that wrote an empty or half-filled row for an unpublished need.
     expect(translations()).toEqual([
-      { id: 1, need_id: NEED, foodbank_id: SALISBURY, language: "cy", change_text: "[cy] Beans, Soup, Nappies", excess_change_text: null },
+      { id: 1, need_id: NEED, language: "cy", change_text: "[cy] Beans, Soup, Nappies", excess_change_text: null },
     ]);
   });
 
@@ -867,7 +840,7 @@ describe("when a translation already exists", () => {
     // left, and SQLite reuses the lowest free one (0006_need_translations.sql
     // declares a plain `id INTEGER PRIMARY KEY`, not AUTOINCREMENT). Asserted
     // as it behaves so the row identity is not silently assumed to be stable.
-    expect(translations()).toEqual([{ id: 1, need_id: NEED, foodbank_id: SALISBURY, language: "cy", change_text: "[cy] Beans, Soup, Nappies", excess_change_text: null }]);
+    expect(translations()).toEqual([{ id: 1, need_id: NEED, language: "cy", change_text: "[cy] Beans, Soup, Nappies", excess_change_text: null }]);
   });
 
   // A previously-stored excess translation must not survive into a need that no
@@ -933,7 +906,7 @@ describe("when Google fails", () => {
 
     await expect(handleTranslateNeed(message(), env)).rejects.toThrow(/Google Translate API failed: 500/);
 
-    expect(translations()).toEqual([{ id: 1, need_id: NEED, foodbank_id: SALISBURY, language: "cy", change_text: "yesterday's good Welsh", excess_change_text: null }]);
+    expect(translations()).toEqual([{ id: 1, need_id: NEED, language: "cy", change_text: "yesterday's good Welsh", excess_change_text: null }]);
   });
 
   // A 200 with an HTML body -- a captive portal, a Google error page, an
@@ -1038,7 +1011,7 @@ describe("when D1 fails", () => {
 
     await expect(handleTranslateNeed(message(), env)).rejects.toThrow("D1_ERROR: Network connection lost");
 
-    expect(translations()).toEqual([{ id: 1, need_id: NEED, foodbank_id: SALISBURY, language: "cy", change_text: "yesterday's good Welsh", excess_change_text: null }]);
+    expect(translations()).toEqual([{ id: 1, need_id: NEED, language: "cy", change_text: "yesterday's good Welsh", excess_change_text: null }]);
   });
 });
 
@@ -1085,7 +1058,7 @@ describe("a malformed message", () => {
     await handleTranslateNeed({ type: "media-backfill", needId: NEED, language: "cy" } as unknown as TranslateNeedMessage, env);
 
     expect(translations()).toEqual([
-      { id: 1, need_id: NEED, foodbank_id: SALISBURY, language: "cy", change_text: "[cy] Beans, Soup, Nappies", excess_change_text: null },
+      { id: 1, need_id: NEED, language: "cy", change_text: "[cy] Beans, Soup, Nappies", excess_change_text: null },
     ]);
   });
 });

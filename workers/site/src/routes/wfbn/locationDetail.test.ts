@@ -257,7 +257,7 @@ function seedNeed(o: { id: number; foodbankId: number; changeText: string; exces
 
 function seedTranslation(o: { id: number; needId: number; language: string; changeText: string | null; excess?: string | null }): void {
   db.prepare(
-    "INSERT INTO foodbankchangetranslation (id, need_id, foodbank_id, language, change_text, excess_change_text) VALUES (?, ?, 1, ?, ?, ?)",
+    "INSERT INTO foodbankchangetranslation (id, need_id, language, change_text, excess_change_text) VALUES (?, ?, ?, ?, ?)",
   ).run(o.id, o.needId, o.language, o.changeText, o.excess ?? null);
 }
 
