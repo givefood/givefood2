@@ -41,7 +41,7 @@ msgstr "Dumpaichean"
 #: gfwfbn/templates/wfbn/foodbank/updates.html:40
 #: givefood/templates/public/page.html:56
 msgid "Home"
-msgstr "Dachaidh"
+msgstr "Dachaigh"
 
 #: gfdumps/templates/gfdumps/dumps.html:67
 msgid "Date"
@@ -61,7 +61,7 @@ msgstr "As ùire"
 
 #: gfwfbn/templates/wfbn/constituency/constituency.html:43
 msgid "Constituencies"
-msgstr "Sgìrean-taghaidh"
+msgstr "Roinnean-pàrlamaid"
 
 #: gfwfbn/templates/wfbn/constituency/constituency.html:48
 #, python-format
@@ -71,11 +71,11 @@ msgstr "Bancaichean bìdh ann an %(constituency_name)s"
 #: gfwfbn/templates/wfbn/constituency/constituency.html:58
 #, python-format
 msgid "%(constituency_name)s constituency is represented by"
-msgstr "Tha roinn-pàrlamaid %(constituency_name)s air a riochdachadh le"
+msgstr "Tha roinn-phàrlamaid %(constituency_name)s air a riochdachadh le"
 
 #: gfwfbn/templates/wfbn/constituency/constituency.html:60
 msgid "who is the Speaker of the House of Commons."
-msgstr "a tha na Cheann-suidhe air Taigh nan Cumantan."
+msgstr "a tha na Neach-labhairt aig Taigh nan Cumantan."
 
 #: gfwfbn/templates/wfbn/constituency/constituency.html:62
 #, python-format
@@ -92,8 +92,8 @@ msgid ""
 "The following food banks operate in the %(constituency_name)s constituency. "
 "Here is what they are requesting to have donated."
 msgstr ""
-"Tha na bancaichean bìdh a leanas ag obair ann an roinn-pàrlamaid "
-"%(constituency_name)s. Seo na tha iad ag iarraidh a thoirt seachad."
+"Tha na bancaichean bìdh a leanas ag obair ann an roinn-phàrlamaid "
+"%(constituency_name)s. Seo na tha a dhìth orra."
 
 #: gfwfbn/templates/wfbn/constituency/constituency.html:75
 #, python-format
@@ -117,7 +117,7 @@ msgstr "Post-d"
 #: gfwfbn/templates/wfbn/constituency/constituency.html:90
 #: gfwfbn/templates/wfbn/index.html:121 gfwfbn/templates/wfbn/index.html:221
 msgid "Check the food bank's "
-msgstr "Thoir sùil air a’ bhanca-bìdh"
+msgstr "Thoir sùil air a’ bhanca bìdh"
 
 #: gfwfbn/templates/wfbn/constituency/constituency.html:91
 #: gfwfbn/templates/wfbn/index.html:122 gfwfbn/templates/wfbn/index.html:222
@@ -131,7 +131,7 @@ msgstr "airson na tha a dhìth orra"
 
 #: gfwfbn/templates/wfbn/constituency/constituency.html:111
 msgid "Nearby Constituencies"
-msgstr "Sgìrean-taghaidh faisg air làimh"
+msgstr "Roinnean-pàrlamaid faisg air làimh"
 
 #: gfwfbn/templates/wfbn/constituency/index.html:32
 #: gfwfbn/templates/wfbn/constituency/index.html:36
@@ -144,7 +144,7 @@ msgid ""
 "donate or take action."
 msgstr ""
 "Faigh a-mach dè na bancaichean bìdh a tha ag obair anns an roinn-phàrlamaid "
-"agad, agus an uairsin thoir seachad no cuir an gnìomh."
+"agad, agus an uairsin thoir tabhartas no dèan rudeigin mu dheidhinn."
 
 #: gfwfbn/templates/wfbn/constituency/index.html:46
 msgid "Sorry, we didn't recognise this postcode. Could you try again?"
@@ -165,7 +165,7 @@ msgstr "Còd-puist"
 #: givefood/templates/public/country.html:43
 #: givefood/templates/public/index.html:39
 msgid "Go"
-msgstr "Rachaibh"
+msgstr "Lorg"
 
 #: gfwfbn/templates/wfbn/foodbank/charity.html:23
 #: gfwfbn/templates/wfbn/foodbank/charity.html:43
@@ -177,12 +177,12 @@ msgstr "Carthannas"
 #: gfwfbn/templates/wfbn/foodbank/charity.html:57
 #, python-format
 msgid "%(name)s is a registered charity."
-msgstr "Tha %(name)s na charthannais chlàraichte."
+msgstr "Tha %(name)s na charthannas clàraichte."
 
 #: gfwfbn/templates/wfbn/foodbank/charity.html:57
 #, python-format
 msgid "%(name)s operates under a registered charity."
-msgstr "Tha %(name)s ag obair fo charthannais chlàraichte."
+msgstr "Tha %(name)s ag obair fo sgèith carthannais chlàraichte."
 
 #: gfwfbn/templates/wfbn/foodbank/charity.html:59
 msgid "Charity name"
@@ -249,13 +249,13 @@ msgstr ""
 
 #: gfwfbn/templates/wfbn/foodbank/donationpoint.html:67
 msgid "Here they are requesting to have donated..."
-msgstr "An seo tha iad ag iarraidh gun toir iad seachad..."
+msgstr "Seo na tha a dhìth orra..."
 
 #: gfwfbn/templates/wfbn/foodbank/donationpoint.html:75
 #: gfwfbn/templates/wfbn/foodbank/index.html:78
 #: gfwfbn/templates/wfbn/foodbank/location.html:77
 msgid "They don't need any more"
-msgstr "Chan fheum iad tuilleadh"
+msgstr "Tha gu leòr aca"
 
 #: gfwfbn/templates/wfbn/foodbank/donationpoint.html:81
 msgid "Opening hours"
@@ -263,19 +263,19 @@ msgstr "Uairean fosglaidh"
 
 #: gfwfbn/templates/wfbn/foodbank/donationpoint.html:91
 msgid "Only accepts in-store purchases as donations"
-msgstr "Chan eil e a’ gabhail ach ri ceannach in-stòr mar thabhartasan"
+msgstr "Cha ghabh iad ach nithean a chaidh a cheannach sa bhùth fhèin"
 
 #: gfwfbn/templates/wfbn/foodbank/donationpoint.html:92
 msgid ""
 "Although, sometimes you can add items marked as not from the store. Best to "
 "check."
 msgstr ""
-"Ged, uaireannan faodaidh tu rudan a chomharrachadh mar nach eil bhon stòr. "
-"As fheàrr a sgrùdadh."
+"Ach uaireannan faodaidh tu nithean nach deach a cheannach sa bhùth a chur "
+"ris. B’ fheàrr faighneachd an toiseach."
 
 #: gfwfbn/templates/wfbn/foodbank/donationpoint.html:97
 msgid "Wheelchair accessible"
-msgstr "Ruigsinneachd cathair-cuibhle"
+msgstr "Freagarrach do chathraichean-cuibhle"
 
 #: gfwfbn/templates/wfbn/foodbank/donationpoint.html:123
 #: gfwfbn/templates/wfbn/foodbank/index.html:140
@@ -292,14 +292,14 @@ msgstr "Faodaidh uairean a bhith eadar-dhealaichte air sgàth"
 #: gfwfbn/templates/wfbn/foodbank/donationpoints.html:58
 #: gfwfbn/templates/wfbn/foodbank/locations.html:61
 msgid "Main"
-msgstr "Prìomh"
+msgstr "Prìomh sheòladh"
 
 #: gfwfbn/templates/wfbn/foodbank/donationpoints.html:66
 #: gfwfbn/templates/wfbn/foodbank/index.html:152
 #: gfwfbn/templates/wfbn/foodbank/location.html:142
 #: gfwfbn/templates/wfbn/foodbank/locations.html:70
 msgid "Delivery"
-msgstr "Lìbhrigeadh"
+msgstr "Seòladh lìbhrigidh"
 
 #: gfwfbn/templates/wfbn/foodbank/includes/charitynetwork.html:6
 #, python-format
@@ -307,7 +307,7 @@ msgid ""
 "Charity Registration <a href=\"%(charity_url)s\" "
 "id=\"charity_link\">%(charity_number)s</a>"
 msgstr ""
-"Clàradh Carthannais <a href=\"%(charity_url)s\" "
+"Àireamh carthannais <a href=\"%(charity_url)s\" "
 "id=\"charity_link\">%(charity_number)s</a>"
 
 #: gfwfbn/templates/wfbn/foodbank/includes/charitynetwork.html:8
@@ -325,7 +325,7 @@ msgstr "na charthannas clàraichte ann an Sasainn &amp; Chuimrigh"
 #: givefood/templates/public/index.html:50
 #: givefood/templates/public/page.html:61
 msgid "Donate"
-msgstr "Thoir seachad"
+msgstr "Thoir tabhartas"
 
 #: gfwfbn/templates/wfbn/foodbank/includes/ctas.html:6
 msgid "Food, money or your time"
@@ -333,7 +333,7 @@ msgstr "Biadh, airgead no an ùine agad"
 
 #: gfwfbn/templates/wfbn/foodbank/includes/ctas.html:12
 msgid "Donate using "
-msgstr "Thoir seachad a ‘cleachdadh "
+msgstr "Thoir tabhartas a’ cleachdadh "
 
 #: gfwfbn/templates/wfbn/foodbank/includes/menu.html:4
 msgid "Details"
@@ -400,9 +400,7 @@ msgstr ""
 
 #: gfwfbn/templates/wfbn/foodbank/includes/subscribe.html:37
 msgid "Have this web browser notify when the shopping list changes"
-msgstr ""
-"Thoir air a’ bhrabhsair lìn seo fios a chur nuair a dh’atharraicheas an "
-"liosta bhùthan"
+msgstr "Faigh fios sa bhrabhsair seo nuair a dh’atharraicheas an liosta-bhùtha"
 
 #: gfwfbn/templates/wfbn/foodbank/includes/subscribe.html:39
 msgid "Get browser notifications"
@@ -414,7 +412,7 @@ msgstr "Duilich, dh’fhàillig an sgrùdadh tèarainteachd. Feuch ris a-rithist
 
 #: gfwfbn/templates/wfbn/foodbank/includes/subscribe.html:47
 msgid "Get updates on this shopping list via email"
-msgstr "Faigh ùrachaidhean air an liosta bhùthan seo tro phost-d"
+msgstr "Faigh ùrachaidhean air an liosta-bhùtha seo tro phost-d"
 
 #: gfwfbn/templates/wfbn/foodbank/includes/subscribe.html:52
 msgid "Email address"
@@ -434,7 +432,7 @@ msgstr ""
 
 #: gfwfbn/templates/wfbn/foodbank/includes/subscribe.html:65
 msgid "Get updates on this shopping list via WhatsApp"
-msgstr "Faigh ùrachaidhean air an liosta bhùthan seo tro WhatsApp"
+msgstr "Faigh ùrachaidhean air an liosta-bhùtha seo tro WhatsApp"
 
 #: gfwfbn/templates/wfbn/foodbank/includes/subscribe.html:66
 msgid "Get WhatsApp updates"
@@ -443,7 +441,7 @@ msgstr "Faigh ùrachaidhean WhatsApp"
 #: gfwfbn/templates/wfbn/foodbank/index.html:70
 msgid "You can find out what is needed on the food bank's Facebook page:"
 msgstr ""
-"Gheibh sibh a-mach dè a tha a dhìth air duilleag Facebook a’ bhanca-bìdh:"
+"Gheibh thu a-mach dè a tha a dhìth air duilleag Facebook a’ bhanca bìdh:"
 
 #: gfwfbn/templates/wfbn/foodbank/index.html:73
 msgid "is currently requesting the following items to be donated:"
@@ -470,7 +468,7 @@ msgstr "Gabhaidh an t-ionad seo tabhartasan"
 #: gfwfbn/templates/wfbn/foodbank/location.html:84
 #: gfwfbn/templates/wfbn/foodbank/location.html:95
 msgid "Mobile food bank location"
-msgstr "Àite banca bìdh gluasadach"
+msgstr "Àite airson banca bìdh gluasadach"
 
 #: gfwfbn/templates/wfbn/foodbank/nearby.html:65
 #: gfwfbn/templates/wfbn/foodbank/nearby.html:67
@@ -492,13 +490,13 @@ msgid ""
 "This food bank isn't requesting anything, but may appreciate other support "
 "like a financial donation or volunteers. Please contact them to find out."
 msgstr ""
-"Chan eil am banc bìdh seo ag iarraidh dad, ach dh'fhaodadh iad taic eile a "
-"mheas mar thabhartas airgid no luchd-obrach saor-thoileach. Cuir fios thuca "
-"airson faighinn a-mach."
+"Chan eil am banca bìdh seo ag iarraidh dad, ach dh’fhaodadh gum biodh iad "
+"taingeil airson taic eile, leithid tabhartas airgid no saor-thoilich. Cuir "
+"fios thuca airson faighinn a-mach."
 
 #: gfwfbn/templates/wfbn/index.html:10
 msgid "What Food Banks Need"
-msgstr "Na tha a dhìth air Bancaichean Bidhe"
+msgstr "Na tha a dhìth air bancaichean bìdh"
 
 #: gfwfbn/templates/wfbn/index.html:11 gfwfbn/templates/wfbn/index.html:12
 #: givefood/views.py:736
@@ -506,8 +504,8 @@ msgid ""
 "Use Give Food's tool to find what food banks near you are requesting to have "
 "donated"
 msgstr ""
-"Cleachd inneal Give Food gus faighinn a-mach dè na bancaichean bìdh faisg "
-"ort a tha ag iarraidh a thoirt seachad"
+"Cleachd inneal Give Food gus faighinn a-mach dè tha a dhìth air bancaichean "
+"bìdh faisg ort"
 
 #: gfwfbn/templates/wfbn/index.html:14
 msgid "Map of UK food banks"
@@ -515,7 +513,7 @@ msgstr "Mapa de bhancaichean bìdh na RA"
 
 #: gfwfbn/templates/wfbn/index.html:32 gfwfbn/templates/wfbn/index.html:40
 msgid "Find Food Banks To Help"
-msgstr "Lorg Bancaichean Bidhe airson Cuideachadh"
+msgstr "Lorg bancaichean bìdh airson an cuideachadh"
 
 #: gfwfbn/templates/wfbn/index.html:35 gfwfbn/templates/wfbn/index.html:38
 msgid "food banks"
@@ -535,7 +533,7 @@ msgstr "Còd-puist no baile"
 
 #: gfwfbn/templates/wfbn/index.html:62 givefood/templates/public/index.html:37
 msgid "e.g. EX4 6PX or Sheffield"
-msgstr "e.g. EH12 5PJ no Glasgow"
+msgstr "m.e. EH12 5PJ no Glasgow"
 
 #: gfwfbn/templates/wfbn/index.html:67
 #, python-format
@@ -549,8 +547,8 @@ msgid ""
 "by donating or volunteering."
 msgstr ""
 "Lorg banca bìdh faisg air %(location)s, faic dè a tha a dhìth orra agus mar "
-"as urrainn dhut cuideachadh le bhith a' toirt tabhartas no a' dèanamh saor-"
-"thoileach."
+"as urrainn dhut cuideachadh le bhith a' toirt tabhartas no a' dèanamh obair "
+"shaor-thoileach."
 
 #: gfwfbn/templates/wfbn/index.html:72
 msgid "Sorry, we couldn't use that location. Is it inside the United Kingdom?"
@@ -624,7 +622,7 @@ msgstr "Tomàtoan tiona"
 #: givefood/const/item_types.py:30 givefood/const/item_types.py:31
 #: givefood/const/item_types.py:32
 msgid "Meal Food"
-msgstr "Biadh bìdh"
+msgstr "Biadh airson thràthan"
 
 #: givefood/const/item_types.py:5
 msgid "Tinned Meat"
@@ -632,7 +630,7 @@ msgstr "Feòil tiona"
 
 #: givefood/const/item_types.py:6
 msgid "Tinned Vegetarian"
-msgstr "Glasraich tiona"
+msgstr "Biadh feòil-sheachnach ann an tiona"
 
 #: givefood/const/item_types.py:7
 msgid "Tinned Pasta"
@@ -649,7 +647,7 @@ msgstr "Greim-bìdh"
 
 #: givefood/const/item_types.py:9
 msgid "Cereal"
-msgstr "Gràn-bìdh"
+msgstr "Gràn bracaist"
 
 #: givefood/const/item_types.py:10
 msgid "Tinned Fruit"
@@ -671,7 +669,7 @@ msgstr "Sùgh measan"
 
 #: givefood/const/item_types.py:13
 msgid "Squash"
-msgstr "Sùgh làidir"
+msgstr "Sùgh dùmhail"
 
 #: givefood/const/item_types.py:14
 msgid "Condiment"
@@ -701,7 +699,7 @@ msgstr "Brot"
 
 #: givefood/const/item_types.py:19
 msgid "Crisps"
-msgstr "Criosp"
+msgstr "Criospaichean"
 
 #: givefood/const/item_types.py:20
 msgid "Biscuits"
@@ -741,7 +739,7 @@ msgstr "Siùcar"
 
 #: givefood/const/item_types.py:29
 msgid "Spread"
-msgstr "Sgaoileadh"
+msgstr "Stuth-sgaoilidh"
 
 #: givefood/const/item_types.py:30
 msgid "Vegetable"
@@ -749,7 +747,7 @@ msgstr "Glasraich"
 
 #: givefood/const/item_types.py:31
 msgid "Instant Mash"
-msgstr "Pronnadh grad"
+msgstr "Buntàta pronn grad"
 
 #: givefood/const/item_types.py:32
 msgid "Dessert"
@@ -766,7 +764,7 @@ msgstr "Glanadh"
 
 #: givefood/const/item_types.py:34
 msgid "Toilet Roll"
-msgstr "Pàipear-taighe"
+msgstr "Rola-toidhleit"
 
 #: givefood/const/item_types.py:34 givefood/const/item_types.py:35
 #: givefood/const/item_types.py:36 givefood/const/item_types.py:37
@@ -777,11 +775,11 @@ msgstr "Stuthan ionnlaid"
 
 #: givefood/const/item_types.py:35
 msgid "Shower Gel"
-msgstr "Geal frasaidh"
+msgstr "Gèl frasaidh"
 
 #: givefood/const/item_types.py:36
 msgid "Shampoo"
-msgstr "Sùbh-falt"
+msgstr "Seampù"
 
 #: givefood/const/item_types.py:37
 msgid "Soap"
@@ -789,7 +787,7 @@ msgstr "Siabann"
 
 #: givefood/const/item_types.py:38
 msgid "Dental"
-msgstr "Deudach"
+msgstr "Stuthan fhiaclan"
 
 #: givefood/const/item_types.py:39
 msgid "Deodorant"
@@ -822,11 +820,11 @@ msgstr "Badagan"
 
 #: givefood/const/item_types.py:45
 msgid "Wipes"
-msgstr "Suathan"
+msgstr "Pìosan-suathaidh fliuch"
 
 #: givefood/const/item_types.py:46
 msgid "Kitchen Roll"
-msgstr "Rola cidsin"
+msgstr "Pàipear cidsin"
 
 #: givefood/const/item_types.py:47
 msgid "Household Supplies"
@@ -882,7 +880,7 @@ msgstr "Duilleag-dhachaigh"
 #: givefood/templates/403.html:29 givefood/templates/404.html:29
 #: givefood/templates/500.html:29
 msgid "Find what food banks need"
-msgstr "Faigh a-mach dè a dh’ fheumas bancaichean bìdh"
+msgstr "Faigh a-mach dè a dh’fheumas bancaichean bìdh"
 
 #: givefood/templates/404.html:4 givefood/templates/404.html:19
 msgid "404 - Not Found"
@@ -898,7 +896,7 @@ msgstr ""
 
 #: givefood/templates/500.html:4 givefood/templates/500.html:19
 msgid "500 - Internal Server Error"
-msgstr "500 - Mearachd Frithealaiche a-staigh"
+msgstr "500 - Mearachd an fhrithealaiche"
 
 #: givefood/templates/public/about_us.html:5
 #: givefood/templates/public/about_us.html:23
@@ -963,36 +961,38 @@ msgstr ""
 "                <p>’S e carthannas san RA a th’ ann an Give Food a bhios a’ "
 "cleachdadh dàta gus mì-thèarainteachd bìdh ionadail agus structarail a "
 "shoilleireachadh, agus an uairsin a’ toirt seachad innealan gus cuideachadh "
-"le bhith ga lughdachadh.</p><p> Bidh sinn a’ ruith an aon <a href=\"/needs/"
-"\">stòr-dàta poblach nàiseanta de bhancaichean bìdh</a> , a’ cumail sùil ann "
-"an àm fìor air na tha iad ag iarraidh a thoirt seachad.</p><p> Le bhith ag "
-"obair le raon farsaing de bhuidhnean poblach is prìobhaideach, nam measg "
-"mòran charthannais eile, bidh sinn a’ roinn ar dàta le milleanan de luchd-"
-"cleachdaidh gach bliadhna, a’ cuideachadh dhaoine gus ionnsachadh mu "
-"adhbharan bochdainn bìdh agus a dhol an sàs annta.</p><p> Thàinig sinn gu "
-"bhith nar <a href=\"https://opencharities.uk/ew/1188192\">carthannas</a> san "
-"Gearran 2020, dìreach seachdainean mus deach an RA a-steach do ghlasadh-"
-"sluaigh COVID-19, agus bhon uairsin tha sinn air a bhith ag obair le ceudan "
-"de bhuidhnean ionadail a tha a’ lughdachadh mì-thèarainteachd bìdh a’ "
+"le bhith ga lughdachadh.</p><p> Bidh sinn a’ ruith an aon <a "
+"href=\"/needs/\">stòr-dàta poblach nàiseanta de bhancaichean bìdh</a> , a’ "
+"cumail sùil ann an àm fìor air na tha iad ag iarraidh a thoirt "
+"seachad.</p><p> Le bhith ag obair le raon farsaing de bhuidhnean poblach is "
+"prìobhaideach, nam measg mòran charthannais eile, bidh sinn a’ roinn ar "
+"dàta le milleanan de luchd-cleachdaidh gach bliadhna, a’ cuideachadh "
+"dhaoine gus ionnsachadh mu adhbharan bochdainn bìdh agus a dhol an sàs "
+"annta.</p><p> Thàinig sinn gu bhith nar <a "
+"href=\"https://opencharities.uk/ew/1188192\">carthannas</a> sa Ghearran "
+"2020, dìreach seachdainean mus deach an RA a-steach do ghlasadh-sluaigh "
+"COVID-19, agus bhon uairsin tha sinn air a bhith ag obair le ceudan de "
+"bhuidhnean ionadail a tha a’ lughdachadh mì-thèarainteachd bìdh a’ "
 "lìbhrigeadh ceudan tunna de stuthan a tha riatanach.</p><p> Mar eisimpleir, "
-"rè a’ ghalair lèir-sgaoilte lìbhrig sinn <a href=\"/2020/#ppe-"
-"supplies\">1.2m nì de PPE</a> gus cuideachadh le bhith a’ cumail bancaichean "
-"bìdh bho Penzance gu Lerwick cho sàbhailte sa ghabhas agus aig an aon àm a’ "
-"leantainn air adhart a’ toirt taic do na coimhearsnachdan aca.</p><p> Bidh "
-"sinn a’ cuideachadh a’ phobaill gus dèiligeadh ri mì-thèarainteachd bìdh le "
-"bhith a’ cleachdadh an dàta againn gus sealltainn dè na bancaichean bìdh a "
-"tha san sgìre-phàrlamaid aca, agus a’ toirt seachad <a href=\"/write/"
-"\">inneal airson post-d a chuir gu furasta chun Bhall Pàrlamaid aca</a> a’ "
-"faighneachd dè na ceumannan a tha iad a’ gabhail gus a leigheas.</p><p> Tha "
-"ar gnìomhachd fosgailte agus follaiseach, le cha mhòr a h-uile <a "
-"href=\"https://github.com/givefood/givefood2\">còd</a> is <a href=\"/api/"
-"\">dàta</a> làithreach is eachdraidheil againn air fhoillseachadh, a "
-"bharrachd air <a href=\"https://opencharities.uk/ew/"
-"1188192#finances\">cunntasan</a> agus <a href=\"/annual-reports/"
-"\">aithisgean bliadhnail</a> rim faicinn.</p><p> Na bi leisg fios a chur "
-"thugainn le molaidhean, beachdan, càineadh no brosnachadh sam bith.</p><p> "
-"<em>Urrasairean Thoir Biadh</em></p><p> <a "
-"href=\"mailto:mail@givefood.org.uk\">post@givefood.org.uk</a></p>\n"
+"rè a’ ghalair lèir-sgaoilte lìbhrig sinn <a "
+"href=\"/2020/#ppe-supplies\">1.2m nì de PPE</a> gus cuideachadh le bhith a’ "
+"cumail bancaichean bìdh bho Penzance gu Lerwick cho sàbhailte sa ghabhas "
+"agus aig an aon àm a’ leantainn air adhart a’ toirt taic do na "
+"coimhearsnachdan aca.</p><p> Bidh sinn a’ cuideachadh a’ phobaill gus "
+"dèiligeadh ri mì-thèarainteachd bìdh le bhith a’ cleachdadh an dàta againn "
+"gus sealltainn dè na bancaichean bìdh a tha san sgìre-phàrlamaid aca, agus "
+"a’ toirt seachad <a href=\"/write/\">inneal airson post-d a chur gu furasta "
+"chun Bhall Pàrlamaid aca</a> a’ faighneachd dè na ceumannan a tha iad a’ "
+"gabhail gus a leigheas.</p><p> Tha ar gnìomhachd fosgailte agus "
+"follaiseach, le cha mhòr a h-uile <a "
+"href=\"https://github.com/givefood/givefood2\">còd</a> is <a "
+"href=\"/api/\">dàta</a> làithreach is eachdraidheil againn air "
+"fhoillseachadh, a bharrachd air <a "
+"href=\"https://opencharities.uk/ew/1188192#finances\">cunntasan</a> agus <a "
+"href=\"/annual-reports/\">aithisgean bliadhnail</a> rim faicinn.</p><p> Na "
+"bi leisg fios a chur thugainn le molaidhean, beachdan, càineadh no "
+"brosnachadh sam bith.</p><p> <em>Urrasairean Give Food</em></p><p> <a "
+"href=\"mailto:mail@givefood.org.uk\">mail@givefood.org.uk</a></p>\n"
 "\n"
 "            "
 
@@ -1011,11 +1011,11 @@ msgstr "Ògmhios"
 
 #: givefood/templates/public/about_us.html:60
 msgid "Formed Give Food"
-msgstr "Air a chruthachadh Thoir Biadh"
+msgstr "Chaidh Give Food a stèidheachadh"
 
 #: givefood/templates/public/about_us.html:63
 msgid "Jan"
-msgstr "Iain"
+msgstr "Faoilleach"
 
 #: givefood/templates/public/about_us.html:64
 msgid "Released first <a href=\"/\">UK public database of food banks</a>"
@@ -1046,8 +1046,8 @@ msgid ""
 "Open sourced <a href=\"https://github.com/givefood/\">much of our code and "
 "versioned data</a>"
 msgstr ""
-"<a href=\"https://github.com/givefood/\">Mòran den chòd agus dàta "
-"dreachaichte againn</a> le stòr fosgailte"
+"Chuir sinn <a href=\"https://github.com/givefood/\">mòran den chòd is den "
+"dàta againn</a> ri fhaighinn mar stòr fosgailte"
 
 #: givefood/templates/public/about_us.html:75
 msgid "Oct"
@@ -1062,7 +1062,7 @@ msgid ""
 "Released our tool to allow the public to easily <a href=\"/write/\">email "
 "their MP about food insecurity</a>"
 msgstr ""
-"Leig sinn a-mach an inneal againn gus leigeil leis a’ phoball <a href=\"/"
+"Leig sinn a-mach an t-inneal againn gus leigeil leis a’ phoball <a href=\"/"
 "write/\">post-d a chur gu furasta chun BP aca mu mhì-thèarainteachd bìdh</a>"
 
 #: givefood/templates/public/about_us.html:83
@@ -1074,21 +1074,22 @@ msgstr "Samhain"
 #: givefood/templates/public/about_us.html:84
 msgid "Started monitoring food bank item excess in addition to shortages"
 msgstr ""
-"Thòisich iad a’ cumail sùil air cus stuthan banca-bìdh a bharrachd air "
-"gainnead"
+"Thòisich sinn a’ cumail sùil air cus stuthan aig bancaichean bìdh a "
+"bharrachd air gainnead"
 
 #: givefood/templates/public/about_us.html:87
 #: givefood/templates/public/about_us.html:99
 msgid "May"
-msgstr "A’ Chèitean"
+msgstr "Cèitean"
 
 #: givefood/templates/public/about_us.html:88
 msgid ""
 "Selected to be part of British Library's <a href=\"https://"
 "www.webarchive.org.uk/\">UK Web Archive</a>"
 msgstr ""
-"Air a thaghadh mar phàirt de <a href=\"https://www.webarchive.org.uk/"
-"\">Thasglann Lìn RA</a> Leabharlann Bhreatainn"
+"Air ar taghadh airson <a "
+"href=\"https://www.webarchive.org.uk/\">Tasglann-lìn na RA</a> aig "
+"Leabharlann Bhreatainn"
 
 #: givefood/templates/public/about_us.html:92
 msgid "First used AI to augment our data processing"
@@ -1107,7 +1108,7 @@ msgid ""
 "Rebuilt our email your MP tool to contact parliamentary candidates for the <a "
 "href=\"/2024/#general-election\">UK general election</a>"
 msgstr ""
-"Chaidh an inneal againn airson post-d a chur chun BP agad ath-thogail gus "
+"Chaidh an t-inneal againn airson post-d a chur chun BP agad ath-thogail gus "
 "fios a chur air tagraichean pàrlamaideach airson <a href=\"/2024/#general-"
 "election\">taghadh coitcheann na RA.</a>"
 
@@ -1135,7 +1136,7 @@ msgstr "<a href=\"/apps/\">Aplacaidean gluasadach</a> air an leigeil ma sgaoil"
 
 #: givefood/templates/public/about_us.html:116
 msgid "Website now available in 20 languages"
-msgstr "Làrach-lìn ri fhaighinn a-nis ann an 20 cànan"
+msgstr "An làrach-lìn ri fhaighinn a-nis ann an 20 cànan"
 
 #: templates/public/about_us.njk
 msgid "Made our 1,000th grocery delivery to a food bank"
@@ -1143,7 +1144,7 @@ msgstr "Rinn sinn an 1,000mh lìbhrigeadh grosaireachd againn gu banca bìdh"
 
 #: templates/public/about_us.njk
 msgid "Recorded our 25,000th food bank shopping list"
-msgstr "Chlàraich sinn an 25,000mh liosta-bhùthadh banca bìdh againn"
+msgstr "Chlàraich sinn an 25,000mh liosta-bhùtha banca bìdh againn"
 
 #: templates/public/about_us.njk
 msgid "Launched an <a href=\"/api/#mcp\">MCP server</a>"
@@ -1185,15 +1186,17 @@ msgstr "Ath-bhranndadh, ùrachadh, ath-sgrìobhadh &amp; seòrsachadh"
 
 #: givefood/templates/public/ar/index.html:34
 msgid "Write to your MP tool, surplus monitoring, data audits"
-msgstr "Sgrìobh chun inneal BP agad, sgrùdadh a bharrachd, sgrùdaidhean dàta"
+msgstr "Inneal ‘Sgrìobh chun BP agad’, sùil air cus stuthan, sgrùdaidhean dàta"
 
 #: givefood/templates/public/ar/index.html:37
 msgid "Data &amp; UX review, dashboards, charity reporting"
-msgstr "Dàta &amp; Lèirmheas UX, clàran-deasachaidh, aithris carthannais"
+msgstr "Lèirmheas dàta &amp; UX, deas-bhùird, aithris carthannais"
 
 #: givefood/templates/public/ar/index.html:40
 msgid "Pandemic response, becoming a charity, publishing our data"
-msgstr "Freagairt pandemic, a bhith na charthannas, a’ foillseachadh ar dàta"
+msgstr ""
+"Freagairt don ghalar lèir-sgaoilte, a bhith na charthannas, a’ "
+"foillseachadh ar dàta"
 
 #: givefood/templates/public/ar/index.html:43
 msgid "Initial deliveries, Christmas"
@@ -1203,7 +1206,7 @@ msgstr "Lìbhrigeadh tùsail, Nollaig"
 #: givefood/templates/public/colophon.html:19
 #: givefood/templates/public/page.html:63
 msgid "Colophon"
-msgstr "Colophon"
+msgstr "Colofon"
 
 #: givefood/templates/public/country.html:9
 #, python-format
@@ -1211,7 +1214,7 @@ msgid ""
 "Find food banks in %(country)s, see what they need and how you can help by "
 "donating or volunteering."
 msgstr ""
-"Lorg bancaichean bìdh ann an %(country)s, faic dè a dh’ fheumas iad agus mar "
+"Lorg bancaichean bìdh ann an %(country)s, faic dè a dh’fheumas iad agus mar "
 "as urrainn dhut cuideachadh le bhith a’ toirt seachad tabhartasan no obair "
 "shaor-thoileach."
 
@@ -1247,11 +1250,11 @@ msgstr "Air ùrachadh o chionn ghoirid"
 #: givefood/templates/public/country.html:62
 #: givefood/templates/public/index.html:62
 msgid "Most viewed this week"
-msgstr "Air fhaicinn as motha an t-seachdain seo"
+msgstr "As motha a chaidh fhaicinn an t-seachdain seo"
 
 #: givefood/templates/public/donate.html:27
 msgid "To"
-msgstr "Gu"
+msgstr "Do"
 
 #: givefood/templates/public/donate.html:28
 msgid ""
@@ -1264,20 +1267,20 @@ msgstr ""
 
 #: givefood/templates/public/donate.html:29
 msgid "Donate using CAF Donate"
-msgstr "Thoir seachad a’ cleachdadh CAF Donate"
+msgstr "Thoir tabhartas a’ cleachdadh CAF Donate"
 
 #: givefood/templates/public/donate.html:32
 msgid "To a food bank"
-msgstr "Gu banca bìdh"
+msgstr "Do bhanca bìdh"
 
 #: givefood/templates/public/donate.html:33
 msgid ""
 "Use our tool to find a local food bank and see what they need. Then donate "
 "food, household supplies, toiletries, money or your time."
 msgstr ""
-"Cleachd an inneal againn gus banca bìdh ionadail a lorg agus faicinn dè a "
+"Cleachd an t-inneal againn gus banca bìdh ionadail a lorg agus faicinn dè "
 "tha a dhìth orra. An uairsin thoir seachad biadh, stuthan taighe, stuthan "
-"sgeadachaidh, airgead no an ùine agad."
+"ionnlaid, airgead no an ùine agad."
 
 #: givefood/templates/public/donate.html:34
 msgid "Find a food bank"
@@ -1285,7 +1288,7 @@ msgstr "Lorg banca bìdh"
 
 #: givefood/templates/public/donate.html:40
 msgid "Managed donations"
-msgstr "Tabhartasan air an riaghladh"
+msgstr "Tabhartasan stiùirichte"
 
 #: givefood/templates/public/donate.html:41
 msgid ""
@@ -1295,7 +1298,7 @@ msgid ""
 "charitable aims. Realtime reports and tracking of how your donation is used "
 "are provided."
 msgstr ""
-"Airson tabhartasan no tabhartasan de £500 no barrachd, is urrainn dhuinn "
+"Airson tabhartasan no deontasan de £500 no barrachd, is urrainn dhuinn "
 "seirbheis stiùirichte a thoirt seachad. Le bhith a’ cleachdadh ar dàta agus "
 "ar n-eòlais loidsistigs, is urrainn dhuinn dèanamh cinnteach gun tèid an "
 "tabhartas agad a chleachdadh gus na nithean a tha a dhìth a lìbhrigeadh gu h-"
@@ -1305,7 +1308,7 @@ msgstr ""
 
 #: givefood/templates/public/flag.html:5 givefood/templates/public/flag.html:23
 msgid "Flag something wrong"
-msgstr "Bratach rudeigin ceàrr"
+msgstr "Innis dhuinn mu rudeigin ceàrr"
 
 #: givefood/templates/public/flag.html:31
 msgid ""
@@ -1313,7 +1316,7 @@ msgid ""
 "hours, usually quicker."
 msgstr ""
 "Duilich gun do lorg thu rudeigin ceàrr. Nì sinn lèirmheas air an aithisg "
-"agad taobh a-staigh 24 uairean, mar as trice nas luaithe."
+"agad taobh a-staigh 24 uair a thìde, mar as trice nas luaithe."
 
 #: givefood/templates/public/human.html:4
 msgid "Human check"
@@ -1339,7 +1342,7 @@ msgstr "Sasainn"
 
 #: givefood/templates/public/includes/country.html:3
 msgid "Wales"
-msgstr "Chuimrigh"
+msgstr "A’ Chuimrigh"
 
 #: givefood/templates/public/includes/country.html:4
 msgid "Scotland"
@@ -1359,7 +1362,7 @@ msgstr "Geirsaidh"
 
 #: givefood/templates/public/includes/country.html:8
 msgid "Guernsey"
-msgstr "Guernsey"
+msgstr "Geàrnsaidh"
 
 #: givefood/templates/public/includes/debugcomment.html:3
 msgid "Hello"
@@ -1367,13 +1370,13 @@ msgstr "Halò"
 
 #: givefood/templates/public/includes/maplegend.html:4
 msgid "Organisation"
-msgstr "Eagrachadh"
+msgstr "Buidheann"
 
 #: givefood/templates/public/includes/maplegend.html:4
 #: givefood/templates/public/includes/maplegend.html:5
 #: givefood/templates/public/includes/maplegend.html:7
 msgid "marker"
-msgstr "momharra"
+msgstr "comharra"
 
 #: givefood/templates/public/includes/maplegend.html:5
 msgid "Location"
@@ -1398,7 +1401,7 @@ msgid ""
 "Give Food a UK charity uses data to highlight local and structural food "
 "insecurity then provides tools to help alleviate it."
 msgstr ""
-"Bidh carthannas Give Food a UK a’ cleachdadh dàta gus mì-thèarainteachd bìdh "
+"Bidh Give Food, carthannas san RA, a’ cleachdadh dàta gus mì-thèarainteachd bìdh "
 "ionadail agus structarail a shoilleireachadh agus an uairsin a’ toirt "
 "seachad innealan gus cuideachadh le bhith ga lughdachadh."
 
@@ -1417,9 +1420,9 @@ msgid ""
 "Use our unique database to find a food bank near you, see what they need and "
 "how you can help by donating or volunteering."
 msgstr ""
-"Cleachd an stòr-dàta sònraichte againn gus banca bìdh a lorg faisg ort, faic "
-"dè a dh’ fheumas iad agus mar as urrainn dhut cuideachadh le bhith a’ toirt "
-"seachad tabhartas no ag obair saor-thoileach."
+"Cleachd an stòr-dàta sònraichte againn gus banca bìdh a lorg faisg ort, "
+"faic dè a dh’fheumas iad agus mar as urrainn dhut cuideachadh le bhith a’ "
+"toirt tabhartas no a’ dèanamh obair shaor-thoileach."
 
 #: givefood/templates/public/index.html:51
 #: givefood/templates/public/index.html:130
@@ -1440,15 +1443,15 @@ msgstr "Mar as urrainn dhuinn cuideachadh"
 
 #: givefood/templates/public/index.html:123
 msgid "Public"
-msgstr "Poblach"
+msgstr "Am poball"
 
 #: givefood/templates/public/index.html:124
 msgid ""
 "Use our tool to find your local food banks, then donate, volunteer or take "
 "political action."
 msgstr ""
-"Cleachd an inneal againn gus na bancaichean bìdh ionadail agad a lorg, an "
-"uairsin thoir seachad, saor-thoileach no gabh gnìomh poilitigeach."
+"Cleachd an t-inneal againn gus na bancaichean bìdh ionadail agad a lorg, an "
+"uairsin thoir tabhartas, dèan obair shaor-thoileach no gabh gnìomh poilitigeach."
 
 #: givefood/templates/public/index.html:125
 msgid "Find out how to help"
@@ -1488,8 +1491,8 @@ msgid ""
 "We can provide our data in bulk, plus advice on how to interpret it, to "
 "researchers. Have a look at our API or email us."
 msgstr ""
-"Is urrainn dhuinn ar dàta a thoirt seachad gu mòr, agus comhairle air mar a "
-"mhìnicheas sinn e, do luchd-rannsachaidh. Thoir sùil air an API againn no "
+"Is urrainn dhuinn ar dàta a thoirt seachad na thomad, agus comhairle air "
+"mar a mhìnichear e, do luchd-rannsachaidh. Thoir sùil air an API againn no "
 "cuir post-d thugainn."
 
 #: givefood/templates/public/index.html:146
@@ -1506,7 +1509,7 @@ msgstr "Nithean a chaidh iarraidh"
 
 #: givefood/templates/public/index.html:185
 msgid "Meals delivered"
-msgstr "Biadh air a lìbhrigeadh"
+msgstr "Tràthan bìdh air an lìbhrigeadh"
 
 #: givefood/templates/public/index.html:189
 #: givefood/templates/public/page.html:45
@@ -1527,7 +1530,7 @@ msgstr "A bheil rudeigin ceàrr air an duilleag seo?"
 
 #: givefood/templates/public/page.html:46
 msgid "food bank needs viewed this week"
-msgstr "feumalachdan banca bìdh air fhaicinn an t-seachdain seo"
+msgstr "feumalachdan bancaichean bìdh air am faicinn an t-seachdain seo"
 
 #: givefood/templates/public/page.html:49
 msgid "Give Food is a registered charity in England & Wales"
@@ -1536,7 +1539,7 @@ msgstr ""
 
 #: givefood/templates/public/page.html:50
 msgid "Registered with the"
-msgstr "Air a chlàradh leis a '"
+msgstr "Clàraichte leis an"
 
 #: givefood/templates/public/page.html:51
 msgid "ICO Data Protection Registration"
@@ -1544,7 +1547,7 @@ msgstr "Clàradh Dìon Dàta ICO"
 
 #: givefood/templates/public/page.html:58
 msgid "Dashboards"
-msgstr "Dashboards"
+msgstr "Deas-bhùird"
 
 #: givefood/templates/public/page.html:64
 msgid "Privacy policy"
@@ -1581,7 +1584,7 @@ msgstr "Nas lugha na mionaid air ais"
 
 #: givefood/views.py:918
 msgid "ago"
-msgstr "o chionn"
+msgstr "air ais"
 
 #: templates/includes/appbar.njk
 msgid "Give Food app"

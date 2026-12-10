@@ -348,7 +348,7 @@ describe("publicPrivacy -- untranslated, and only at /privacy/", () => {
   // resolveLanguage regression would 404 in the wrong language.
   it("404s under every locale prefix, in that locale's own language, including /en/", async () => {
     const expected: Record<string, string> = {
-      cy: "404 - Heb ei Ganfod",
+      cy: "404 - Heb ei ganfod",
       ga: "404 - Níor aimsíodh",
       gd: "404 - Cha deach a lorg",
       en: "404 - Not Found",

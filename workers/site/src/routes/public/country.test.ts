@@ -899,7 +899,7 @@ describe("publicCountry -- languages", () => {
 
     expect(body).toContain('<html lang="cy">');
     expect(body).toContain("<h2>Diweddarwyd yn ddiweddar</h2>");
-    expect(body).toContain("<h2>Edrychwyd arno fwyaf yr wythnos hon</h2>");
+    expect(body).toContain("<h2>Y mwyaf poblogaidd yr wythnos hon</h2>");
     expect(body).toContain('window.gfMapConfig = {"geojson":"/cy/england/geo.json","lat":53,"lng":-1.8,"zoom":6,"location_marker":false};');
     expect(body).toContain('<link rel="canonical" href="https://www.givefood.org.uk/cy/england/">');
     expect(panel(body, "recently-updated")[1]?.href).toBe("/cy/needs/at/salisbury/");

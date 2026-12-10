@@ -342,9 +342,9 @@ const LOCALES = [
   {
     code: "cy",
     prefix: "/cy",
-    title: "Cefnogi - Give Food",
-    h1: "Cefnogi",
-    to: "At Give Food",
+    title: "Cyfrannu - Give Food",
+    h1: "Cyfrannu",
+    to: "I Give Food",
     toFoodbank: "I fanc bwyd",
     caf: "Cyfrannwch gan ddefnyddio CAF Donate",
     findLink: "/cy/needs/",
@@ -356,9 +356,9 @@ const LOCALES = [
   {
     code: "ga",
     prefix: "/ga",
-    title: "Tabhair Síntiús - Give Food",
-    h1: "Tabhair Síntiús",
-    to: "Ar Give Food",
+    title: "Tabhair síntiús - Give Food",
+    h1: "Tabhair síntiús",
+    to: "Chuig Give Food",
     toFoodbank: "Chuig banc bia",
     // PINNED, AND SUSPECT -- but ported, not introduced. The Irish msgstr
     // translates the PRODUCT NAME: CAF's service is called "CAF Donate" in
@@ -367,24 +367,24 @@ const LOCALES = [
     // against locale/ga/LC_MESSAGES/django.po:1254), so correcting it is a
     // content decision about published copy, not a typo repair -- and this
     // is where that decision gets recorded when someone makes it.
-    caf: "Déan deontas ag baint úsáide as CAF Deonaigh",
+    caf: "Tabhair síntiús trí CAF Donate",
     findLink: "/ga/needs/",
     findLabel: "Aimsigh banc bia",
     managed: "Síntiúis bhainistithe",
     description:
-      "Is carthanas sa Ríocht Aontaithe é Give Food a úsáideann sonraí chun aird a tharraingt ar éiginnteacht bia áitiúil agus struchtúrtha agus a sholáthraíonn uirlisí chun cabhrú le maolú a dhéanamh air.",
+      "Is carthanas sa Ríocht Aontaithe é Give Food a úsáideann sonraí chun aird a tharraingt ar neamhshlándáil bia áitiúil agus struchtúrach agus a sholáthraíonn uirlisí chun cabhrú le maolú a dhéanamh air.",
   },
   {
     code: "gd",
     prefix: "/gd",
-    title: "Thoir seachad - Give Food",
-    h1: "Thoir seachad",
-    to: "Gu Give Food",
-    toFoodbank: "Gu banca bìdh",
-    caf: "Thoir seachad a’ cleachdadh CAF Donate",
+    title: "Thoir tabhartas - Give Food",
+    h1: "Thoir tabhartas",
+    to: "Do Give Food",
+    toFoodbank: "Do bhanca bìdh",
+    caf: "Thoir tabhartas a’ cleachdadh CAF Donate",
     findLink: "/gd/needs/",
     findLabel: "Lorg banca bìdh",
-    managed: "Tabhartasan air an riaghladh",
+    managed: "Tabhartasan stiùirichte",
     description:
       "Is e carthannas RA a th’ ann an Give Food a bhios a’ cleachdadh dàta gus mì-thèarainteachd bìdh ionadail agus structarail a shoilleireachadh, agus an uairsin a’ toirt seachad innealan gus a lughdachadh.",
   },
@@ -454,7 +454,7 @@ describe("publicDonate -- translation", () => {
     const negotiated = await fetchWith("/donate/", { headers: { "Accept-Language": "cy" } });
     expect(negotiated.headers.get("Content-Language")).toBe("en");
     expect(await negotiated.text()).toContain("<h1>Donate</h1>");
-    expect(await (await get("/donate/")).text()).not.toContain("<h1>Cefnogi</h1>");
+    expect(await (await get("/donate/")).text()).not.toContain("<h1>Cyfrannu</h1>");
   });
 
   // No Vary at all on this page -- the counterpart to the test above, and

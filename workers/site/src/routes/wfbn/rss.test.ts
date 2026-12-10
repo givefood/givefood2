@@ -924,7 +924,7 @@ describe("locales: what translates, what does not, and the lookup that pays for 
   it("translates 'items requested at' and the food bank's name in cy, ga and gd", async () => {
     // packages/templates/src/generated/locales/*.json, from the .po catalogues.
     expect(await body("/cy/needs/rss.xml")).toContain("<title>4 eitemau y gofynnwyd amdanynt yn Banc Bwyd Salisbury</title>");
-    expect(await body("/ga/needs/rss.xml")).toContain("<title>4 míreanna a iarradh ag Salisbury Foodbank</title>");
+    expect(await body("/ga/needs/rss.xml")).toContain("<title>4 earraí iarrtha ag Salisbury Foodbank</title>");
     expect(await body("/gd/needs/rss.xml")).toContain("<title>4 nithean a chaidh iarraidh aig Banca-bìdh Salisbury</title>");
   });
 
@@ -943,7 +943,7 @@ describe("locales: what translates, what does not, and the lookup that pays for 
     expect(cy).not.toContain("Banc Bwyd Salvation Army");
 
     // ga ignores alt_name entirely and takes the English suffix branch.
-    expect(await body("/ga/needs/rss.xml")).toContain("2 míreanna a iarradh ag Caerdydd Foodbank");
+    expect(await body("/ga/needs/rss.xml")).toContain("2 earraí iarrtha ag Caerdydd Foodbank");
     // gd prefixes, and still ignores alt_name -- the pair most easily
     // conflated with cy, since both prefix a word.
     expect(await body("/gd/needs/rss.xml")).toContain("2 nithean a chaidh iarraidh aig Banca-bìdh Caerdydd");

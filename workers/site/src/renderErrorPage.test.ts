@@ -184,9 +184,9 @@ describe("the locale", () => {
 
     expect(html).toContain('<html lang="cy">');
     // From packages/templates/src/generated/locales/cy.json.
-    expect(html).toContain("<title>404 - Heb ei Ganfod - Give Food</title>");
-    expect(html).toContain("<h1>404 - Heb ei Ganfod</h1>");
-    expect(html).toContain('<li><a href="/">Hafanddalen</a></li>');
+    expect(html).toContain("<title>404 - Heb ei ganfod - Give Food</title>");
+    expect(html).toContain("<h1>404 - Heb ei ganfod</h1>");
+    expect(html).toContain('<li><a href="/">Hafan</a></li>');
     // urlForLocale prefixes an I18N_SCOPED route name, so the logo links to the
     // Welsh homepage -- Django's `{% url 'index' %}` under i18n_patterns did the
     // same. A visitor who lands on a Welsh 404 stays in Welsh.
@@ -216,7 +216,7 @@ describe("the locale", () => {
     const welsh = await (await app.request("https://www.givefood.org.uk/cy/no-such-page/", {}, env)).text();
     const english = await (await app.request("https://www.givefood.org.uk/no-such-page/", {}, env)).text();
 
-    expect(welsh).toContain("<h1>404 - Heb ei Ganfod</h1>");
+    expect(welsh).toContain("<h1>404 - Heb ei ganfod</h1>");
     expect(english).toContain("<h1>404 - Not Found</h1>");
     // Both halves of the leak, separately: the catalogue (no Welsh copy) and
     // the bound url() (no Welsh prefix on the logo or the footer's flag link).
@@ -224,7 +224,7 @@ describe("the locale", () => {
     // alternate, which is correct and locale-independent -- so this cannot be
     // written as a blanket "does not contain /cy/".
     expect(english).not.toContain("Heb ei Ganfod");
-    expect(english).not.toContain("Hafanddalen");
+    expect(english).not.toContain("Hafan");
     expect(english).toContain('<a href="/" class="logo">');
     expect(english).toContain('<a href="/flag/#https://www.givefood.org.uk/no-such-page/"');
   });

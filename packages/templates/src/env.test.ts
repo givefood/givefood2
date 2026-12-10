@@ -474,7 +474,7 @@ describe("the per-render `_` and `url`", () => {
     const template = '[{{ _("Homepage") }}][{{ _("Email") }}]';
 
     expect(await renderSource(template, {}, "en")).toBe("[Homepage][Email]");
-    expect(await renderSource(template, {}, "cy")).toBe("[Hafanddalen][E-bost]");
+    expect(await renderSource(template, {}, "cy")).toBe("[Hafan][E-bost]");
     expect(await renderSource(template, {}, "ga")).toBe("[Leathanach baile][Ríomhphost]");
     expect(await renderSource(template, {}, "gd")).toBe("[Duilleag-dhachaigh][Post-d]");
   });
@@ -570,7 +570,7 @@ describe("the per-render `_` and `url`", () => {
       _i18nCatalogue: { Homepage: "PWNED" },
     }, "cy");
 
-    expect(out).toBe("[/cy/needs/][Hafanddalen][Hafanddalen]");
+    expect(out).toBe("[/cy/needs/][Hafan][Hafan]");
   });
 
   it("does not carry one render's locale into the next through the shared Environment", async () => {
@@ -591,7 +591,7 @@ describe("the per-render `_` and `url`", () => {
     const irish = await renderSource(template, {}, "ga");
     const englishAgain = await renderSource(template, {}, "en");
 
-    expect(welsh).toBe("[Hafanddalen][/cy/needs/]");
+    expect(welsh).toBe("[Hafan][/cy/needs/]");
     expect(english).toBe("[Homepage][/needs/]");
     expect(irish).toBe("[Leathanach baile][/ga/needs/]");
     expect(englishAgain).toBe("[Homepage][/needs/]");
@@ -621,7 +621,7 @@ describe("the blocktrans and autoescape extensions", () => {
 
     expect(en).toContain('<p class="serviceareadisclaimer">Service areas are approximate. You should check with the food bank</p>');
     expect(cy).toContain(
-      '<p class="serviceareadisclaimer">Mae\'r ardaloedd gwasanaeth yn fras. Dylech wirio gyda\'r banc bwyd</p>',
+      '<p class="serviceareadisclaimer">Brasamcan yw\'r ardaloedd gwasanaeth. Dylech wirio gyda\'r banc bwyd</p>',
     );
     // The `{% if %}` guard, so the assertions above are not passing on a
     // template that always emits its body.
@@ -630,7 +630,7 @@ describe("the blocktrans and autoescape extensions", () => {
 
   it("keeps a blocktrans msgstr's own HTML unescaped while its variables come from url()", async () => {
     // wfbn/foodbank/includes/charitynetwork.njk, whose Welsh msgstr is
-    // `Cofrestru Elusen <a href="%(charity_url)s" ...>%(charity_number)s</a>`
+    // `Rhif elusen gofrestredig <a href="%(charity_url)s" ...>%(charity_number)s</a>`
     // -- an anchor inside the translated string. That is what
     // BlocktransExtension's SafeString wrap is for, and the failure without
     // it is visible &lt;a href&gt; text on every non-English food bank page.
@@ -657,7 +657,7 @@ describe("the blocktrans and autoescape extensions", () => {
       'Charity Registration <a href="/needs/at/salisbury/charity/" id="charity_link">1103322</a><br>',
     );
     expect(await render("wfbn/foodbank/includes/charitynetwork.njk", context, "cy")).toContain(
-      'Cofrestru Elusen <a href="/cy/needs/at/salisbury/charity/" id="charity_link">1103322</a><br>',
+      'Rhif elusen gofrestredig <a href="/cy/needs/at/salisbury/charity/" id="charity_link">1103322</a><br>',
     );
     // The bodiless blocktrans in the same template, so both shapes of the
     // tag (with vars and without) are covered.

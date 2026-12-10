@@ -905,7 +905,7 @@ describe("the constituencies index", () => {
     expect(cy).toContain(`<link rel="alternate" hreflang="gd" href="${ORIGIN}/gd/needs/in/constituencies/">`);
     expect(cy).toContain(`<link rel="canonical" href="${ORIGIN}/cy/needs/in/constituencies/">`);
     // The catalogue really was consulted: this heading is translated.
-    expect(cy).toContain("Etholaethau Seneddol");
+    expect(cy).toContain("Etholaethau seneddol");
   });
 
   it("DROPS the ?postcode= querystring from the alternates and the flag link -- a divergence", async () => {
@@ -1274,7 +1274,7 @@ describe("the constituency page: locale-aware need text", () => {
     // still produces lang="cy" with an English page, so both are asserted.
     const html = await body("/cy/needs/in/constituency/salisbury/");
     expect(html).toContain('<html lang="cy">');
-    expect(html).toContain("Banciau bwyd yn Salisbury");
+    expect(html).toContain("Banciau bwyd yn etholaeth Salisbury");
     expect(html).toContain('<a href="/cy/" class="logo">');
     expect(html).toContain(`<link rel="alternate" hreflang="gd" href="${ORIGIN}/gd/needs/in/constituency/salisbury/">`);
   });
