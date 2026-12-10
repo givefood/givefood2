@@ -419,7 +419,6 @@ function seedNeedLine(row: { id: number; item: string; category: string; created
   insert("foodbankchangeline", {
     id: row.id,
     need_id: NEED_ROW,
-    foodbank_id: SALISBURY,
     item: row.item,
     type: row.type ?? "need",
     category: row.category,

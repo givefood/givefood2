@@ -67,7 +67,6 @@ export type NeedLineType = "need" | "excess";
 export interface NeedLineRow {
   id: number;
   need_id: number;
-  foodbank_id: number;
   item: string;
   type: NeedLineType;
   category: string;
@@ -159,7 +158,7 @@ const BATCH_SIZE = 50;
 // item text.
 export async function replaceNeedLines(
   session: Session,
-  params: { needId: number; foodbankId: number; needCreated: string; needUuid: string; modified: string },
+  params: { needId: number; needCreated: string; needUuid: string; modified: string },
   lines: readonly NeedLineInput[],
 ): Promise<void> {
   // EVERY category resolved before anything is written. The per-line version
@@ -195,9 +194,9 @@ export async function replaceNeedLines(
           .bind(line.category, line.group, already.id)
       : session
           .prepare(
-            "INSERT INTO foodbankchangeline (need_id, foodbank_id, item, type, category, group_name, created) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO foodbankchangeline (need_id, item, type, category, group_name, created) VALUES (?, ?, ?, ?, ?, ?)",
           )
-          .bind(params.needId, params.foodbankId, item, line.type, line.category, line.group, params.needCreated);
+          .bind(params.needId, item, line.type, line.category, line.group, params.needCreated);
   });
 
   // Rows the form did not submit: a line whose text was corrected on an

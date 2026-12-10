@@ -452,7 +452,6 @@ function seedFoodbank(row: { id: number; name: string; slug: string; last_order?
     shopping_list_url: "https://example.org/list/",
     address_is_administrative: 0,
     is_closed: 0,
-    no_locations: 0,
     days_between_needs: 7,
     last_order: row.last_order ?? null,
     created: EARLIER,
@@ -1494,7 +1493,6 @@ describe("handleOrderLinesJob -- the category backfill", () => {
     insert("foodbankchangeline", {
       id: 800,
       need_id: 1,
-      foodbank_id: SALISBURY,
       item: "Yorkshire Tea 250g",
       type: "need",
       category: "Drinks",

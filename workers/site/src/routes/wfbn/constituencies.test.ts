@@ -245,12 +245,12 @@ function seedFoodbank(s: FoodbankSeed): void {
        (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng, latitude, longitude,
         network, charity_number, facebook_page, contact_email, phone_number, url, shopping_list_url,
         parliamentary_constituency_id,
-        district, charity_just_foodbank, address_is_administrative, is_closed, no_locations,
+        district, charity_just_foodbank, address_is_administrative, is_closed,
         days_between_needs, latest_need_id, created, modified)
      VALUES (?, ?, ?, ?, ?, ?, 'SP1 1AA', 'England', ?, NULL, NULL,
         'Trussell', '1110522', ?, ?, ?, ?, ?,
         ?,
-        'Salisbury District', 0, 0, ?, 0,
+        'Salisbury District', 0, 0, ?,
         14, ?, ?, ?)`,
   ).run(
     s.id,
@@ -317,10 +317,10 @@ function seedNeed(o: { id: number; foodbankId: number; text: string }): void {
   ).run(o.id, uuidFor("n", o.id), o.foodbankId, o.text, CREATED, CREATED);
 }
 
-function seedTranslation(o: { id: number; needId: number; foodbankId: number; language: string; changeText: string }): void {
+function seedTranslation(o: { id: number; needId: number; language: string; changeText: string }): void {
   db.prepare(
-    "INSERT INTO foodbankchangetranslation (id, need_id, foodbank_id, language, change_text, excess_change_text) VALUES (?, ?, ?, ?, ?, NULL)",
-  ).run(o.id, o.needId, o.foodbankId, o.language, o.changeText);
+    "INSERT INTO foodbankchangetranslation (id, need_id, language, change_text, excess_change_text) VALUES (?, ?, ?, ?, NULL)",
+  ).run(o.id, o.needId, o.language, o.changeText);
 }
 
 // ---------------------------------------------------------------------------
@@ -414,14 +414,14 @@ function seed(): void {
 
   // cy only. English never queries this table at all (needs.py:216-259's
   // `current_language == "en"` branch), which is asserted directly below.
-  seedTranslation({ id: 1, needId: 100, foodbankId: 1, language: "cy", changeText: "Ffa\nPasta\n\nReis" });
+  seedTranslation({ id: 1, needId: 100, language: "cy", changeText: "Ffa\nPasta\n\nReis" });
   // A translation of the literal sentinel "Unknown". Real: translate_need()
   // (givefood/utils/general.py:203-221) translates change_text
   // unconditionally, sentinels included. See the test that reads this.
-  seedTranslation({ id: 2, needId: 101, foodbankId: 2, language: "cy", changeText: "Anhysbys" });
+  seedTranslation({ id: 2, needId: 101, language: "cy", changeText: "Anhysbys" });
   // ga is seeded for need 100 with a DIFFERENT string so "the language
   // binding is passed through" is separable from "some translation was found".
-  seedTranslation({ id: 3, needId: 100, foodbankId: 1, language: "ga", changeText: "Pónairí" });
+  seedTranslation({ id: 3, needId: 100, language: "ga", changeText: "Pónairí" });
 }
 
 const SCHEMA_OBJECTS = [

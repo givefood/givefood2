@@ -174,7 +174,9 @@ export async function* dumpItems(session: Session): AsyncGenerator<DumpItemRow[]
     const sql: string =
       `SELECT l.id, l.item, l.type, l.category, l.group_name, l.created,
               f.uuid, f.name, f.alt_name, f.slug, f.network, f.country, f.lat_lng
-       FROM foodbankchangeline l JOIN foodbank f ON f.id = l.foodbank_id` +
+       FROM foodbankchangeline l
+       JOIN foodbankchange c ON c.id = l.need_id
+       JOIN foodbank f ON f.id = c.foodbank_id` +
       (cursor ? ` WHERE (l.created > ?1 OR (l.created = ?1 AND l.id > ?2))` : "") +
       ` ORDER BY l.created ASC, l.id ASC LIMIT ${PAGE}`;
     const results: DumpItemRow[] = await page<DumpItemRow>(session, sql, cursor ? [cursor.created, cursor.id] : []);

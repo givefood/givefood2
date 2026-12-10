@@ -159,14 +159,14 @@ CREATE VIEW foodbankchange_full AS
 
 CREATE TABLE foodbankchangeline (
   id INTEGER PRIMARY KEY,
-  need_id INTEGER NOT NULL, foodbank_id INTEGER NOT NULL,
+  need_id INTEGER NOT NULL,
   item TEXT NOT NULL, type TEXT NOT NULL, category TEXT NOT NULL, group_name TEXT NOT NULL,
   created TEXT NOT NULL
 );
 
 CREATE TABLE foodbankchangetranslation (
   id INTEGER PRIMARY KEY,
-  need_id INTEGER NOT NULL, foodbank_id INTEGER,
+  need_id INTEGER NOT NULL,
   language TEXT NOT NULL, change_text TEXT, excess_change_text TEXT
 );
 
@@ -385,8 +385,8 @@ function storedFoodbank(id: number): { latest_need_id: number | null; last_need:
   return db.prepare("SELECT latest_need_id, last_need FROM foodbank WHERE id = ?").get(id) as never;
 }
 
-function storedLines(needId: number): { item: string; type: string; category: string; group_name: string; foodbank_id: number; created: string }[] {
-  return db.prepare("SELECT item, type, category, group_name, foodbank_id, created FROM foodbankchangeline WHERE need_id = ? ORDER BY id").all(needId) as never;
+function storedLines(needId: number): { item: string; type: string; category: string; group_name: string; created: string }[] {
+  return db.prepare("SELECT item, type, category, group_name, created FROM foodbankchangeline WHERE need_id = ? ORDER BY id").all(needId) as never;
 }
 
 function needIdsInTable(): string[] {
@@ -491,11 +491,11 @@ beforeEach(() => {
   // Three translations on an UNPUBLISHED need and one on a published need:
   // the detail page gates its count on `need.published`, the translations
   // viewer does not, and one fixture proves both.
-  const trans = db.prepare("INSERT INTO foodbankchangetranslation (need_id, foodbank_id, language, change_text, excess_change_text) VALUES (?, ?, ?, ?, ?)");
-  trans.run(10, 1, "gd", "Ti\nCofaidh", null);
-  trans.run(10, 1, "cy", "Te\nCoffi", "Pasta");
-  trans.run(10, 1, "ga", "Tae\nCaife", null);
-  trans.run(19, 1, "cy", "Te\nCoffi", null);
+  const trans = db.prepare("INSERT INTO foodbankchangetranslation (need_id, language, change_text, excess_change_text) VALUES (?, ?, ?, ?)");
+  trans.run(10, "gd", "Ti\nCofaidh", null);
+  trans.run(10, "cy", "Te\nCoffi", "Pasta");
+  trans.run(10, "ga", "Tae\nCaife", null);
+  trans.run(19, "cy", "Te\nCoffi", null);
 
   purgeSend = vi.fn(async () => {});
   jobsSendBatch = vi.fn(async () => {});
@@ -1477,15 +1477,11 @@ describe("adminNeedDelete", () => {
     expect(storedFoodbank(1)).toEqual({ latest_need_id: null, last_need: null });
   });
 
-  // Existing, accepted behaviour rather than something this port introduces:
-  // Django's model delete() doesn't touch these either, and §4.5's
-  // no-FK-constraints convention means D1 would not cascade anyway. Pinned so
-  // that a future ON DELETE CASCADE is a deliberate decision with a failing
-  // test attached, not a silent change to what an "orphaned line" means.
-  it("leaves the need's lines and translations behind as orphans", async () => {
-    db.prepare("INSERT INTO foodbankchangeline (need_id, foodbank_id, item, type, category, group_name, created) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+  // The need's lines and translations go with it, as Django's
+  // FoodbankChange.delete() (needs.py:319-323) did.
+  it("deletes the need's lines and translations with it", async () => {
+    db.prepare("INSERT INTO foodbankchangeline (need_id, item, type, category, group_name, created) VALUES (?, ?, ?, ?, ?, ?)").run(
       10,
-      1,
       "Tea",
       "need",
       "Tea",
@@ -1495,8 +1491,10 @@ describe("adminNeedDelete", () => {
 
     await post(`/admin/need/${REVIEW}/delete/`, {});
 
-    expect(db.prepare("SELECT COUNT(*) AS n FROM foodbankchangeline WHERE need_id = 10").get()).toEqual({ n: 1 });
-    expect(db.prepare("SELECT COUNT(*) AS n FROM foodbankchangetranslation WHERE need_id = 10").get()).toEqual({ n: 3 });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM foodbankchangeline WHERE need_id = 10").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM foodbankchangetranslation WHERE need_id = 10").get()).toEqual({ n: 0 });
+    // Need 19's translation is another need's, and stays.
+    expect(db.prepare("SELECT COUNT(*) AS n FROM foodbankchangetranslation WHERE need_id = 19").get()).toEqual({ n: 1 });
   });
 
   it("purges the food bank and the aggregates when the deleted need was published", async () => {
@@ -1661,10 +1659,9 @@ describe("adminNeedsDeleteAll", () => {
 // =============================================================================
 
 function seedLine(id: number, needId: number, item: string, category: string, group: string, type = "need"): void {
-  db.prepare("INSERT INTO foodbankchangeline (id, need_id, foodbank_id, item, type, category, group_name, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(
+  db.prepare("INSERT INTO foodbankchangeline (id, need_id, item, type, category, group_name, created) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
     id,
     needId,
-    1,
     item,
     type,
     category,
@@ -1768,9 +1765,9 @@ describe("adminNeedCategorise -- POST", () => {
       // group_name comes from ITEM_CATEGORY_GROUPS, never from the form, and
       // created is copied from the NEED (needs.py:374), not now() -- the
       // category-history queries order by it.
-      { item: "Tea", type: "need", category: "Tea", group_name: "Drink", foodbank_id: 1, created: "2026-03-01 00:00:00.000000" },
-      { item: "Coffee", type: "need", category: "Coffee", group_name: "Drink", foodbank_id: 1, created: "2026-03-01 00:00:00.000000" },
-      { item: "Pasta", type: "excess", category: "Pasta", group_name: "Meal Food", foodbank_id: 1, created: "2026-03-01 00:00:00.000000" },
+      { item: "Tea", type: "need", category: "Tea", group_name: "Drink", created: "2026-03-01 00:00:00.000000" },
+      { item: "Coffee", type: "need", category: "Coffee", group_name: "Drink", created: "2026-03-01 00:00:00.000000" },
+      { item: "Pasta", type: "excess", category: "Pasta", group_name: "Meal Food", created: "2026-03-01 00:00:00.000000" },
     ]);
   });
 
@@ -1790,7 +1787,7 @@ describe("adminNeedCategorise -- POST", () => {
     expect(storedLines(10)).toEqual([
       // `created` is untouched: a line that is still in the submitted set is
       // UPDATEd, not deleted and reinserted, so its id and created survive.
-      { item: "Tea", type: "need", category: "Tea", group_name: "Drink", foodbank_id: 1, created: "2026-01-01 00:00:00.000000" },
+      { item: "Tea", type: "need", category: "Tea", group_name: "Drink", created: "2026-01-01 00:00:00.000000" },
     ]);
   });
 
@@ -1970,7 +1967,7 @@ describe("adminNeedCategorise -- POST", () => {
   // assertion above would still pass.
   it("leaves other needs' lines alone", async () => {
     db.prepare(
-      "INSERT INTO foodbankchangeline (need_id, foodbank_id, item, type, category, group_name, created) VALUES (11, 1, 'Rice', 'need', 'Rice', 'Meal Food', '2024-03-01 00:00:00.000000')",
+      "INSERT INTO foodbankchangeline (need_id, item, type, category, group_name, created) VALUES (11, 'Rice', 'need', 'Rice', 'Meal Food', '2024-03-01 00:00:00.000000')",
     ).run();
 
     await post(`/admin/need/${REVIEW}/categorise/`, row(0, "Tea", "need", "Tea"));

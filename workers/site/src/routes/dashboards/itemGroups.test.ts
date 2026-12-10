@@ -149,7 +149,6 @@ function seedLine(row: Record<string, Bindable> = {}): void {
   const full: Record<string, Bindable> = {
     id: n,
     need_id: 1,
-    foodbank_id: 1,
     item: `Item ${n}`,
     type: "need",
     category: "Baked Beans",

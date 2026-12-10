@@ -153,11 +153,11 @@ function seedFoodbank(db: DatabaseSync, fb: FoodbankSeed): void {
   );
 }
 
-function seedChangeLine(db: DatabaseSync, id: number, created: string, foodbankId = 1): void {
+function seedChangeLine(db: DatabaseSync, id: number, created: string, needId = 1): void {
   db.prepare(
-    `INSERT INTO foodbankchangeline (id, need_id, foodbank_id, item, type, category, group_name, created)
-     VALUES (?, 1, ?, 'Tinned Tomatoes', 'need', 'Food', 'Tins', ?)`,
-  ).run(id, foodbankId, created);
+    `INSERT INTO foodbankchangeline (id, need_id, item, type, category, group_name, created)
+     VALUES (?, ?, 'Tinned Tomatoes', 'need', 'Food', 'Tins', ?)`,
+  ).run(id, needId, created);
 }
 
 function seedCrawlSet(db: DatabaseSync, id: number, crawlType: string, start: string, finish: string | null = null): void {
@@ -461,8 +461,11 @@ describe("getAdminDashboardStats: needCount24h", () => {
   it("counts every line in the window, including a closed food bank's", async () => {
     const db = freshDb();
     seedFoodbank(db, { id: 9, name: "Closed", slug: "closed", is_closed: 1 });
-    seedChangeLine(db, 1, "2026-09-05 09:00:00.000000", 9);
-    seedChangeLine(db, 2, "2026-09-05 09:00:01.000000", 9);
+    db.prepare(
+      "INSERT INTO foodbankchange (id, need_id, foodbank_id, change_text, input_method, created, modified) VALUES (90, 'closed-need', 9, 'Beans', 'typed', ?1, ?1)",
+    ).run("2026-09-05 09:00:00.000000");
+    seedChangeLine(db, 1, "2026-09-05 09:00:00.000000", 90);
+    seedChangeLine(db, 2, "2026-09-05 09:00:01.000000", 90);
 
     const stats = await getAdminDashboardStats(d1Session(db), NOW);
     expect(stats.needCount24h).toBe(2);
