@@ -143,9 +143,7 @@ CREATE TABLE foodbank (
   parliamentary_constituency_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
   is_closed INTEGER NOT NULL, is_school INTEGER,
-  no_locations INTEGER NOT NULL, no_donation_points INTEGER,
-  days_between_needs INTEGER NOT NULL, footprint INTEGER,
-  bounds_north REAL, bounds_south REAL, bounds_east REAL, bounds_west REAL,
+  days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT, last_need TEXT, last_rfi TEXT, last_crawl TEXT,
   last_social_media_check TEXT, last_discrepancy_check TEXT,
@@ -159,7 +157,11 @@ CREATE VIEW foodbank_full AS
          p.slug       AS parliamentary_constituency_slug,
          p.mp         AS mp,
          p.mp_party   AS mp_party,
-         p.mp_parl_id AS mp_parl_id
+         p.mp_parl_id AS mp_parl_id,
+         (SELECT COUNT(*) FROM foodbanklocation l
+           WHERE l.foodbank_id = f.id AND l.is_closed = 0)      AS no_locations,
+         (SELECT COUNT(*) FROM foodbankdonationpoint d
+           WHERE d.foodbank_id = f.id AND d.is_closed = 0)      AS no_donation_points
     FROM foodbank f
     LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
 
@@ -424,7 +426,6 @@ function seedFoodbank(id: number, name: string, slug: string, overrides: Record<
     shopping_list_url: `https://${slug}.example.org/list/`,
     address_is_administrative: 0,
     is_closed: 0,
-    no_locations: 0,
     days_between_needs: 7,
     created: "2019-04-01 09:00:00.000000",
     modified: "2026-09-01 09:00:00.000000",

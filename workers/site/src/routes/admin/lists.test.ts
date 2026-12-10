@@ -119,9 +119,7 @@ CREATE TABLE foodbank (
   parliamentary_constituency_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
   is_closed INTEGER NOT NULL, is_school INTEGER,
-  no_locations INTEGER NOT NULL, no_donation_points INTEGER,
-  days_between_needs INTEGER NOT NULL, footprint INTEGER,
-  bounds_north REAL, bounds_south REAL, bounds_east REAL, bounds_west REAL,
+  days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT, last_need TEXT, last_rfi TEXT, last_crawl TEXT,
   last_social_media_check TEXT, last_discrepancy_check TEXT,
@@ -135,7 +133,11 @@ CREATE VIEW foodbank_full AS
          p.slug       AS parliamentary_constituency_slug,
          p.mp         AS mp,
          p.mp_party   AS mp_party,
-         p.mp_parl_id AS mp_parl_id
+         p.mp_parl_id AS mp_parl_id,
+         (SELECT COUNT(*) FROM foodbanklocation l
+           WHERE l.foodbank_id = f.id AND l.is_closed = 0)      AS no_locations,
+         (SELECT COUNT(*) FROM foodbankdonationpoint d
+           WHERE d.foodbank_id = f.id AND d.is_closed = 0)      AS no_donation_points
     FROM foodbank f
     LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
 CREATE UNIQUE INDEX foodbank_name_uniq ON foodbank(name);
@@ -361,8 +363,6 @@ const FOODBANK_DEFAULTS: Record<string, Bindable> = {
   network: "Trussell",
   address_is_administrative: 0,
   is_closed: 0,
-  no_locations: 0,
-  no_donation_points: 0,
   days_between_needs: 7,
   last_order: null,
   last_need: null,
@@ -1025,7 +1025,6 @@ describe("adminFoodbanksCsv", () => {
       country: "England",
       last_order: "2026-08-01 00:00:00",
       last_need: "2026-08-02 00:00:00",
-      no_locations: 3,
       network: "Trussell",
       url: "https://example.org/",
       created: "2026-01-02 00:00:00",

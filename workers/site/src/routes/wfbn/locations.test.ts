@@ -231,15 +231,13 @@ interface FoodbankSeed {
 }
 
 function seedFoodbank(s: FoodbankSeed): void {
-  const [north, south, east, west] = s.bounds ?? [null, null, null, null];
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng,
        latitude, longitude, delivery_address, network, charity_number, charity_just_foodbank,
        charity_name, contact_email, url, shopping_list_url, rss_url, address_is_administrative,
-       is_closed, no_locations, no_donation_points, days_between_needs,
-       bounds_north, bounds_south, bounds_east, bounds_west, latest_need_id, created, modified)
+       is_closed, days_between_needs, latest_need_id, created, modified)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, 'Trussell', ?, 0,
-       ?, ?, ?, ?, ?, ?, ?, ?, ?, 14, ?, ?, ?, ?, NULL,
+       ?, ?, ?, ?, ?, ?, ?, 14, NULL,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
@@ -260,15 +258,6 @@ function seedFoodbank(s: FoodbankSeed): void {
     s.rssUrl ?? null,
     s.addressIsAdministrative ?? 0,
     s.isClosed ?? 0,
-    s.noLocations ?? 1,
-    // `?? 1` would turn an explicit null into 1 and quietly delete the
-    // nullable-counter test below, which is the whole reason this column is
-    // parameterised at all.
-    s.noDonationPoints === undefined ? 1 : s.noDonationPoints,
-    north,
-    south,
-    east,
-    west,
   );
 }
 

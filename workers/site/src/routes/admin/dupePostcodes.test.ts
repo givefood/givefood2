@@ -163,7 +163,7 @@ CREATE TABLE foodbank (
   url TEXT NOT NULL, shopping_list_url TEXT NOT NULL,
   address_is_administrative INTEGER NOT NULL,
   is_closed INTEGER NOT NULL,
-  no_locations INTEGER NOT NULL, days_between_needs INTEGER NOT NULL,
+  days_between_needs INTEGER NOT NULL,
   network TEXT, phone_number TEXT,
   created TEXT NOT NULL, modified TEXT NOT NULL
 );
@@ -174,7 +174,9 @@ CREATE VIEW foodbank_full AS
          p.slug       AS parliamentary_constituency_slug,
          p.mp         AS mp,
          p.mp_party   AS mp_party,
-         p.mp_parl_id AS mp_parl_id
+         p.mp_parl_id AS mp_parl_id,
+         (SELECT COUNT(*) FROM foodbanklocation l
+           WHERE l.foodbank_id = f.id AND l.is_closed = 0)      AS no_locations
     FROM foodbank f
     LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
 
@@ -308,7 +310,6 @@ function seedFoodbank({ name, postcode, isClosed = 0 }: { name: string; postcode
     shopping_list_url: "https://example.org/list/",
     address_is_administrative: 0,
     is_closed: isClosed,
-    no_locations: 0,
     days_between_needs: 7,
     created: STAMP,
     modified: STAMP,

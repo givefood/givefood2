@@ -108,7 +108,6 @@ CREATE TABLE foodbank (
   delivery_address TEXT,
   address_is_administrative INTEGER NOT NULL,
   is_closed INTEGER NOT NULL,
-  no_donation_points INTEGER,
   created TEXT NOT NULL, modified TEXT NOT NULL, edited TEXT
 );
 
@@ -118,7 +117,11 @@ CREATE VIEW foodbank_full AS
          p.slug       AS parliamentary_constituency_slug,
          p.mp         AS mp,
          p.mp_party   AS mp_party,
-         p.mp_parl_id AS mp_parl_id
+         p.mp_parl_id AS mp_parl_id,
+         (SELECT COUNT(*) FROM foodbanklocation l
+           WHERE l.foodbank_id = f.id AND l.is_closed = 0)      AS no_locations,
+         (SELECT COUNT(*) FROM foodbankdonationpoint d
+           WHERE d.foodbank_id = f.id AND d.is_closed = 0)      AS no_donation_points
     FROM foodbank f
     LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
 
@@ -326,7 +329,6 @@ function seedFoodbank(row: Partial<Record<string, Bindable>> = {}): number {
     delivery_address: null,
     address_is_administrative: 0,
     is_closed: 0,
-    no_donation_points: 0,
     created: "2020-01-01 00:00:00.000000",
     modified: "2020-01-01 00:00:00.000000",
     edited: null,

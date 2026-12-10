@@ -179,13 +179,13 @@ function seedFoodbank(s: FoodbankSeed): void {
         delivery_address, delivery_lat_lng, network, charity_number, charity_name, facebook_page, contact_email,
         phone_number, secondary_phone_number, url, shopping_list_url,
         parliamentary_constituency_id, ward, district,
-        charity_just_foodbank, address_is_administrative, is_closed, is_school, no_locations, days_between_needs,
+        charity_just_foodbank, address_is_administrative, is_closed, is_school, days_between_needs,
         latest_need_id, created, modified)
      VALUES (?, ?, ?, ?, ?, '1 High Street', 'SP1 1AA', ?, ?, ?, ?,
         '2 Depot Way', '51.0700,-1.8000', ?, ?, ?, ?, ?,
         '01722 411900', '01722 411901', ?, ?,
         41, 'Bemerton Ward', 'Salisbury District',
-        0, ?, ?, ?, 0, 14,
+        0, ?, ?, ?, 14,
         ?, ?, ?)`,
   ).run(
     s.id,

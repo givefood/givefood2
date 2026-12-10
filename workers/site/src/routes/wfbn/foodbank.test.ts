@@ -232,18 +232,17 @@ function constituencyId(name: string): number {
 }
 
 function seedFoodbank(s: FoodbankSeed): void {
-  const [north, south, east, west] = s.bounds ?? [null, null, null, null];
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng,
        latitude, longitude, delivery_address, delivery_lat_lng, network, charity_number,
        charity_just_foodbank, charity_name, facebook_page, bankuet_slug, fsa_id, contact_email,
        phone_number, secondary_phone_number, url, shopping_list_url, rss_url, news_url,
        place_id, plus_code_global, place_has_photo, district, parliamentary_constituency_id,
-       address_is_administrative, is_closed, is_school, no_locations, no_donation_points,
-       days_between_needs, bounds_north, bounds_south, bounds_east, bounds_west, latest_need_id,
+       address_is_administrative, is_closed, is_school,
+       days_between_needs, latest_need_id,
        created, modified)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-       ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 14, ?, ?, ?, ?, ?,
+       ?, ?, ?, ?, ?, ?, ?, ?, 14, ?,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
@@ -278,12 +277,6 @@ function seedFoodbank(s: FoodbankSeed): void {
     s.addressIsAdministrative ?? 0,
     s.isClosed ?? 0,
     s.isSchool ?? null,
-    s.noLocations ?? 0,
-    s.noDonationPoints ?? null,
-    north,
-    south,
-    east,
-    west,
     s.latestNeedId ?? null,
   );
 }

@@ -247,16 +247,15 @@ function seedFoodbank(seed: { id: number; slug: string; name: string; altName?: 
   db.prepare(
     "INSERT INTO foodbank (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng, " +
       "charity_just_foodbank, contact_email, url, shopping_list_url, address_is_administrative, " +
-      "is_closed, no_locations, no_donation_points, days_between_needs, created, modified) " +
+      "is_closed, days_between_needs, created, modified) " +
       "VALUES (?, ?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', '51.0688,-1.7945', 0, " +
-      "'info@example.org', 'https://example.org/', 'https://example.org/list/', 0, 0, 0, ?, 14, ?, ?)",
+      "'info@example.org', 'https://example.org/', 'https://example.org/list/', 0, 0, 14, ?, ?)",
   ).run(
     seed.id,
     `uuid-${seed.slug}`,
     seed.name,
     seed.altName ?? null,
     seed.slug,
-    seed.noDonationPoints === undefined ? 3 : seed.noDonationPoints,
     DJANGO_NOW,
     DJANGO_NOW,
   );

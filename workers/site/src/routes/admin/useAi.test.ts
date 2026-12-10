@@ -130,9 +130,7 @@ CREATE TABLE foodbank (
   parliamentary_constituency_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
   is_closed INTEGER NOT NULL, is_school INTEGER,
-  no_locations INTEGER NOT NULL, no_donation_points INTEGER,
-  days_between_needs INTEGER NOT NULL, footprint INTEGER,
-  bounds_north REAL, bounds_south REAL, bounds_east REAL, bounds_west REAL,
+  days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT, last_need TEXT, last_rfi TEXT, last_crawl TEXT,
   last_social_media_check TEXT, last_discrepancy_check TEXT,
@@ -355,7 +353,6 @@ function seed(id: number, slug: string, name: string, stored: Record<AllowedFiel
     secondary_phone_number: "01722000000",
     address_is_administrative: 0,
     is_closed: 0,
-    no_locations: 3,
     days_between_needs: 14,
     parliamentary_constituency_slug: slug,
     // latest_need_id stays NULL: this route never reads the need, and NULL is

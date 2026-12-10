@@ -126,9 +126,9 @@ function seedFoodbank(over: Partial<Record<string, unknown>> = {}): void {
     alt_name: null, address: "1 High St", postcode: "SP2 9DY", country: "England",
     lat_lng: "51.06,-1.79", charity_just_foodbank: 0, contact_email: "info@example.org",
     url: "https://example.org/", shopping_list_url: "https://example.org/list/",
-    address_is_administrative: 0, is_closed: 0, no_locations: 1, days_between_needs: 7,
+    address_is_administrative: 0, is_closed: 0, days_between_needs: 7,
     created: "2020-01-01 00:00:00.000000", modified: NOW, edited: null,
-    is_school: 0, footprint: 1234, bounds_north: 51.5, charity_number: "1130136",
+    is_school: 0, charity_number: "1130136",
     network: "Trussell", latest_need_id: null, ...over,
   } as Record<string, unknown>;
   const cols = Object.keys(f);

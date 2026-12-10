@@ -178,10 +178,10 @@ function seed(): void {
       .prepare(
         `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng, latitude, longitude,
            network, charity_just_foodbank, contact_email, url, shopping_list_url, address_is_administrative,
-           is_closed, no_locations, days_between_needs, created, modified)
+           is_closed, days_between_needs, created, modified)
          VALUES (?, ?, ?, ?, '1 Old Road', 'SP1 1AA', 'England', ?, ?, ?,
            'Trussell', 0, 'a@b.invalid', 'https://example.invalid/', 'https://example.invalid/list', 0,
-           ?, 0, 7, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
+           ?, 7, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
       )
       .run(id, `uuid-fb-${id}`, name, slug, latLng, latOf(latLng), lngOf(latLng), isClosed);
 

@@ -188,10 +188,10 @@ function seedFoodbank(o: { name: string; need: string | null; lastNeed: string |
   }
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng, charity_just_foodbank,
-       contact_email, url, shopping_list_url, address_is_administrative, is_closed, no_locations,
+       contact_email, url, shopping_list_url, address_is_administrative, is_closed,
        days_between_needs, network, latest_need_id, last_need, created, modified)
      VALUES (?, ?, ?, ?, 'An address', 'SP1 1AA', 'England', '51.0,-1.0', 0,
-       'a@b.invalid', 'https://example.invalid/', 'https://example.invalid/list/', 0, 0, 0, 14, ?, ?, ?,
+       'a@b.invalid', 'https://example.invalid/', 'https://example.invalid/list/', 0, 0, 14, ?, ?, ?,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(nextId, String(nextId).padStart(32, "a"), o.name, o.name.toLowerCase(), o.network ?? "Independent", needId, o.lastNeed);
 }
