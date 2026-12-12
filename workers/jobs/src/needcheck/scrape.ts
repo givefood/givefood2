@@ -1,4 +1,14 @@
 import type { Env } from "../../worker-configuration";
+import {
+  findIframeMarkers,
+  iframeBodyHtml,
+  iframeKey,
+  iframeMarkerScript,
+  matchFrames,
+  spliceIframes,
+  tidyIframeMarkdown,
+  type IframeRef,
+} from "./iframes";
 
 // TYPE-ONLY -- see the deferred import in getMarkdownViaBinding() below.
 type PuppeteerBrowser = Awaited<
@@ -234,6 +244,9 @@ async function getMarkdownViaRest(env: Env, url: string): Promise<string | null>
           // "don't fetch styling".
           rejectRequestPattern: ["/^.*\\.(css)/"],
           gotoOptions: { waitUntil, timeout: 45_000 },
+          // Marks where each embedded iframe worth reading sat; see
+          // iframes.ts. A page with no such iframe renders exactly as before.
+          addScriptTag: [{ content: iframeMarkerScript() }],
         }),
         signal: AbortSignal.timeout(60_000),
       });
@@ -278,7 +291,7 @@ async function getMarkdownViaRest(env: Env, url: string): Promise<string | null>
       lastFailure = "anti-bot challenge page"; // BEFORE stripping, matching general.py
       continue;
     }
-    return stripDataUris(markdown);
+    return inlineIframes(env, url, stripDataUris(markdown));
   }
   console.warn(`needcheck: no markdown for ${url} after 3 attempts (last: ${lastFailure})`);
   return null;
@@ -336,6 +349,75 @@ async function getMarkdownViaBinding(env: Env, url: string): Promise<string | nu
     return null;
   } finally {
     await browser.close(); // gotchas.md: REST auto-closes, a binding session does not
+  }
+}
+
+// Fills in the iframes the REST render marked (see iframes.ts). A page with
+// no markers is returned untouched and never opens a binding session, which
+// is almost every page. With markers, a failure anywhere here only costs
+// the iframes: the markers are removed and the page's own markdown is
+// returned as it would have been without this step.
+async function inlineIframes(env: Env, url: string, markdown: string): Promise<string> {
+  const refs = findIframeMarkers(markdown);
+  if (refs.length === 0) return markdown;
+  let contents = new Map<number, string>();
+  try {
+    contents = await readIframesViaBinding(env, url, refs);
+  } catch (err) {
+    console.warn(`needcheck: could not read iframes on ${url} (${err instanceof Error ? err.message : String(err)})`);
+  }
+  return spliceIframes(markdown, contents);
+}
+
+// How long to let embedded frames settle after the page reaches network
+// idle. Measured on Redhill: Table Master gets its rows from the Wix page by
+// postMessage after the last request finishes, and was still empty at idle,
+// filled a second later.
+const IFRAME_SETTLE_MS = 2_000;
+
+async function readIframesViaBinding(env: Env, url: string, refs: IframeRef[]): Promise<Map<number, string>> {
+  // Deferred for the same reason as getMarkdownViaBinding's import below.
+  const { default: puppeteer } = await import("@cloudflare/puppeteer");
+  const browser = await puppeteer.launch(env.BROWSER);
+  try {
+    const page = await browser.newPage();
+    // The REST endpoint's default viewport. Wix only sets an embed's src
+    // once it is laid out at desktop width; at puppeteer's default 800x600
+    // Redhill's iframes stayed about:blank.
+    await page.setViewport({ width: 1920, height: 1080 });
+    await page.setRequestInterception(true);
+    page.on("request", (req) => {
+      const type = req.resourceType();
+      if (type === "image" || type === "stylesheet" || type === "font" || type === "media") req.abort();
+      else req.continue();
+    });
+    try {
+      await page.goto(url, { waitUntil: "networkidle0", timeout: 45_000 });
+    } catch {
+      // A page that never goes idle (an open analytics connection) may still
+      // have loaded its frames; read whatever is there.
+    }
+    await new Promise((resolve) => setTimeout(resolve, IFRAME_SETTLE_MS));
+
+    const frames = page
+      .mainFrame()
+      .childFrames()
+      .map((frame) => ({ key: iframeKey(frame.url()), frame }));
+    const contents = new Map<number, string>();
+    for (const [index, frame] of matchFrames(refs, frames)) {
+      let html: string;
+      try {
+        html = await frame.content();
+      } catch {
+        continue; // detached or navigated away mid-read
+      }
+      const markdown = tidyIframeMarkdown(stripDataUris(await htmlToMarkdown(iframeBodyHtml(html))));
+      const low = markdown.toLowerCase();
+      if (markdown && !CHALLENGE_MARKERS.some((m) => low.includes(m))) contents.set(index, markdown);
+    }
+    return contents;
+  } finally {
+    await browser.close().catch(() => {});
   }
 }
 
