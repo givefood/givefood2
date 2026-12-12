@@ -250,12 +250,18 @@ async function lineFor(body: unknown, queue = "jobs-dlq"): Promise<string> {
  * bookkeeping to undo -- the module says so -- and a D1 read added on this
  * path would mean a dead-letter queue that cannot record failures during
  * precisely the D1 outage that filled it.
+ *
+ * SENTRY_DSN is the one exception, and it is not the handler reading it: the
+ * entrypoint (sentry.ts's withSentryIfConfigured) checks it before dispatch to
+ * decide whether to report errors to Sentry. Unset here, as in a Worker with
+ * no Sentry project.
  */
 function hostileEnv(): Env {
   return new Proxy(
     {},
     {
       get(_target, property) {
+        if (property === "SENTRY_DSN") return undefined;
         throw new Error(`jobsDlq must not read env.${String(property)}`);
       },
     },

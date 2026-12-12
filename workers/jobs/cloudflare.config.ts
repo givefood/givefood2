@@ -159,6 +159,8 @@ export default defineConfig({
 			CF_API_KEY: bindings.secret(),
 			CF_ZONE_ID: bindings.secret(),
 			GEMINI_API_KEY: bindings.secret(),
+			SENTRY_DSN: bindings.secret(),
+			CF_VERSION_METADATA: bindings.versionMetadata(),
 			HITS: bindings.analyticsEngineDataset({
 				name: "foodbank_hits",
 			}),

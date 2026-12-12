@@ -51,6 +51,7 @@ export default defineConfig({
 			CSRF_SECRET: bindings.secret(),
 			WHATSAPP_WEBHOOKVERIFYTOKEN: bindings.secret(),
 			FIVEBAR_TOKEN: bindings.secret(),
+			SENTRY_DSN: bindings.secret(),
 			WHATSAPP_APP_SECRET: bindings.secret(),
 			MAPIT_KEY: bindings.secret(),
 			GMAP_PLACES_KEY: bindings.secret(),

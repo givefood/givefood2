@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import * as Sentry from "@sentry/cloudflare";
 import type { Context } from "hono";
 import { LOCALES, setAppLinkMatcher } from "@givefood/templates";
 import type { AppEnv } from "./types";
@@ -12,6 +13,7 @@ import { slugRedirect } from "./middleware/slugRedirect";
 import { PREFIXES, resolveLanguage } from "./middleware/resolveLanguage";
 import { geoJsonPreload } from "./middleware/geoJsonPreload";
 import { handleCachePurgeQueue, type CachePurgeMessage } from "./queues/cachePurge";
+import { withSentryIfConfigured } from "./lib/sentry";
 import { mediaApp } from "./routes/media";
 import { staticMediaApp } from "./routes/staticMedia";
 import { api1App } from "./routes/api1";
@@ -744,8 +746,13 @@ app.notFound(async (c) => {
 // before WP 4.1 (an uncaught exception previously produced Hono's own bare
 // default error response). Under /api/ it is JSON instead, as the 404 above
 // (github #103). The status stays 500: this only changes the body.
+//
+// Hono catches the error before it leaves the Worker, so the Sentry wrapper
+// below never sees it: it has to be reported here. A no-op without
+// SENTRY_DSN.
 app.onError(async (err, c) => {
   console.error(err);
+  Sentry.captureException(err);
   if (isApiPath(c.req.path)) return apiErrorResponse("Something went wrong", 500);
   return c.html(await render500(c), 500);
 });
@@ -754,7 +761,10 @@ app.onError(async (err, c) => {
 // app.fetch on it) with the queue handler added. The cache-purge consumer has
 // to run in THIS Worker: Workers Caching can only be purged from inside the
 // Worker that owns it. See queues/cachePurge.ts.
-export default Object.assign(app, {
+//
+// Uncaught errors in fetch and queue go to Sentry once the SENTRY_DSN secret
+// is set. See lib/sentry.ts.
+export default withSentryIfConfigured(Object.assign(app, {
   async queue(batch: MessageBatch<unknown>, _env: AppEnv["Bindings"], ctx: ExecutionContext): Promise<void> {
     switch (batch.queue) {
       case "cache-purge":
@@ -765,4 +775,4 @@ export default Object.assign(app, {
         console.error(`givefood2: unhandled queue "${batch.queue}"`);
     }
   },
-});
+}));

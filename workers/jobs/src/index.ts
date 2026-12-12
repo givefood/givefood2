@@ -11,11 +11,15 @@ import { handleCharityNiQueue } from "./queues/charityNi";
 import { handleCharityEwDlq, handleCharityNiDlq, handleCharityScotlandDlq } from "./queues/charityDlq";
 import { handleJobsDlq } from "./queues/jobsDlq";
 import { handleWhatsappHookQueue } from "./queues/whatsappHook";
+import { withSentryIfConfigured } from "./sentry";
 
 // No routes, no assets -- see PLAN.md §3.1 "Why the second Worker is
 // genuinely required" (secret blast radius, different limits, deploy
 // isolation from the public site).
-export default {
+//
+// Uncaught errors in the crons and queue consumers go to Sentry once the
+// SENTRY_DSN secret is set. See sentry.ts.
+export default withSentryIfConfigured({
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
     return handleScheduled(event, env, ctx);
   },
@@ -62,4 +66,4 @@ export default {
         console.error(`givefood2-jobs: unhandled queue "${batch.queue}"`);
     }
   },
-} satisfies ExportedHandler<Env>;
+} satisfies ExportedHandler<Env>);

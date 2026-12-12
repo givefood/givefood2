@@ -39,4 +39,9 @@ export interface Env {
   CF_API_KEY: string;
   CF_ZONE_ID: string;
   GEMINI_API_KEY: string;
+  // Optional: withSentry (src/index.ts) sends nothing without it. Not in
+  // wrangler.jsonc's secrets.required, so a deploy never fails for want of it.
+  SENTRY_DSN?: string;
+  // `version_metadata` binding -- Sentry's release name.
+  CF_VERSION_METADATA: { id: string; tag: string; timestamp: string };
 }
