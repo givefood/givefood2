@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../../worker-configuration";
 import type { ScrapeType } from "./scrape";
+import { iframeMarkerScript } from "./iframes";
 
 // needcheck/scrape.ts -- everything that fetches the page a food bank's
 // shopping list lives on, before a single token of it reaches the model.
@@ -130,6 +131,8 @@ interface BrowserPlan {
   content: (string | Error)[];
   /** An Error means browser.close() rejects, which happens in a `finally`. */
   close: Error | null;
+  /** The main frame's child frames, for the iframe read: each one's URL and its content() result. */
+  frames: { url: string; content: string | Error }[];
 }
 
 let plan: BrowserPlan;
@@ -138,6 +141,10 @@ let launchArgs: unknown[];
 let gotoCalls: { url: string; options: { waitUntil?: string; timeout?: number } }[];
 let contentCalls: number;
 let closeCalls: number;
+/** Every viewport page.setViewport() was handed. */
+let viewportCalls: unknown[];
+/** The URL of every child frame whose content() was read, in order. */
+let frameContentCalls: string[];
 /** Every value passed to page.setRequestInterception, in order. */
 let interceptionCalls: boolean[];
 /** Every event name page.on() was registered for. */
@@ -546,10 +553,12 @@ beforeEach(async () => {
   gotoCalls = [];
   contentCalls = 0;
   closeCalls = 0;
+  viewportCalls = [];
+  frameContentCalls = [];
   interceptionCalls = [];
   pageEvents = [];
   requestListener = null;
-  plan = { launch: null, newPage: null, goto: [], content: [], close: null };
+  plan = { launch: null, newPage: null, goto: [], content: [], close: null, frames: [] };
 
   vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => void errors.push(args.map(String).join(" ")));
   vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => void warns.push(args.map(String).join(" ")));
@@ -583,6 +592,18 @@ beforeEach(async () => {
         if (plan.newPage) throw plan.newPage;
         return {
           setRequestInterception: async (enabled: boolean) => void interceptionCalls.push(enabled),
+          setViewport: async (viewport: unknown) => void viewportCalls.push(viewport),
+          mainFrame: () => ({
+            childFrames: () =>
+              plan.frames.map((frame) => ({
+                url: () => frame.url,
+                content: async () => {
+                  frameContentCalls.push(frame.url);
+                  if (frame.content instanceof Error) throw frame.content;
+                  return frame.content;
+                },
+              })),
+          }),
           on: (event: string, listener: (req: FakeInterceptedRequest) => void) => {
             pageEvents.push(event);
             if (event === "request") requestListener = listener;
@@ -739,7 +760,7 @@ describe("getMarkdown, the Browser Rendering REST path", () => {
       expect(call!.headers["content-type"]).toBe("application/json");
     });
 
-    it("sends the url, the css reject pattern and the gotoOptions, and NOTHING else", async () => {
+    it("sends the url, the css reject pattern, the gotoOptions and the iframe marker script, and NOTHING else", async () => {
       // toEqual on the whole body rather than three toHaveProperty calls: an
       // ADDED field is as much a change to a paid remote API's behaviour as a
       // dropped one, and only a whole-object comparison catches it.
@@ -757,6 +778,7 @@ describe("getMarkdown, the Browser Rendering REST path", () => {
         url: PAGE,
         rejectRequestPattern: ["/^.*\\.(css)/"],
         gotoOptions: { waitUntil: "networkidle0", timeout: 45000 },
+        addScriptTag: [{ content: iframeMarkerScript() }],
       });
     });
 
@@ -1828,6 +1850,129 @@ describe("getMarkdown, the puppeteer binding fallback", () => {
 // ===========================================================================
 // scrapeFacebook
 // ===========================================================================
+
+describe("getMarkdown, embedded iframes", () => {
+  // iframes.ts: the REST render marks each iframe worth reading, and only a
+  // page with marks opens a binding session to read those frames in place.
+  const PAGE = "https://www.redhillfoodbank.org.uk/shopping-list";
+  const TABLE = "https://wix-visual-data.appspot.com/index";
+
+  /** The marker the injected script writes, built here independently of iframes.ts. */
+  function marker(index: number, key: string): string {
+    let hex = "";
+    for (const ch of key) hex += ch.charCodeAt(0).toString(16).padStart(4, "0");
+    return `GIVEFOODIFRAME${index}x${hex}GIVEFOODIFRAME`;
+  }
+
+  const TABLE_HTML =
+    "<html><head><title>Table Master</title></head><body><table><tr><td>Priority List:</td></tr><tr><td>&nbsp;</td></tr><tr><td>Meat meals&nbsp;</td></tr><tr><td>Cereals&nbsp;</td></tr></table></body></html>";
+  const TABLE_MD = "Priority List:\n\nMeat meals\n\nCereals";
+
+  beforeEach(() => {
+    // The settle wait after network idle; nothing to wait for here.
+    vi.stubGlobal("setTimeout", (callback: () => void) => {
+      callback();
+      return 0;
+    });
+  });
+
+  it("never opens a binding session for a page with no marked iframe", async () => {
+    markdownReplies.push(markdownOk("# Shopping list\n\n- Pasta"));
+    await expect(scrape.getMarkdown(envWith(), PAGE)).resolves.toBe("# Shopping list\n\n- Pasta");
+    expect(launchMock).not.toHaveBeenCalled();
+  });
+
+  it("reads the marked frame in place and splices its text where the iframe sat", async () => {
+    markdownReplies.push(markdownOk(`# Shopping list\n\nSee the Priority List below.\n\n${marker(0, TABLE)}\n\nPLEASE NO: perishable food`));
+    plan.frames = [
+      { url: "about:blank", content: "<html><body></body></html>" },
+      { url: `${TABLE}?pageId=z41u9&instance=signed-token`, content: TABLE_HTML },
+    ];
+    await expect(scrape.getMarkdown(envWith(), PAGE)).resolves.toBe(
+      `# Shopping list\n\nSee the Priority List below.\n\n${TABLE_MD}\n\nPLEASE NO: perishable food`,
+    );
+    expect(launchArgs).toEqual([BROWSER_BINDING]);
+    expect(gotoCalls).toEqual([{ url: PAGE, options: { waitUntil: "networkidle0", timeout: 45000 } }]);
+    expect(frameContentCalls).toEqual([`${TABLE}?pageId=z41u9&instance=signed-token`]);
+    expect(closeCalls).toBe(1);
+  });
+
+  it("renders at desktop width, where Wix sets its embeds' src", async () => {
+    markdownReplies.push(markdownOk(`Intro\n\n${marker(0, TABLE)}`));
+    plan.frames = [{ url: `${TABLE}?a=1`, content: TABLE_HTML }];
+    await scrape.getMarkdown(envWith(), PAGE);
+    expect(viewportCalls).toEqual([{ width: 1920, height: 1080 }]);
+  });
+
+  it("aborts images, stylesheets, fonts and media in the iframe render", async () => {
+    markdownReplies.push(markdownOk(`Intro\n\n${marker(0, TABLE)}`));
+    plan.frames = [{ url: `${TABLE}?a=1`, content: TABLE_HTML }];
+    await scrape.getMarkdown(envWith(), PAGE);
+    expect(intercept("image")).toBe("abort");
+    expect(intercept("stylesheet")).toBe("abort");
+    expect(intercept("font")).toBe("abort");
+    expect(intercept("media")).toBe("abort");
+    expect(intercept("document")).toBe("continue");
+    expect(intercept("script")).toBe("continue");
+    expect(intercept("xhr")).toBe("continue");
+  });
+
+  it("pairs markers with frames of the same origin and path, in order", async () => {
+    const other = "https://docs.google.com/document/d/abc/pub";
+    markdownReplies.push(markdownOk(`A\n\n${marker(0, TABLE)}\n\nB\n\n${marker(1, other)}\n\nC\n\n${marker(2, TABLE)}\n\nD`));
+    plan.frames = [
+      { url: `${other}?embedded=true`, content: "<html><body><p>Tea</p></body></html>" },
+      { url: `${TABLE}?compId=one`, content: "<html><body><p>Rice</p></body></html>" },
+      { url: `${TABLE}?compId=two`, content: "<html><body><p>Jam</p></body></html>" },
+    ];
+    await expect(scrape.getMarkdown(envWith(), PAGE)).resolves.toBe("A\n\nRice\n\nB\n\nTea\n\nC\n\nJam\n\nD");
+  });
+
+  it("removes a marker no frame matches, leaving the rest of the page as it was", async () => {
+    markdownReplies.push(markdownOk(`A\n\n${marker(0, TABLE)}\n\nB`));
+    plan.frames = [{ url: "https://elsewhere.example/index", content: TABLE_HTML }];
+    await expect(scrape.getMarkdown(envWith(), PAGE)).resolves.toBe("A\n\nB");
+    expect(frameContentCalls).toEqual([]);
+  });
+
+  it("falls back to the page's own markdown when no session can be had", async () => {
+    markdownReplies.push(markdownOk(`A\n\n${marker(0, TABLE)}\n\nB`));
+    plan.launch = new Error("Unable to create new browser: code: 429");
+    await expect(scrape.getMarkdown(envWith(), PAGE)).resolves.toBe("A\n\nB");
+    expect(warns.some((w) => w.includes("could not read iframes") && w.includes(PAGE))).toBe(true);
+    expect(closeCalls).toBe(0);
+  });
+
+  it("still reads the frames when navigation never reaches network idle", async () => {
+    markdownReplies.push(markdownOk(`A\n\n${marker(0, TABLE)}`));
+    plan.goto.push(new Error("Navigation timeout of 45000 ms exceeded"));
+    plan.frames = [{ url: `${TABLE}?a=1`, content: TABLE_HTML }];
+    await expect(scrape.getMarkdown(envWith(), PAGE)).resolves.toBe(`A\n\n${TABLE_MD}`);
+  });
+
+  it("skips a frame whose content() throws and keeps the others", async () => {
+    const other = "https://docs.google.com/document/d/abc/pub";
+    markdownReplies.push(markdownOk(`A\n\n${marker(0, TABLE)}\n\n${marker(1, other)}\n\nB`));
+    plan.frames = [
+      { url: `${TABLE}?a=1`, content: new Error("Execution context was destroyed") },
+      { url: other, content: "<html><body><p>Tea</p></body></html>" },
+    ];
+    await expect(scrape.getMarkdown(envWith(), PAGE)).resolves.toBe("A\n\nTea\n\nB");
+  });
+
+  it("drops a frame that shows an anti-bot challenge", async () => {
+    markdownReplies.push(markdownOk(`A\n\n${marker(0, TABLE)}\n\nB`));
+    plan.frames = [{ url: `${TABLE}?a=1`, content: "<html><body><p>Just a moment...</p></body></html>" }];
+    await expect(scrape.getMarkdown(envWith(), PAGE)).resolves.toBe("A\n\nB");
+  });
+
+  it("keeps the iframe text when closing the session fails", async () => {
+    markdownReplies.push(markdownOk(`A\n\n${marker(0, TABLE)}`));
+    plan.frames = [{ url: `${TABLE}?a=1`, content: TABLE_HTML }];
+    plan.close = new Error("session already closed");
+    await expect(scrape.getMarkdown(envWith(), PAGE)).resolves.toBe(`A\n\n${TABLE_MD}`);
+  });
+});
 
 describe("scrapeFacebook", () => {
   // crawlers.py:335-342. A GET to the v16.0 embed URL, then htmlbodytext()
