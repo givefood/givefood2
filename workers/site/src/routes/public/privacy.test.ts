@@ -261,9 +261,11 @@ describe("publicPrivacy -- GET /privacy/", () => {
     const html = await body("/privacy/");
 
     expect(html).toContain("Give Food is a registered charity in England and Wales (1188192).");
-    expect(html).toContain('<p>Last updated <time datetime="2026-12-06">6 December 2026</time></p>');
+    expect(html).toContain('<p>Last updated <time datetime="2026-12-12">12 December 2026</time></p>');
     expect(html).toContain("Our hosting keeps a sample of 1 in 10 requests for 7 days");
     expect(html).toContain("We keep these records for 3 months and use them to count views.");
+    expect(html).toContain("Sentry holds the reports in the EU, and we keep them for 90 days.");
+    expect(html).toContain("<li>Sentry: crash reports from the apps</li>");
     expect(html).toContain("We'll reply within one month.");
     expect(html).toContain('<a href="mailto:mail@givefood.org.uk">mail@givefood.org.uk</a>');
     expect(html).toContain('<a href="https://ico.org.uk/make-a-complaint/">ico.org.uk/make-a-complaint</a>');
@@ -279,7 +281,8 @@ describe("publicPrivacy -- GET /privacy/", () => {
 
     expect(html).not.toMatch(/orders|payments, returns/i);
     expect(html).not.toContain("terminate your account");
-    expect(html).not.toContain("90 days");
+    // The apps' crash reports are kept for 90 days, as the page says; no other 90-day limit belongs here.
+    expect(html.replace(/App crash reports: 90 days|we keep them for 90 days/g, "")).not.toContain("90 days");
     expect(html).not.toContain("European Economic Area");
     expect(html).not.toContain("ec.europa.eu");
     expect(html).not.toContain("edoeb.admin.ch");
