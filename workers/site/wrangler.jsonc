@@ -303,6 +303,11 @@
     // every deploy, per the note above. Make it in fivebar under Settings ->
     // API tokens, for givefood.org.uk only, "Send events" ticked and "Read
     // stats" unticked, then `wrangler secret put FIVEBAR_TOKEN`.
+    //
+    // SENTRY_DSN: src/index.ts's withSentry, error reporting to Sentry. Also
+    // optional and DELIBERATELY NOT LISTED, for the same reason: with no DSN
+    // the SDK sends nothing. Copy it from the Sentry project's Settings ->
+    // Client Keys (DSN), then `wrangler secret put SENTRY_DSN`.
     "required": [
       "GEMINI_API_KEY",
       "GMAP_GEOCODE_KEY",

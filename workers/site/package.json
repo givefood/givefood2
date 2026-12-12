@@ -17,6 +17,7 @@
     "@givefood/serialise": "workspace:*",
     "@givefood/templates": "workspace:*",
     "@givefood/urls": "workspace:*",
+    "@sentry/cloudflare": "^11.27.0",
     "hono": "^4.13.23"
   },
   "devDependencies": {

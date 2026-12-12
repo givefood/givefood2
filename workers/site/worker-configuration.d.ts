@@ -54,4 +54,7 @@ export interface Env {
   // Optional: lib/fivebar.ts sends nothing without it. Not in wrangler.jsonc's
   // secrets.required, so a deploy never fails for want of it.
   FIVEBAR_TOKEN?: string;
+  // Optional: withSentry (src/index.ts) sends nothing without it. Not in
+  // wrangler.jsonc's secrets.required, so a deploy never fails for want of it.
+  SENTRY_DSN?: string;
 }

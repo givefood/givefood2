@@ -16,6 +16,7 @@
     "@givefood/serialise": "workspace:*",
     "@givefood/templates": "workspace:*",
     "@givefood/urls": "workspace:*",
+    "@sentry/cloudflare": "^11.27.0",
     "fast-xml-parser": "^5.12.1"
   },
   "devDependencies": {
