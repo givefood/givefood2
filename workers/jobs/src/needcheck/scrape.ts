@@ -385,12 +385,13 @@ async function readIframesViaBinding(env: Env, url: string, refs: IframeRef[]): 
     // once it is laid out at desktop width; at puppeteer's default 800x600
     // Redhill's iframes stayed about:blank.
     await page.setViewport({ width: 1920, height: 1080 });
-    await page.setRequestInterception(true);
-    page.on("request", (req) => {
-      const type = req.resourceType();
-      if (type === "image" || type === "stylesheet" || type === "font" || type === "media") req.abort();
-      else req.continue();
-    });
+    // NO REQUEST INTERCEPTION, unlike getMarkdownViaBinding. Turning it on
+    // at all -- even with a handler that blocks nothing -- left Redhill's
+    // iframes at about:blank on Browser Run (tested 12 Dec 2026, three runs
+    // each way), so the first production run after #164 read no frames.
+    // Locally it made no difference; only the real service shows it. This
+    // render only happens for the few pages with marked iframes, so the
+    // images and styles it downloads cost little.
     try {
       await page.goto(url, { waitUntil: "networkidle0", timeout: 45_000 });
     } catch {
@@ -414,6 +415,12 @@ async function readIframesViaBinding(env: Env, url: string, refs: IframeRef[]): 
       const markdown = tidyIframeMarkdown(stripDataUris(await htmlToMarkdown(iframeBodyHtml(html))));
       const low = markdown.toLowerCase();
       if (markdown && !CHALLENGE_MARKERS.some((m) => low.includes(m))) contents.set(index, markdown);
+    }
+    if (contents.size === 0) {
+      // Markers but nothing read is the failure that is otherwise silent:
+      // the page's own markdown goes to the model as if there were no
+      // iframes at all.
+      console.warn(`needcheck: ${refs.length} iframe(s) marked on ${url} but none could be read`);
     }
     return contents;
   } finally {

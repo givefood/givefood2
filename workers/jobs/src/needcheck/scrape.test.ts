@@ -1904,17 +1904,19 @@ describe("getMarkdown, embedded iframes", () => {
     expect(viewportCalls).toEqual([{ width: 1920, height: 1080 }]);
   });
 
-  it("aborts images, stylesheets, fonts and media in the iframe render", async () => {
+  it("does not turn on request interception, which leaves Wix embeds at about:blank on Browser Run", async () => {
     markdownReplies.push(markdownOk(`Intro\n\n${marker(0, TABLE)}`));
     plan.frames = [{ url: `${TABLE}?a=1`, content: TABLE_HTML }];
     await scrape.getMarkdown(envWith(), PAGE);
-    expect(intercept("image")).toBe("abort");
-    expect(intercept("stylesheet")).toBe("abort");
-    expect(intercept("font")).toBe("abort");
-    expect(intercept("media")).toBe("abort");
-    expect(intercept("document")).toBe("continue");
-    expect(intercept("script")).toBe("continue");
-    expect(intercept("xhr")).toBe("continue");
+    expect(interceptionCalls).toEqual([]);
+    expect(pageEvents).toEqual([]);
+  });
+
+  it("logs when iframes were marked but none could be read", async () => {
+    markdownReplies.push(markdownOk(`A\n\n${marker(0, TABLE)}\n\nB`));
+    plan.frames = [{ url: "about:blank", content: "<html><body></body></html>" }];
+    await expect(scrape.getMarkdown(envWith(), PAGE)).resolves.toBe("A\n\nB");
+    expect(warns.some((w) => w.includes("1 iframe(s) marked") && w.includes(PAGE))).toBe(true);
   });
 
   it("pairs markers with frames of the same origin and path, in order", async () => {
