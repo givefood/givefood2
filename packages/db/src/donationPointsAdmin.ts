@@ -1,5 +1,6 @@
 import type { Session } from "./types";
 import { pyNow } from "@givefood/models";
+import { plusCodeGlobalFromLatLng } from "@givefood/geo";
 
 // WP 6.5: FoodbankDonationPointForm's write path (forms.py:172-186) --
 // same shape and same gap as locationsAdmin.ts's own comment: Django's
@@ -10,8 +11,11 @@ import { pyNow } from "@givefood/models";
 // unreachable by its own detail URL. `latitude`/`longitude` are parsed
 // from `lat_lng` for the same reason. parliamentary_constituency_id comes
 // from the caller (workers/site lib/constituencyLookup.ts, postcodes.io).
-// The other geocoding-derived fields (country, county/district/ward/lsoa/
-// msoa) are left untouched -- same disclosed gap as locations.
+// plus_code_global is computed from `lat_lng` here, on every save, so it can
+// never be missing or describe an old pin; plus_code_compound comes from the
+// caller (workers/site lib/plusCodes.ts, Google's locality). The other
+// geocoding-derived fields (country, county/district/ward/lsoa/msoa) are
+// left untouched -- same disclosed gap as locations.
 const COMBINING_MARKS_RE = new RegExp(`[${String.fromCodePoint(0x0300)}-${String.fromCodePoint(0x036f)}]`, "g");
 
 function slugify(value: string): string {
@@ -59,6 +63,10 @@ export interface UpsertDonationPointParams {
   // it couldn't be looked up: a create stores NULL, an edit keeps the stored
   // value rather than wiping a good one because postcodes.io was down.
   constituencyId?: number | null;
+  // "WX5W+8J Waterlooville, UK" for this lat_lng, or null when Google
+  // couldn't say. Written as given, on create and edit alike: the caller
+  // passes the stored one back when the pin hasn't moved.
+  plusCodeCompound?: string | null;
 }
 
 // gfadmin/views.py:1865 donationpoint_delete -- no @require_POST in
@@ -109,6 +117,8 @@ export async function upsertDonationPoint(session: Session, params: UpsertDonati
   const slug = slugify(params.name);
   const companySlug = params.company ? slugify(params.company) : null;
   const { latitude, longitude } = parseLatLng(params.latLng);
+  const plusCodeGlobal = plusCodeGlobalFromLatLng(params.latLng);
+  const plusCodeCompound = plusCodeGlobal ? (params.plusCodeCompound ?? null) : null;
   const now = pyNow();
 
   if (existingId === undefined) {
@@ -118,8 +128,9 @@ export async function upsertDonationPoint(session: Session, params: UpsertDonati
            (uuid, foodbank_id,
             name, slug, address, postcode, country, lat_lng, latitude, longitude,
             is_closed, in_store_only, phone_number, url, opening_hours, wheelchair_accessible,
-            company, company_slug, store_id, notes, place_id, parliamentary_constituency_id, modified, edited)
-         VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            company, company_slug, store_id, notes, place_id, plus_code_global, plus_code_compound,
+            parliamentary_constituency_id, modified, edited)
+         VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         crypto.randomUUID().replace(/-/g, ""),
@@ -141,6 +152,8 @@ export async function upsertDonationPoint(session: Session, params: UpsertDonati
         params.storeId,
         params.notes,
         params.placeId,
+        plusCodeGlobal,
+        plusCodeCompound,
         params.constituencyId ?? null,
         now,
         now,
@@ -157,7 +170,8 @@ export async function upsertDonationPoint(session: Session, params: UpsertDonati
         `UPDATE foodbankdonationpoint SET
            name = ?, slug = ?, address = ?, postcode = ?, lat_lng = ?, latitude = ?, longitude = ?,
            in_store_only = ?, phone_number = ?, url = ?, opening_hours = ?, wheelchair_accessible = ?,
-           company = ?, company_slug = ?, store_id = ?, notes = ?, place_id = ?, ${constituencySet}modified = ?, edited = ?
+           company = ?, company_slug = ?, store_id = ?, notes = ?, place_id = ?,
+           plus_code_global = ?, plus_code_compound = ?, ${constituencySet}modified = ?, edited = ?
          WHERE id = ?`,
       )
       .bind(
@@ -178,6 +192,8 @@ export async function upsertDonationPoint(session: Session, params: UpsertDonati
         params.storeId,
         params.notes,
         params.placeId,
+        plusCodeGlobal,
+        plusCodeCompound,
         ...constituencyBind,
         now,
         now,

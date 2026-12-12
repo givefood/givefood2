@@ -168,9 +168,11 @@
               {{ foodbank.postcode }}<br>
               {% set country = foodbank.country %}{% include "includes/country.njk" %}
             </address>
+            {% if foodbank.plus_code_global %}
             <div class="pluscode">
               <a href="https://www.google.co.uk/maps/place/{{ foodbank.plus_code_global|urlencode }}/" class="pluscode">{{ foodbank.plus_code_global }}</a>
             </div>
+            {% endif %}
 
             {% if foodbank.delivery_address %}
               <h3>{% blocktrans %}Delivery{% endblocktrans %}</h3>

@@ -59,7 +59,7 @@ CREATE TABLE foodbankdonationpoint (
   name TEXT NOT NULL, slug TEXT NOT NULL,
   address TEXT NOT NULL, postcode TEXT NOT NULL, country TEXT,
   lat_lng TEXT NOT NULL, latitude REAL, longitude REAL,
-  place_id TEXT,
+  place_id TEXT, plus_code_global TEXT, plus_code_compound TEXT,
   is_closed INTEGER NOT NULL, in_store_only INTEGER NOT NULL,
   phone_number TEXT, url TEXT, opening_hours TEXT,
   wheelchair_accessible INTEGER,
@@ -646,6 +646,30 @@ describe("the check agrees with dp_fb_name_uniq", () => {
 
     expect(await donationPointNameTaken(d1Session(db), BRIXTON.id, "Co-op", coop)).toBe(false);
     await expect(upsertDonationPoint(d1Session(db), upsertParams(BRIXTON.id, "Co-op"), coop)).resolves.toBeTypeOf("string");
+  });
+});
+
+// Plus codes, through the real writer into the real table: every donation
+// point added since the move to Workers had none, so its page showed an empty
+// plus code (Morrisons Waterlooville, 12 Dec 2026).
+describe("upsertDonationPoint writes the plus codes", () => {
+  const read = (id: number) =>
+    db.prepare("SELECT plus_code_global, plus_code_compound FROM foodbankdonationpoint WHERE id = ?").get(id) as {
+      plus_code_global: string | null;
+      plus_code_compound: string | null;
+    };
+
+  it("stores the global code for the pin and the compound code given, and recomputes both when the pin moves", async () => {
+    await upsertDonationPoint(
+      d1Session(db),
+      { ...upsertParams(BRIXTON.id, "Morrisons", "50.908362,-1.003419"), plusCodeCompound: "WX5W+8J Waterlooville, UK" },
+      undefined,
+    );
+    const id = idOf(BRIXTON.id, "Morrisons");
+    expect(read(id)).toEqual({ plus_code_global: "9C2WWX5W+8J", plus_code_compound: "WX5W+8J Waterlooville, UK" });
+
+    await upsertDonationPoint(d1Session(db), { ...upsertParams(BRIXTON.id, "Morrisons", "50.97143,-1.34982"), plusCodeCompound: null }, id);
+    expect(read(id)).toEqual({ plus_code_global: "9C2WXMC2+H3", plus_code_compound: null });
   });
 });
 

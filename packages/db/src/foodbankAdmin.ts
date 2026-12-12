@@ -1,5 +1,6 @@
 import type { Session } from "./types";
 import { pyNow } from "@givefood/models";
+import { plusCodeGlobalFromLatLng } from "@givefood/geo";
 
 // WP 6.6: gfadmin/views.py:1364 foodbank_delete -- Foodbank.delete()
 // (givefood/models/foodbank.py:598-623) manually cascades to every child
@@ -208,13 +209,17 @@ export async function insertFoodbank(session: Session, fields: Record<string, st
   const name = fields.name;
   if (typeof name !== "string" || !name) throw new Error("name is required to create a food bank");
   const slug = slugify(name);
-  const { latitude, longitude } = parseLatLng(typeof fields.lat_lng === "string" ? fields.lat_lng : "");
+  const latLng = typeof fields.lat_lng === "string" ? fields.lat_lng : "";
+  const { latitude, longitude } = parseLatLng(latLng);
+  // Derived like latitude/longitude; plus_code_compound, which needs Google,
+  // comes in `fields` from the caller (workers/site lib/plusCodes.ts).
+  const plusCodeGlobal = plusCodeGlobalFromLatLng(latLng);
   const now = pyNow();
 
   const entries = Object.entries(fields);
-  const columns = ["uuid", "slug", "latitude", "longitude", "days_between_needs", "created", "modified", ...entries.map(([k]) => k)];
+  const columns = ["uuid", "slug", "latitude", "longitude", "plus_code_global", "days_between_needs", "created", "modified", ...entries.map(([k]) => k)];
   const placeholders = columns.map(() => "?").join(", ");
-  const values: (string | number | null)[] = [crypto.randomUUID().replace(/-/g, ""), slug, latitude, longitude, 0, now, now, ...entries.map(([, v]) => v)];
+  const values: (string | number | null)[] = [crypto.randomUUID().replace(/-/g, ""), slug, latitude, longitude, plusCodeGlobal, 0, now, now, ...entries.map(([, v]) => v)];
 
   const result = await session
     .prepare(`INSERT INTO foodbank (${columns.join(", ")}) VALUES (${placeholders}) RETURNING id`)
@@ -267,8 +272,8 @@ export async function updateFoodbankFields(session: Session, id: number, fields:
   const derivedValues: (string | number | null)[] = [];
   if (typeof fields.lat_lng === "string" && fields.lat_lng) {
     const { latitude, longitude } = parseLatLng(fields.lat_lng);
-    derivedSql.push("latitude = ?", "longitude = ?");
-    derivedValues.push(latitude, longitude);
+    derivedSql.push("latitude = ?", "longitude = ?", "plus_code_global = ?");
+    derivedValues.push(latitude, longitude, plusCodeGlobalFromLatLng(fields.lat_lng));
   }
   let newSlug: string | null = null;
   if (typeof fields.name === "string" && fields.name) {

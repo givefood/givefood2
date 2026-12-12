@@ -16,6 +16,7 @@ import { dbSession } from "../../lib/session";
 import { verifyCsrf } from "../../lib/csrf";
 import { FOODBANK_LOCATION_FIELDS, parseAdminFields } from "../../lib/adminFormFields";
 import { resolveConstituencyId } from "../../lib/constituencyLookup";
+import { plusCodesFor } from "../../lib/plusCodes";
 import { adminPageContext } from "./pageContext";
 
 // gfadmin/views.py:1614-1644 fblocation_form -- create (no :locSlug) and
@@ -128,6 +129,7 @@ export async function adminFoodbankLocationForm(c: Context<AppEnv>): Promise<Res
       parsed.values.postcode as string | null,
       String(parsed.values.lat_lng),
     );
+    const plusCodes = await plusCodesFor(c.env.GMAP_GEOCODE_KEY, String(parsed.values.lat_lng), existing);
     let savedSlug: string;
     try {
       savedSlug = await upsertLocation(
@@ -153,6 +155,7 @@ export async function adminFoodbankLocationForm(c: Context<AppEnv>): Promise<Res
           phoneNumber: parsed.values.phone_number as string | null,
           email: parsed.values.email as string | null,
           constituencyId,
+          plusCodeCompound: plusCodes.compound,
         },
         existing?.id,
       );
