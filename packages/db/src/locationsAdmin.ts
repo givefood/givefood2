@@ -1,5 +1,6 @@
 import type { Session } from "./types";
 import { pyNow } from "@givefood/models";
+import { plusCodeGlobalFromLatLng } from "@givefood/geo";
 
 // WP 6.5: FoodbankLocationForm's write path (givefood/forms.py:150-164).
 // Django's own form.save() is just a 6-line `edited = now()` stamp on top
@@ -87,6 +88,10 @@ export interface UpsertLocationParams {
   // it couldn't be looked up: a create stores NULL, an edit keeps the stored
   // value rather than wiping a good one because postcodes.io was down.
   constituencyId?: number | null;
+  // plus_code_compound for this lat_lng (workers/site lib/plusCodes.ts), or
+  // null. plus_code_global is computed from lat_lng below on every save, as
+  // donationPointsAdmin.ts does.
+  plusCodeCompound?: string | null;
 }
 
 // GitHub issue #12's actual repro. This is the `unique_together =
@@ -218,6 +223,8 @@ export async function locationSlugTaken(
 export async function upsertLocation(session: Session, params: UpsertLocationParams, existingId: number | undefined): Promise<string> {
   const slug = locationSlug(params.name);
   const { latitude, longitude } = parseLatLng(params.latLng);
+  const plusCodeGlobal = plusCodeGlobalFromLatLng(params.latLng);
+  const plusCodeCompound = plusCodeGlobal ? (params.plusCodeCompound ?? null) : null;
   const now = pyNow();
 
   if (existingId === undefined) {
@@ -226,9 +233,10 @@ export async function upsertLocation(session: Session, params: UpsertLocationPar
         `INSERT INTO foodbanklocation
            (uuid, foodbank_id,
             name, slug, address, postcode, country, lat_lng, latitude, longitude, place_id,
+            plus_code_global, plus_code_compound,
             is_closed, is_donation_point, is_mobile, boundary_geojson, phone_number, email, parliamentary_constituency_id,
             modified, edited)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         crypto.randomUUID().replace(/-/g, ""),
@@ -242,6 +250,8 @@ export async function upsertLocation(session: Session, params: UpsertLocationPar
         latitude,
         longitude,
         params.placeId,
+        plusCodeGlobal,
+        plusCodeCompound,
         params.isDonationPoint,
         params.isMobile,
         params.boundaryGeojson,
@@ -262,7 +272,7 @@ export async function upsertLocation(session: Session, params: UpsertLocationPar
       .prepare(
         `UPDATE foodbanklocation SET
            name = ?, slug = ?, address = ?, postcode = ?, lat_lng = ?, latitude = ?, longitude = ?, place_id = ?,
-           is_donation_point = ?, is_mobile = ?, boundary_geojson = ?, phone_number = ?, email = ?,
+           plus_code_global = ?, plus_code_compound = ?, is_donation_point = ?, is_mobile = ?, boundary_geojson = ?, phone_number = ?, email = ?,
            ${constituencySet}modified = ?, edited = ?
          WHERE id = ?`,
       )
@@ -275,6 +285,8 @@ export async function upsertLocation(session: Session, params: UpsertLocationPar
         latitude,
         longitude,
         params.placeId,
+        plusCodeGlobal,
+        plusCodeCompound,
         params.isDonationPoint,
         params.isMobile,
         params.boundaryGeojson,

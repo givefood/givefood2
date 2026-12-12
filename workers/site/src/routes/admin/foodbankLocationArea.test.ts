@@ -61,7 +61,7 @@ CREATE TABLE foodbanklocation (
   name TEXT NOT NULL, slug TEXT NOT NULL,
   address TEXT, postcode TEXT,
   country TEXT NOT NULL, lat_lng TEXT NOT NULL, latitude REAL, longitude REAL,
-  place_id TEXT,
+  place_id TEXT, plus_code_global TEXT, plus_code_compound TEXT,
   is_closed INTEGER NOT NULL, is_donation_point INTEGER, is_mobile INTEGER,
   boundary_geojson TEXT,
   phone_number TEXT, email TEXT, parliamentary_constituency_id INTEGER,

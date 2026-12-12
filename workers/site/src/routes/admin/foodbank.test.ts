@@ -721,3 +721,61 @@ describe("the constituency", () => {
     expect(insertCalls[0]).toMatchObject({ parliamentary_constituency_id: 412 });
   });
 });
+
+// plus_code_global is derived in the write (packages/db foodbankAdmin.ts); the
+// compound code's locality comes from Google, looked up here only when the
+// form carries the map pin and it moved or the row has none.
+describe("the plus codes", () => {
+  const asked: string[] = [];
+  beforeEach(() => {
+    asked.length = 0;
+    vi.stubGlobal("fetch", async (url: string) => {
+      asked.push(new URL(url).searchParams.get("latlng") ?? "");
+      return Response.json({ plus_code: { compound_code: "GW22+22 London, UK" } });
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const withKey = (c: Context<AppEnv>) => {
+    (c.env as unknown as Record<string, unknown>).GMAP_GEOCODE_KEY = "test-key";
+    return c;
+  };
+
+  it("looks up the compound code for a moved pin and saves it", async () => {
+    seed("Camden Food Bank");
+    Object.assign(rows[0]!, { lat_lng: "51.4,-0.2", plus_code_global: "9C3XCQ2X+2X", plus_code_compound: "CQ2X+2X London, UK" });
+    await adminFoodbankEdit(withKey(makeContext({ method: "POST", params: { slug: "camden-food-bank" }, form: body() })));
+
+    expect(asked).toEqual(["51.5,-0.1"]);
+    expect(updateCalls[0]!.fields.plus_code_compound).toBe("GW22+22 London, UK");
+  });
+
+  it("keeps the stored compound code without asking Google when the pin hasn't moved", async () => {
+    seed("Camden Food Bank");
+    Object.assign(rows[0]!, { lat_lng: "51.5,-0.1", plus_code_global: "9C3XGW22+22", plus_code_compound: "GW22+22 Westminster, UK" });
+    await adminFoodbankEdit(withKey(makeContext({ method: "POST", params: { slug: "camden-food-bank" }, form: body() })));
+
+    expect(asked).toEqual([]);
+    expect(updateCalls[0]!.fields.plus_code_compound).toBe("GW22+22 Westminster, UK");
+  });
+
+  it("isn't touched by a partial form without the map pin", async () => {
+    seed("Brixton Food Bank");
+    await adminFoodbankPartialEdit(
+      withKey(
+        makeContext({ method: "POST", params: { slug: "brixton-food-bank", form: "phone" }, form: { csrf_token: "test-token", phone_number: "020 7946 2222" } }),
+      ),
+    );
+
+    expect(asked).toEqual([]);
+    expect(updateCalls[0]!.fields).not.toHaveProperty("plus_code_compound");
+  });
+
+  it("is looked up for a new food bank", async () => {
+    await adminFoodbankNew(withKey(makeContext({ method: "POST", form: body({ name: "Brand New Food Bank" }) })));
+
+    expect(insertCalls[0]).toMatchObject({ plus_code_compound: "GW22+22 London, UK" });
+  });
+});

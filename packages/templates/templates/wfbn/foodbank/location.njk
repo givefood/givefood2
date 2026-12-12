@@ -129,9 +129,11 @@
               <address>
                 {% if location.address %}{{ location.address|linebreaksbr }}{% endif %}{% if location.address and location.postcode %}<br>{% endif %}{% if location.postcode %}{{ location.postcode }}{% endif %}
               </address>
+              {% if location.plus_code_global %}
               <div class="pluscode">
                 <a href="https://www.google.co.uk/maps/place/{{ location.plus_code_global|urlencode }}/" class="pluscode">{{ location.plus_code_global }}</a>
               </div>
+              {% endif %}
             {% endif %}
 
             {% if foodbank.delivery_address %}

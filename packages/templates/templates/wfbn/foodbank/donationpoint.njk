@@ -127,9 +127,11 @@
               {{ donationpoint.postcode }}<br>
               {% set country = donationpoint.country %}{% include "includes/country.njk" %}
             </address>
+            {% if donationpoint.plus_code_global %}
             <div class="pluscode">
               <a href="https://www.google.co.uk/maps/place/{{ donationpoint.plus_code_global|urlencode }}/" class="pluscode">{{ donationpoint.plus_code_global }}</a>
             </div>
+            {% endif %}
 
             <div class="contacts">
               {% if donationpoint.url %}

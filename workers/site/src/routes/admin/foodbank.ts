@@ -19,6 +19,7 @@ import { clearNoPhotoMarker } from "../../lib/noPhotoMarker";
 import { verifyCsrf } from "../../lib/csrf";
 import { geocode } from "../../lib/geocode";
 import { resolveConstituencyId } from "../../lib/constituencyLookup";
+import { plusCodesFor, type StoredPlusCodes } from "../../lib/plusCodes";
 import type { AdminFieldSpec, AdminFieldValue } from "../../lib/adminFormFields";
 import { FOODBANK_FIELDS, FOODBANK_PARTIAL_FORMS, fieldsByName, parseAdminFields } from "../../lib/adminFormFields";
 import { adminPageContext } from "./pageContext";
@@ -148,6 +149,20 @@ async function constituencyFor(
   return id === null ? {} : { parliamentary_constituency_id: id };
 }
 
+// plus_code_global is derived from lat_lng in the write itself
+// (foodbankAdmin.ts); the compound code needs Google's locality, so it is
+// looked up here -- only for forms that carry the map pin, and only when the
+// pin moved or the row has none (lib/plusCodes.ts).
+async function plusCodeCompoundFor(
+  c: Context<AppEnv>,
+  values: Record<string, AdminFieldValue>,
+  stored?: StoredPlusCodes,
+): Promise<{ plus_code_compound?: string | null }> {
+  if (!("lat_lng" in values)) return {};
+  const { compound } = await plusCodesFor(c.env.GMAP_GEOCODE_KEY, values.lat_lng as string | null, stored);
+  return { plus_code_compound: compound };
+}
+
 async function renderFoodbankForm(
   c: Context<AppEnv>,
   opts: { title: string; fieldSpecs: typeof FOODBANK_FIELDS; slug: string; stampEdited: boolean },
@@ -191,6 +206,7 @@ async function renderFoodbankForm(
     const values = {
       ...(delivery.value === undefined ? parsed.values : { ...parsed.values, delivery_lat_lng: delivery.value }),
       ...(await constituencyFor(db, parsed.values, foodbank)),
+      ...(await plusCodeCompoundFor(c, parsed.values, foodbank)),
     };
 
     // Backstop, not the guard -- nameClashError above is the guard, and this
@@ -322,6 +338,7 @@ export async function adminFoodbankNew(c: Context<AppEnv>): Promise<Response> {
     const values = {
       ...(delivery.value === undefined ? parsed.values : { ...parsed.values, delivery_lat_lng: delivery.value }),
       ...(await constituencyFor(db, parsed.values)),
+      ...(await plusCodeCompoundFor(c, parsed.values)),
     };
 
     let created: { id: number; slug: string };

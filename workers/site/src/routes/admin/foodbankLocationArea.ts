@@ -5,6 +5,7 @@ import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
 import { verifyCsrf } from "../../lib/csrf";
 import { resolveConstituencyId } from "../../lib/constituencyLookup";
+import { plusCodesFor } from "../../lib/plusCodes";
 import { adminPageContext } from "./pageContext";
 
 const MAPIT_TIMEOUT_MS = 20_000;
@@ -110,6 +111,7 @@ export async function adminFoodbankLocationAreaForm(c: Context<AppEnv>): Promise
         // The area's centroid stands in for a postcode: an area location has
         // none, and without this it would belong to no constituency.
         const constituencyId = await resolveConstituencyId(db, null, result.latLng);
+        const plusCodes = await plusCodesFor(c.env.GMAP_GEOCODE_KEY, result.latLng);
         try {
           await upsertLocation(
             db,
@@ -127,6 +129,7 @@ export async function adminFoodbankLocationAreaForm(c: Context<AppEnv>): Promise
               phoneNumber: null,
               email: null,
               constituencyId,
+              plusCodeCompound: plusCodes.compound,
             },
             undefined,
           );

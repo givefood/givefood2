@@ -383,3 +383,32 @@ describe("upsertLocation and the constituency", () => {
     }
   });
 });
+
+// Plus codes: the global one is derived from lat_lng in the write itself, so a
+// location can never be saved without one or keep one for an old pin; the
+// compound one is whatever the caller looked up (lib/plusCodes.ts).
+describe("upsertLocation and the plus codes", () => {
+  it("derives plus_code_global from lat_lng and binds the compound code given, on create and edit", async () => {
+    const create = writingSession();
+    await upsertLocation(create.session, { ...upsertParams(null), plusCodeCompound: "35JG+FQ Salisbury, UK" }, undefined);
+    const inserted = insertBindings(only(create.writes));
+    expect(inserted.plus_code_global).toBe("9C3W35JG+FQ");
+    expect(inserted.plus_code_compound).toBe("35JG+FQ Salisbury, UK");
+    expect(inserted.is_closed).toBe("0");
+
+    const edit = writingSession();
+    await upsertLocation(edit.session, { ...upsertParams(null), latLng: "50.908362,-1.003419", plusCodeCompound: null }, 7);
+    const { set } = updateBindings(only(edit.writes));
+    expect(set.plus_code_global).toBe("9C2WWX5W+8J");
+    expect(set.plus_code_compound).toBeNull();
+    expect(set.is_donation_point).toBe(0);
+  });
+
+  it("stores no plus codes for a pin it can't read", async () => {
+    const { session, writes } = writingSession();
+    await upsertLocation(session, { ...upsertParams(null), latLng: "0,0", plusCodeCompound: "XXXX+XX Nowhere" }, undefined);
+    const inserted = insertBindings(only(writes));
+    expect(inserted.plus_code_global).toBeNull();
+    expect(inserted.plus_code_compound).toBeNull();
+  });
+});

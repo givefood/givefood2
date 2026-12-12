@@ -13,6 +13,7 @@
     "typescript": "^7.0.2"
   },
   "dependencies": {
+    "@givefood/geo": "workspace:*",
     "@givefood/models": "workspace:*",
     "@givefood/templates": "workspace:*"
   }

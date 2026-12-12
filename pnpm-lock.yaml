@@ -216,6 +216,9 @@ importers:
 
   packages/db:
     dependencies:
+      '@givefood/geo':
+        specifier: workspace:*
+        version: link:../geo
       '@givefood/models':
         specifier: workspace:*
         version: link:../models
