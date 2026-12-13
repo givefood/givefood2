@@ -147,18 +147,26 @@ describe("/terms/ -- what Google's Connected Console asks for", () => {
       "Using Give Food",
       "The information we show",
       "Notifications and reminders",
+      "Siri, Gemini and other assistants",
       "Using our data",
       "Our responsibility",
       "Your information",
       "Changes to these terms",
     ]);
     expect(html).toContain("Give Food is a registered charity in England and Wales (1188192).");
-    expect(html).toContain("These terms are under the law of England and Wales.");
+    expect(html).toContain("These terms are under the law of England and Wales. If you live in Scotland or Northern Ireland, you can also take a claim to the courts there.");
+    // Gemini's connected app runs under these terms, so they say whose
+    // assistant it is and that it can get things wrong.
+    expect(html).toContain("Apple and Google run their assistants under their own terms and privacy policies, not ours.");
+    expect(html).toContain("the assistant can get things wrong or leave things out");
     expect(html).toContain("Nothing in these terms takes away rights you have by law.");
     expect(html).toContain('<a href="/flag/">tell us</a>');
     expect(html).toContain('<a href="/api/2/">API page</a>');
     expect(html).toContain('<a href="/privacy/">privacy policy</a>');
     expect(html).toContain('<a href="mailto:mail@givefood.org.uk">mail@givefood.org.uk</a>');
+    // The address the charity register holds, as the Electronic Commerce
+    // Regulations ask, and as the emails' footer already gives it.
+    expect(html).toContain("or write to Give Food, 61 Bridge Street, Kington, HR5 3DJ.");
   });
 });
 

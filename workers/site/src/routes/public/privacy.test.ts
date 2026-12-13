@@ -261,11 +261,13 @@ describe("publicPrivacy -- GET /privacy/", () => {
     const html = await body("/privacy/");
 
     expect(html).toContain("Give Food is a registered charity in England and Wales (1188192).");
-    expect(html).toContain('<p>Last updated <time datetime="2026-12-12">12 December 2026</time></p>');
+    expect(html).toContain('<p>Last updated <time datetime="2026-12-13">13 December 2026</time></p>');
     expect(html).toContain("Our hosting keeps a sample of 1 in 10 requests for 7 days");
     expect(html).toContain("We keep these records for 3 months and use them to count views.");
     expect(html).toContain("Sentry holds the reports in the EU, and we keep them for 90 days.");
     expect(html).toContain("<li>Sentry: crash reports from the apps</li>");
+    // Gemini's connected app (store/gemini.md in givefood/apps) links here.
+    expect(html).toContain("The app doesn't send us anything more than when you use it yourself.");
     expect(html).toContain("We'll reply within one month.");
     expect(html).toContain('<a href="mailto:mail@givefood.org.uk">mail@givefood.org.uk</a>');
     expect(html).toContain('<a href="https://ico.org.uk/make-a-complaint/">ico.org.uk/make-a-complaint</a>');
