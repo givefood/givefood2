@@ -45,7 +45,7 @@ export const FOODBANK_NETWORKS = ["Trussell", "IFAN", "Independent"] as const;
 // /donationpoints/company/<slug>/ grouping and the shipped per-company
 // logo set (static/img/co/<slug>.png), so an off-list spelling silently
 // mints a new company with a broken icon.
-const DONATION_POINT_COMPANIES = [
+export const DONATION_POINT_COMPANIES = [
   "Aldi",
   "Asda",
   "Best-One",
