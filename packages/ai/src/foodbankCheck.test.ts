@@ -1005,6 +1005,20 @@ describe("fetching one page", () => {
     expect(storedResult().prompt).toContain("A very long sentence that the double will hand over in two pieces.");
   });
 
+  // Trussell sites serve every address as "[email protected]" with the real
+  // one encoded beside it. Undecoded, the model found no address and answered
+  // with the one we hold, so a changed email was never flagged.
+  it("shows the model addresses hidden by Cloudflare's email obfuscation", async () => {
+    // info@example.org, encoded as Cloudflare does (see @givefood/models cfEmail.ts).
+    const hex = "5a33343c351a3f223b372a363f7435283d";
+    pageReplies.set(HOME, [{ status: 200, body: html(`<p>Email us</p><a href="/cdn-cgi/l/email-protection#${hex}"><span class="__cf_email__" data-cfemail="${hex}">[email&#160;protected]</span></a>`) }]);
+
+    await runJob();
+
+    expect(storedResult().prompt).toContain("Email usinfo@example.org");
+    expect(storedResult().prompt).not.toContain("protected");
+  });
+
   // A 200 with no <body> element yields "" -- which is NOT null, so the page is
   // still reported as found. Pinned because "found" and "had content" are
   // different claims and the check page only shows the first.

@@ -71,6 +71,16 @@ describe("readHtml", () => {
     expect(read.links).toEqual([{ text: "Far", href: "https://example.org/far" }]);
   });
 
+  it("shows addresses hidden by Cloudflare's email obfuscation, in the text and as mailto: links", () => {
+    // info@example.org, encoded as Cloudflare does (see @givefood/models cfEmail.ts).
+    const hex = "5a33343c351a3f223b372a363f7435283d";
+    const page = `<body><p>Email us</p><a href="/cdn-cgi/l/email-protection#${hex}"><span class="__cf_email__" data-cfemail="${hex}">[email&#160;protected]</span></a></body>`;
+    const read = readHtml(page, "https://x.example.org/contact/");
+    expect(read.text).toContain("info@example.org");
+    expect(read.text).not.toContain("protected");
+    expect(read.links).toEqual([{ text: "info@example.org", href: "mailto:info@example.org" }]);
+  });
+
   it("decodes numeric and named entities, and leaves unknown ones alone", () => {
     expect(decodeEntities("&#163;5 &#x2014; &pound;6 &bogus; &amp;")).toBe("£5 — £6 &bogus; &");
   });
