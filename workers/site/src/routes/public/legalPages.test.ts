@@ -164,6 +164,9 @@ describe("/terms/ -- what Google's Connected Console asks for", () => {
     expect(html).toContain('<a href="/api/2/">API page</a>');
     expect(html).toContain('<a href="/privacy/">privacy policy</a>');
     expect(html).toContain('<a href="mailto:mail@givefood.org.uk">mail@givefood.org.uk</a>');
+    // The address the charity register holds, as the Electronic Commerce
+    // Regulations ask, and as the emails' footer already gives it.
+    expect(html).toContain("or write to Give Food, 61 Bridge Street, Kington, HR5 3DJ.");
   });
 });
 
