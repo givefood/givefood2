@@ -13,6 +13,7 @@
 // ever written to a food bank from here.
 
 import type { JsonObject } from "./mcp";
+import { decodeCloudflareEmails } from "@givefood/models";
 
 // At most `n` of the calls given to it run at once; the rest wait their turn.
 // check_live sends twenty-odd requests for one food bank, often to one host,
@@ -291,7 +292,9 @@ const HREF_RE = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
 // always kept, outside the cap, because they are often the only place a
 // contact page states its address and number exactly.
 export function readHtml(rawHtml: string, baseUrl: string, maxLinks = 150): PageRead {
-  const html = rawHtml.length > MAX_HTML_CHARS ? rawHtml.slice(0, MAX_HTML_CHARS) : rawHtml;
+  // Cloudflare-obfuscated addresses decoded, so the text and the mailto: links
+  // show the address rather than "[email protected]".
+  const html = decodeCloudflareEmails(rawHtml.length > MAX_HTML_CHARS ? rawHtml.slice(0, MAX_HTML_CHARS) : rawHtml);
   const title = /<title\b[^<>]{0,200}>([^<]{0,500})/i.exec(html)?.[1];
   const cleaned = dropNonContent(html);
   const lower = cleaned.toLowerCase();

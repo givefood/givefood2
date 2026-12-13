@@ -25,7 +25,7 @@ import type { Session } from "@givefood/db";
 import { getFoodbankBySlug, getLocationsByFoodbankIdNarrow, getDonationPointsByFoodbankId } from "@givefood/db";
 import { geminiJsonCall } from "./gemini";
 import { buildCheckPrompt, FOODBANK_CHECK_RESPONSE_SCHEMA, CHECK_USE_AI_FIELDS, type FoodbankCheckAiResponse } from "./checkPrompt";
-import { pyNow } from "@givefood/models";
+import { decodeCloudflareEmails, pyNow } from "@givefood/models";
 
 const BOT_USER_AGENT = "Mozilla/5.0 (compatible; GiveFoodBot/1.0; +https://www.givefood.org.uk/bot/)";
 
@@ -77,7 +77,10 @@ async function fetchPageBodyText(url: string): Promise<{ text: string; networkId
     console.log(`foodbank-check: ${url} returned ${res.status}, treating the page as not found`);
     return null;
   }
-  const html = await res.text();
+  // Addresses decoded first: Trussell sites, and any other behind Cloudflare's
+  // email obfuscation, otherwise show the model "[email protected]" and it
+  // answers with the address we already hold (see @givefood/models cfEmail.ts).
+  const html = decodeCloudflareEmails(await res.text());
   const networkId = NETWORK_ID_RE.exec(html)?.[1] ?? null;
 
   let text = "";

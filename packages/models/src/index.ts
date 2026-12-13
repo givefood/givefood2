@@ -317,3 +317,8 @@ export function mapArticleRow(a: { foodbank_slug: string; foodbank_name: string 
 export * from "./textClean";
 
 export * from "./pyDatetime";
+
+// Cloudflare email obfuscation undone, for everything that reads food banks'
+// HTML without running its scripts (the admin check page, the admin MCP's
+// fetch_page).
+export { decodeCloudflareEmails, decodeCfEmail } from "./cfEmail";
