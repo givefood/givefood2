@@ -128,6 +128,7 @@ describe("/privacy/delete/ -- what Google Play's Data safety form links to", () 
     expect(html).toContain('<a href="mailto:mail@givefood.org.uk?subject=Delete%20my%20app%20data">mail@givefood.org.uk</a>');
     expect(html).toContain("reply within one month");
     expect(html).toContain("We keep counts of needs viewed for 3 months.");
+    expect(html).toContain("<strong>Crash reports</strong> hold nothing that identifies you or your phone either");
     expect(html).toContain("<strong>Request logs</strong> are deleted after 7 days.");
     expect(html).toContain('<a href="/privacy/">privacy policy</a>');
   });
