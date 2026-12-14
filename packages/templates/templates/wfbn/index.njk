@@ -145,7 +145,7 @@
                         <picture>
                           <source srcset="{{ dp_photo_url }}?s=150&amp;f=avif 150w, {{ dp_photo_url }}?s=300&amp;f=avif 300w" type="image/avif" sizes="150px">
                           <source srcset="{{ dp_photo_url }}?s=150&amp;f=webp 150w, {{ dp_photo_url }}?s=300&amp;f=webp 300w" type="image/webp" sizes="150px">
-                          <img src="{{ dp_photo_url }}?s=300" alt="{{ donationpoint.name }}" loading="lazy" class="placephoto" style="width:150px;" sizes="150px">
+                          <img src="{{ dp_photo_url }}?s=300" alt="{{ donationpoint.name }}" loading="lazy" onerror="this.style.display='none'" class="placephoto" style="width:150px;" sizes="150px">
                         </picture>
                       </a>
                     {% endif %}

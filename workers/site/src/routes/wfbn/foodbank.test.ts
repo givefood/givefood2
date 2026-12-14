@@ -1193,7 +1193,7 @@ describe("wfbnFoodbank -- coordinates, addresses and outbound links", () => {
   // The photo is gated on place_has_photo AND NOT address_is_administrative
   // -- an administrative address's Street View photo is of a council office.
   it("shows the place photo only when there is one and the address is a real place", async () => {
-    expect(await body("/needs/at/salisbury/")).toContain('<img src="/needs/at/salisbury/photo.jpg?s=540" alt="Salisbury" loading="lazy" class="placephoto">');
+    expect(await body("/needs/at/salisbury/")).toContain('<img src="/needs/at/salisbury/photo.jpg?s=540" alt="Salisbury" loading="lazy" onerror="this.style.display=\'none\'" class="placephoto">');
 
     db.prepare("UPDATE foodbank SET address_is_administrative = 1 WHERE slug = 'salisbury'").run();
     expect(await body("/needs/at/salisbury/")).not.toContain("placephoto");

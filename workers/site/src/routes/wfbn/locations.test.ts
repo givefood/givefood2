@@ -736,7 +736,7 @@ describe("wfbnFoodbankLocations -- the list a donor actually reads", () => {
     const column = listColumn(await body("/needs/at/salisbury/locations/"), "locations");
 
     expect(column).toContain(
-      '<img src="/needs/at/salisbury/amesbury/photo.jpg?s=300" alt="Amesbury Centre" loading="lazy" class="placephoto is-pulled-right" style="width:150px;clear:left">',
+      '<img src="/needs/at/salisbury/amesbury/photo.jpg?s=300" alt="Amesbury Centre" loading="lazy" onerror="this.style.display=\'none\'" class="placephoto is-pulled-right" style="width:150px;clear:left">',
     );
     expect(column).toContain('srcset="/needs/at/salisbury/amesbury/photo.jpg?s=150&amp;f=avif 150w');
     // Zeals has place_has_photo = 1 AND a boundary: no photo, and no map
