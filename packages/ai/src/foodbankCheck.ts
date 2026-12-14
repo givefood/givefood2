@@ -391,6 +391,14 @@ function normaliseAiString(value: string | undefined): string {
 // stripped here rather than Django's literal spaces only, so the comparison
 // agrees with the port's own write path (routes/admin/useAi.ts:41, which
 // strips /\s+/ before storing).
+function addressForCompare(value: string): string {
+  return value
+    .split(/\r\n|\r|\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "")
+    .join("\n");
+}
+
 function normaliseForCompare(field: string, value: string): string {
   return field === "phone_number" ? value.replace(/\s+/g, "") : value;
 }
@@ -619,8 +627,16 @@ export async function runFoodbankCheck(
   // entirely (never computed at all), which is why the Details table's
   // Address row never highlighted on a real change and postcode was
   // silently dropped from the comparison.
-  const oursAddress = `${foodbank.address ?? ""}\n${foodbank.postcode ?? ""}`.trim();
-  const foundAddress = `${aiResponse.details.address ?? ""}\n${aiResponse.details.postcode ?? ""}`.trim();
+  //
+  // LINE BREAKS ARE NORMALISED, Dec 2026. Our addresses are stored with
+  // "\r\n" (Django's textarea) and models answer with "\n". Gemini happened
+  // to copy the "\r\n" back from the JSON we send it, so a plain comparison
+  // worked; GPT-5.6 Luna writes "\n", and every unchanged address lit up.
+  // Each line is also trimmed and blank lines dropped, which no reader of
+  // the page can see either. Words, spelling and the postcode's own spacing
+  // still count.
+  const oursAddress = addressForCompare(`${foodbank.address ?? ""}\n${foodbank.postcode ?? ""}`);
+  const foundAddress = addressForCompare(`${aiResponse.details.address ?? ""}\n${aiResponse.details.postcode ?? ""}`);
   detailChanges.address = oursAddress !== foundAddress;
 
   // Django also excludes the delivery-address postcode from this set;
