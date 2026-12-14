@@ -132,7 +132,6 @@ interface FoodbankSeed {
   slug: string;
   name: string;
   country: string;
-  isClosed?: 0 | 1;
   address?: string;
   postcode?: string;
   latLng?: string;
@@ -151,9 +150,9 @@ function seedFoodbank(s: FoodbankSeed): void {
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng,
        delivery_address, delivery_lat_lng, network, charity_just_foodbank, contact_email, url,
-       shopping_list_url, address_is_administrative, is_closed, days_between_needs,
+       shopping_list_url, address_is_administrative, days_between_needs,
        created, modified)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Trussell Trust', 0, ?, ?, ?, 0, ?, 14,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Trussell Trust', 0, ?, ?, ?, 0, 14,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
@@ -170,7 +169,6 @@ function seedFoodbank(s: FoodbankSeed): void {
     `info@${s.slug}.invalid`,
     `https://${s.slug}.invalid/`,
     `https://${s.slug}.invalid/list/`,
-    s.isClosed ?? 0,
   );
 }
 
@@ -200,13 +198,12 @@ function seedLocation(o: {
   address?: string | null;
   postcode?: string | null;
   latLng: string;
-  isClosed?: 0 | 1;
   boundary?: string | null;
 }): void {
   db.prepare(
     `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country,
-       lat_lng, is_closed, boundary_geojson, modified)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '2020-01-01 00:00:00.000000')`,
+       lat_lng, boundary_geojson, modified)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '2020-01-01 00:00:00.000000')`,
   ).run(
     o.id,
     String(o.id).padStart(32, "e"),
@@ -217,7 +214,6 @@ function seedLocation(o: {
     o.postcode ?? null,
     o.country,
     o.latLng,
-    o.isClosed ?? 0,
     o.boundary ?? null,
   );
 }
@@ -231,20 +227,19 @@ function seedDonationPoint(o: {
   address: string;
   postcode: string;
   latLng: string;
-  isClosed?: 0 | 1;
 }): void {
   db.prepare(
     `INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode, country,
-       lat_lng, is_closed, in_store_only, modified)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '2020-01-01 00:00:00.000000')`,
-  ).run(o.id, String(o.id).padStart(32, "d"), o.foodbankId, o.name, o.slug, o.address, o.postcode, o.country, o.latLng, o.isClosed ?? 0);
+       lat_lng, in_store_only, modified)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '2020-01-01 00:00:00.000000')`,
+  ).run(o.id, String(o.id).padStart(32, "d"), o.foodbankId, o.name, o.slug, o.address, o.postcode, o.country, o.latLng);
 }
 
 // THE FIXTURE IS THE TEST, so each row turns exactly one rule on or off
 // relative to its neighbour.
 //
 // Food banks -- four in England, one in each of the other three countries so
-// "the filter does nothing" cannot pass, plus a CLOSED English one:
+// "the filter does nothing" cannot pass:
 //   1 salisbury    "Salisbury"           England
 //   2 vineyard     "St. Mary's & Pantry" England  slug != slugify(name)
 //   3 bath         "Bath"                England
@@ -252,7 +247,6 @@ function seedDonationPoint(o: {
 //   5 cardiff      "Cardiff"             Wales    has a delivery address
 //   6 belfast      "Belfast"             Northern Ireland
 //   7 glasgow      "Glasgow"             Scotland
-//   8 closed-town  "Closed Town"         England  is_closed = 1
 //
 // Changes -- three eligible English ones plus a SECOND change for Salisbury
 // (the dedup case), then one instance of every exclusion, each stamped NEWER
@@ -285,7 +279,6 @@ function seed(): void {
   });
   seedFoodbank({ id: 6, slug: "belfast", name: "Belfast", country: "Northern Ireland" });
   seedFoodbank({ id: 7, slug: "glasgow", name: "Glasgow", country: "Scotland" });
-  seedFoodbank({ id: 8, slug: "closed-town", name: "Closed Town", country: "England", isClosed: 1 });
 
   seedChange({ id: 1, foodbankId: 2, created: "2026-09-07 08:00:00.000000" });
   seedChange({ id: 2, foodbankId: 1, created: "2026-09-06 23:59:59.999999" });
@@ -310,11 +303,9 @@ function seed(): void {
   // Locations. 13 is the interesting one: it belongs to food bank 1, which is
   // in ENGLAND, but the centre itself is in WALES.
   seedLocation({ id: 11, foodbankId: 1, name: "Amesbury Centre", slug: "amesbury", country: "England", address: "2 Low Street", postcode: "SP2 2BB", latLng: "51.1662,-1.7827" });
-  seedLocation({ id: 12, foodbankId: 1, name: "Wilton Centre", slug: "wilton", country: "England", address: "3 Mid Street", postcode: "SP3 3CC", latLng: "51.08,-1.86", isClosed: 1 });
   seedLocation({ id: 13, foodbankId: 1, name: "Wrexham Centre", slug: "wrexham-centre", country: "Wales", address: "4 Border Road", postcode: "LL11 1AA", latLng: "53,-3" });
 
   seedDonationPoint({ id: 21, foodbankId: 3, name: "Tesco Extra", slug: "tesco-extra", country: "England", address: "5 Retail Park", postcode: "BA1 1AA", latLng: "51.3811,-2.3590" });
-  seedDonationPoint({ id: 22, foodbankId: 3, name: "Boarded Up", slug: "boarded-up", country: "England", address: "6 Empty Row", postcode: "BA2 2BB", latLng: "51.38,-2.36", isClosed: 1 });
   seedDonationPoint({ id: 23, foodbankId: 5, name: "Cardiff Co-op", slug: "cardiff-co-op", country: "Wales", address: "9 Queen Street", postcode: "CF10 2BB", latLng: "51.48,-3.17" });
 }
 
@@ -680,24 +671,6 @@ describe("publicCountry -- the recently updated panel", () => {
     expect(hrefs.slice(0, 2)).toEqual(["/needs/at/bishops-stortford/", "/needs/at/salisbury-north/"]);
   });
 
-  // NO is_closed FILTER, on either panel. Django's country() filters
-  // FoodbankChange on published and country only, and Foodbank on hits and
-  // country only -- neither excludes a closed food bank, and neither does
-  // this port. So a closed food bank that was updated recently still appears
-  // here and links to a page that says it has closed, while being absent from
-  // the map beside it (geo.json DOES filter is_closed). Parity, pinned:
-  // "adding the obvious filter" would be a divergence.
-  it("still lists a CLOSED food bank in both panels, though the map beside it drops one", async () => {
-    seedChange({ id: 60, foodbankId: 8, created: "2026-09-08 02:00:00.000000" });
-    seedHit(8, "2026-09-08", 9999);
-
-    const body = await getBody("/england/");
-    expect(panel(body, "recently-updated")[0]?.text).toBe("Closed Town");
-    expect(panel(body, "most-viewed")[0]?.text).toBe("Closed Town");
-
-    expect(featureNames(await getBody("/england/geo.json"))).not.toContain("Closed Town Foodbank");
-  });
-
   // `created` is TEXT compared lexicographically and 'T' (0x54) sorts after
   // ' ' (0x20), so a row written by anything that stamps toISOString() sorts
   // ABOVE every Django-format row of the same date regardless of the time in
@@ -974,17 +947,15 @@ describe("publicCountryGeojson -- the response envelope", () => {
   });
 
   // The three country-scoped queries, in one session, each bound with the
-  // DISPLAY NAME. All three filter is_closed = 0; the page's own two queries
-  // (above) filter nothing of the sort, which is why a closed food bank shows
-  // in the panels and not on the map.
-  it("reads the three feeds from one session, by display name, excluding closed rows", async () => {
+  // DISPLAY NAME.
+  it("reads the three feeds from one session, by display name", async () => {
     await get("/england/geo.json");
 
     expect(sessions).toBe(1);
     expect(prepared.map((p) => [p.sql, p.params])).toEqual([
-      ["SELECT * FROM foodbank_full WHERE country = ? AND is_closed = 0", ["England"]],
-      ["SELECT * FROM foodbanklocation_full WHERE country = ? AND is_closed = 0", ["England"]],
-      ["SELECT * FROM foodbankdonationpoint_full WHERE country = ? AND is_closed = 0", ["England"]],
+      ["SELECT * FROM foodbank_full WHERE country = ?", ["England"]],
+      ["SELECT * FROM foodbanklocation_full WHERE country = ?", ["England"]],
+      ["SELECT * FROM foodbankdonationpoint_full WHERE country = ?", ["England"]],
     ]);
   });
 
@@ -1053,10 +1024,8 @@ describe("publicCountryGeojson -- the body", () => {
     expect(england).not.toContain("Cardiff Foodbank");
   });
 
-  // Closed rows, all three kinds, in one place. A fixture of only open rows
-  // passes whether the `is_closed = 0` clauses survived or not, so each of
-  // the three has a closed sibling seeded next to it.
-  it("drops closed food banks, closed locations and closed donation points", async () => {
+  // Every English row, all three kinds, in feed order.
+  it("lists every food bank, location and donation point in the country", async () => {
     const names = featureNames(await getBody("/england/geo.json"));
 
     expect(names).toEqual([
@@ -1067,9 +1036,6 @@ describe("publicCountryGeojson -- the body", () => {
       "Amesbury Centre",
       "Tesco Extra",
     ]);
-    expect(names).not.toContain("Closed Town Foodbank");
-    expect(names).not.toContain("Wilton Centre");
-    expect(names).not.toContain("Boarded Up");
   });
 
   // country_geojson's location loop (givefood/views.py:367-392) has NO

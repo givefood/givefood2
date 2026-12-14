@@ -105,7 +105,6 @@ CREATE TABLE foodbank (
   network TEXT, phone_number TEXT, contact_email TEXT,
   delivery_address TEXT,
   address_is_administrative INTEGER NOT NULL,
-  is_closed INTEGER NOT NULL,
   created TEXT NOT NULL, modified TEXT NOT NULL, edited TEXT
 );
 
@@ -117,9 +116,9 @@ CREATE VIEW foodbank_full AS
          p.mp_party   AS mp_party,
          p.mp_parl_id AS mp_parl_id,
          (SELECT COUNT(*) FROM foodbanklocation l
-           WHERE l.foodbank_id = f.id AND l.is_closed = 0)      AS no_locations,
+           WHERE l.foodbank_id = f.id)       AS no_locations,
          (SELECT COUNT(*) FROM foodbankdonationpoint d
-           WHERE d.foodbank_id = f.id AND d.is_closed = 0)      AS no_donation_points
+           WHERE d.foodbank_id = f.id)       AS no_donation_points
     FROM foodbank f
     LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
 
@@ -137,7 +136,6 @@ CREATE TABLE foodbanklocation (
   parliamentary_constituency_id INTEGER,
   foodbank_id INTEGER NOT NULL,
   name TEXT NOT NULL, slug TEXT NOT NULL,
-  is_closed INTEGER NOT NULL,
   is_donation_point INTEGER,
   modified TEXT NOT NULL, edited TEXT
 );
@@ -162,7 +160,6 @@ CREATE TABLE foodbankdonationpoint (
   id INTEGER PRIMARY KEY,
   foodbank_id INTEGER NOT NULL,
   name TEXT NOT NULL, slug TEXT NOT NULL,
-  is_closed INTEGER NOT NULL,
   modified TEXT NOT NULL
 );
 
@@ -326,7 +323,6 @@ function seedFoodbank(row: Partial<Record<string, Bindable>> = {}): number {
     contact_email: `fb${n}@example.org`,
     delivery_address: null,
     address_is_administrative: 0,
-    is_closed: 0,
     created: "2020-01-01 00:00:00.000000",
     modified: "2020-01-01 00:00:00.000000",
     edited: null,
@@ -342,7 +338,6 @@ function seedLocation(row: Partial<Record<string, Bindable>> = {}): number {
     foodbank_id: 1,
     name: `Location ${n}`,
     slug: `location-${n}`,
-    is_closed: 0,
     is_donation_point: null,
     modified: "2020-01-01 00:00:00.000000",
     ...row,
@@ -357,7 +352,6 @@ function seedDonationPoint(row: Partial<Record<string, Bindable>> = {}): number 
     foodbank_id: 1,
     name: `Donation Point ${n}`,
     slug: `donation-point-${n}`,
-    is_closed: 0,
     modified: "2020-01-01 00:00:00.000000",
     ...row,
   });
@@ -1087,8 +1081,8 @@ describe("adminEditStats", () => {
   // dropped or duplicated term could still add up. They are not, so it
   // cannot.
   function seedEstate(): void {
-    // fb1: ordinary. Non-administrative address, a real delivery address, 2
-    // open donation points, and the NEWEST edit.
+    // fb1: ordinary. Non-administrative address, a real delivery address, 3
+    // donation points, and the NEWEST edit.
     seedFoodbank({ id: 1, delivery_address: "1 Depot Road", address_is_administrative: 0, edited: "2026-09-05 12:30:00.000000" });
     // fb2: administrative address and NULL delivery address. The row that
     // exists to prove the NULL rules.
@@ -1096,20 +1090,19 @@ describe("adminEditStats", () => {
     // fb3: empty-string delivery address -- the "no" answer spelled the
     // other way.
     seedFoodbank({ id: 3, delivery_address: "", address_is_administrative: 0, edited: null });
-    // fb4: CLOSED. Django counts closed food banks here and so does the port:
-    // this page is "how big is the data estate", not "how much is live".
-    // Without this row a stray is_closed filter would pass every assertion.
-    seedFoodbank({ id: 4, delivery_address: "2 Other Road", address_is_administrative: 0, is_closed: 1, edited: "2024-06-06 06:06:00.000000" });
+    // fb4: a location but NO donation points -- the row FB With DP must leave
+    // out.
+    seedFoodbank({ id: 4, delivery_address: "2 Other Road", address_is_administrative: 0, edited: "2024-06-06 06:06:00.000000" });
 
     seedLocation({ foodbank_id: 1, is_donation_point: 1 });
     seedLocation({ foodbank_id: 1, is_donation_point: null });
-    seedLocation({ foodbank_id: 4, is_donation_point: 0, is_closed: 1 });
+    seedLocation({ foodbank_id: 4, is_donation_point: 0 });
 
+    seedDonationPoint({ foodbank_id: 1 });
     seedDonationPoint({ foodbank_id: 1 });
     seedDonationPoint({ foodbank_id: 1 });
     seedDonationPoint({ foodbank_id: 2 });
     seedDonationPoint({ foodbank_id: 3 });
-    seedDonationPoint({ foodbank_id: 4, is_closed: 1 });
 
     seedDiscrepancy("New");
     seedDiscrepancy("New");
@@ -1144,12 +1137,8 @@ describe("adminEditStats", () => {
     ]);
   });
 
-  // Closed rows counted, in all three tables at once. Seeded as its own claim
-  // because the DEFAULT for a list page in this admin is to exclude them
-  // (lists.ts does, adminDashboardStats.ts does) -- so "no is_closed filter"
-  // is the surprising choice, and the one worth a test that fails if someone
-  // "tidies" it.
-  it("counts closed food banks, locations and donation points", async () => {
+  // The three plain totals, each a different size so a transposed pair shows.
+  it("counts every food bank, location and donation point", async () => {
     seedEstate();
 
     const { ctx } = await getStats("/admin/stats/editing/");
@@ -1201,9 +1190,8 @@ describe("adminEditStats", () => {
   });
 
   // views.py:2406's .exclude(no_donation_points=0), over the live count of
-  // OPEN donation points foodbank_full computes since 0028. fb4's only donation
-  // point is closed, so a count that ignored is_closed would say 4.
-  it("counts food banks with an open donation point for FB With DP", async () => {
+  // donation points foodbank_full computes since 0028. fb4 has none.
+  it("counts food banks with a donation point for FB With DP", async () => {
     seedEstate();
 
     const { ctx } = await getStats("/admin/stats/editing/");

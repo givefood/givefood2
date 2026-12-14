@@ -9,7 +9,7 @@ import type { AppEnv } from "../../types";
 // router is untouched by this work and is not covered here.
 //
 // WHY THIS FILE EXISTS. This is the largest payload the site serves (572.8
-// MB/day) and it was reading every column of every open location to emit a
+// MB/day) and it was reading every column of every location to emit a
 // fixed list of fields -- including `boundary_geojson`, a TEXT blob that one
 // production food bank alone accounts for 2.3 MB of and that NEITHER branch
 // of this handler mentions. The query is now projected
@@ -81,9 +81,9 @@ function seedFoodbank(id: number, slug: string, name: string, phone: string | nu
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng,
        network, charity_just_foodbank, contact_email, phone_number, url, shopping_list_url,
-       address_is_administrative, is_closed, days_between_needs, created, modified)
+       address_is_administrative, days_between_needs, created, modified)
      VALUES (?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', '51.07,-1.79',
-       'Trussell Trust', 0, ?, ?, ?, ?, 0, 0, 14, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
+       'Trussell Trust', 0, ?, ?, ?, ?, 0, 14, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(id, String(id).padStart(32, "a"), name, slug, email, phone, `https://${slug}.invalid/`, `https://${slug}.invalid/list/`);
 }
 
@@ -92,7 +92,6 @@ interface LocationSeed {
   foodbankId: number;
   slug: string;
   name: string;
-  isClosed?: 0 | 1;
   phone?: string | null;
   email?: string | null;
   boundary?: string | null;
@@ -108,9 +107,9 @@ function seedLocation(s: LocationSeed): void {
   db.prepare(
     `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country,
        lat_lng, latitude, longitude, ward, district,
-       parliamentary_constituency_id, is_closed, boundary_geojson, phone_number, email, modified)
+       parliamentary_constituency_id, boundary_geojson, phone_number, email, modified)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'England', '51.08,-1.80', 51.08, -1.80, 'Bemerton', 'Salisbury',
-       4001, ?, ?, ?, ?,
+       4001, ?, ?, ?,
        '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
@@ -120,16 +119,14 @@ function seedLocation(s: LocationSeed): void {
     s.slug,
     s.address === undefined ? "2 Low Street" : s.address,
     s.postcode === undefined ? "SP2 2BB" : s.postcode,
-    s.isClosed ?? 0,
     s.boundary ?? null,
     s.phone === undefined ? null : s.phone,
     s.email === undefined ? null : s.email,
   );
 }
 
-// Two open locations under one parent, plus a closed one in the middle of the
-// id range. Location 11 carries a 2-line boundary and NO phone/email of its
-// own, so it exercises both fallbacks AND the blob; location 13 carries its
+// Two locations under one parent. Location 11 carries a 2-line boundary and
+// NO phone/email of its own, so it exercises both fallbacks AND the blob; location 13 carries its
 // own phone and email and no boundary, so the fallbacks are proved to be
 // fallbacks rather than unconditional.
 function seed(): void {
@@ -138,7 +135,6 @@ function seed(): void {
   // suffix would have hidden that helper behind "Salisbury Foodbank Foodbank".
   seedFoodbank(1, "salisbury", "Salisbury", "01722 411900", "info@salisbury.invalid");
   seedLocation({ id: 11, foodbankId: 1, slug: "amesbury", name: "Amesbury Centre", boundary: BOUNDARY });
-  seedLocation({ id: 12, foodbankId: 1, slug: "wilton", name: "Wilton Centre", isClosed: 1 });
   seedLocation({
     id: 13,
     foodbankId: 1,
@@ -168,7 +164,7 @@ const get = async (path: string): Promise<Response> => app.fetch(new Request(`${
 describe("api2 locations -- GET /api/2/locations/", () => {
   // THE WHOLE BODY, json. Every key and every value the endpoint publishes,
   // over a fixture where a location with a boundary sits next to one without.
-  it("publishes every field, for every open location, with the parent fallbacks intact", async () => {
+  it("publishes every field, for every location, with the parent fallbacks intact", async () => {
     const res = await get("/api/2/locations/");
 
     expect(res.status).toBe(200);
@@ -311,12 +307,6 @@ describe("api2 locations -- GET /api/2/locations/", () => {
     });
   });
 
-  it("excludes closed locations", async () => {
-    const body = await (await get("/api/2/locations/")).text();
-
-    expect(body).not.toContain("wilton");
-  });
-
   // THE PROJECTION. Everything above is equally true of the `SELECT *` this
   // replaced, so a revert would be invisible without looking at the statement
   // that reached the engine.
@@ -365,12 +355,11 @@ describe("api2 locations -- GET /api/2/locations/search/ when a row vanishes mid
     return (await res.json()) as Array<{ slug: string; type: string; distance_m: number }>;
   };
 
-  it("ranks the food bank and both open locations", async () => {
+  it("ranks the food bank and both locations", async () => {
     prepareForSearch();
 
     const body = await search();
 
-    // The closed location (12) must not be here, and both open ones must be.
     expect(body.map((r) => r.slug).sort()).toEqual(["amesbury", "salisbury", "st-johns"]);
     expect(body.map((r) => r.distance_m)).toEqual([...body.map((r) => r.distance_m)].sort((a, b) => a - b));
   });

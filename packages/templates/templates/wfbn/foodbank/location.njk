@@ -16,9 +16,6 @@
   <meta name="geo.position" content="{{ location.lat_lng }}">
   <meta property="place:location:latitude" content="{{ location.latitude }}">
   <meta property="place:location:longitude" content="{{ location.longitude }}">
-  {% if foodbank.is_closed %}
-    <meta name="robots" content="noindex">
-  {% endif %}
   <script type="application/ld+json">
   {{ location.schema_org_str|safe }}
   </script>
@@ -56,10 +53,6 @@
           </div>
 
           <div class="column">
-
-            {% if foodbank.is_closed %}
-              <p class="tag is-danger is-large">{% blocktrans %}This food bank is closed{% endblocktrans %}</p>
-            {% endif %}
 
             {% if foodbank.latest_need_change_text != "Unknown" and foodbank.latest_need_change_text != "Nothing" %}
               {% if foodbank.latest_need_get_change_text == "Facebook" %}

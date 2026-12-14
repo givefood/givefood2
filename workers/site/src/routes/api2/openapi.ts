@@ -283,13 +283,13 @@ export const API2_OPENAPI = {
       get: {
         operationId: "listFoodbanks",
         tags: ["Food banks"],
-        summary: "List all open food banks",
+        summary: "List all food banks",
         description:
-          "Every open food bank, in no particular order. With `format=geojson`, a FeatureCollection with one Point per food bank instead.",
+          "Every food bank, in no particular order. With `format=geojson`, a FeatureCollection with one Point per food bank instead.",
         parameters: [formatParam(["json", "xml", "yaml", "geojson"], "json", FORMAT_DESCRIPTION)],
         responses: {
           "200": ok(
-            "All open food banks.",
+            "All food banks.",
             { oneOf: [arrayOf(ref("Foodbank")), ref("FoodbanksFeatureCollection")] },
             SECONDS_IN_HOUR,
           ),
@@ -303,7 +303,7 @@ export const API2_OPENAPI = {
         tags: ["Food banks", "Excess"],
         summary: "Get one food bank",
         description:
-          "A food bank, including its locations, donation points, latest need and the nearest other open food banks. Closed food banks are returned too. With `format=geojson`, a FeatureCollection of the food bank, its locations and its donation points. In XML, each item of `donationpoints` is an element named `None`.",
+          "A food bank, including its locations, donation points, latest need and the nearest other food banks. With `format=geojson`, a FeatureCollection of the food bank, its locations and its donation points. In XML, each item of `donationpoints` is an element named `None`.",
         parameters: [
           { $ref: "#/components/parameters/FoodbankSlug" },
           formatParam(["json", "xml", "yaml", "geojson"], "json", FORMAT_DESCRIPTION),
@@ -343,7 +343,7 @@ export const API2_OPENAPI = {
         tags: ["Food banks", "Excess"],
         summary: "Find the nearest food banks",
         description:
-          "The ten open food banks nearest a point, closest first, each with its latest need. Give the point as `lat_lng`, or as an `address` to geocode. If both are given, `lat_lng` is used. A point outside the UK returns 400.",
+          "The ten food banks nearest a point, closest first, each with its latest need. Give the point as `lat_lng`, or as an `address` to geocode. If both are given, `lat_lng` is used. A point outside the UK returns 400.",
         parameters: [
           {
             $ref: "#/components/parameters/SearchLatLng",
@@ -366,11 +366,11 @@ export const API2_OPENAPI = {
         tags: ["Locations"],
         summary: "List all food bank locations",
         description:
-          "Every location of every open food bank. Food banks' main addresses are not included: see /foodbanks/ for those. With `format=geojson`, a FeatureCollection with one Point per location instead.",
+          "Every location of every food bank. Food banks' main addresses are not included: see /foodbanks/ for those. With `format=geojson`, a FeatureCollection with one Point per location instead.",
         parameters: [formatParam(["json", "xml", "yaml", "geojson"], "json", FORMAT_DESCRIPTION)],
         responses: {
           "200": ok(
-            "All locations of open food banks.",
+            "All locations of food banks.",
             { oneOf: [arrayOf(ref("Location")), ref("LocationsFeatureCollection")] },
             SECONDS_IN_MONTH,
           ),
@@ -384,7 +384,7 @@ export const API2_OPENAPI = {
         tags: ["Locations", "Excess"],
         summary: "Find the nearest food banks and locations",
         description:
-          "The twenty places nearest a point, closest first, mixing open food banks' main addresses (`type: organisation`) and their locations (`type: location`). Give the point as `lat_lng`, or as an `address` to geocode. If both are given, `lat_lng` is used. A point outside the UK returns 400.\n\nWith `item`, only food banks whose latest need includes that item category, and those food banks' locations, are returned, and only those within 20 km: up to twenty of them, closest first, or an empty list when none nearby needs it. This is the same search as the \"By item\" tab on https://www.givefood.org.uk/needs/.",
+          "The twenty places nearest a point, closest first, mixing food banks' main addresses (`type: organisation`) and their locations (`type: location`). Give the point as `lat_lng`, or as an `address` to geocode. If both are given, `lat_lng` is used. A point outside the UK returns 400.\n\nWith `item`, only food banks whose latest need includes that item category, and those food banks' locations, are returned, and only those within 20 km: up to twenty of them, closest first, or an empty list when none nearby needs it. This is the same search as the \"By item\" tab on https://www.givefood.org.uk/needs/.",
         parameters: [
           { $ref: "#/components/parameters/SearchLatLng" },
           { $ref: "#/components/parameters/SearchAddress" },
@@ -421,10 +421,10 @@ export const API2_OPENAPI = {
         tags: ["Donation points"],
         summary: "List all donation points",
         description:
-          "Every open donation point as GeoJSON, followed by one feature for each open food bank that has a separate delivery address for donations. For a delivery address only the Point is at the delivery address; the other properties are the food bank's own. Only GeoJSON is available: it is the default here, and any other `format` returns 400.",
+          "Every donation point as GeoJSON, followed by one feature for each food bank that has a separate delivery address for donations. For a delivery address only the Point is at the delivery address; the other properties are the food bank's own. Only GeoJSON is available: it is the default here, and any other `format` returns 400.",
         parameters: [formatParam(["geojson"], "geojson", "Response format. Only `geojson` is accepted; any other value returns an empty 400.")],
         responses: {
-          "200": ok("All open donation points.", ref("DonationPointsFeatureCollection"), SECONDS_IN_WEEK, false),
+          "200": ok("All donation points.", ref("DonationPointsFeatureCollection"), SECONDS_IN_WEEK, false),
           "400": BAD_REQUEST,
         },
       },
@@ -498,7 +498,7 @@ export const API2_OPENAPI = {
         tags: ["Constituencies", "Excess"],
         summary: "Get one parliamentary constituency",
         description:
-          "A parliamentary constituency and the open food banks and food bank locations in it, each with its latest need. With `format=geojson`, a FeatureCollection of those places followed by the constituency's boundary.",
+          "A parliamentary constituency and the food banks and food bank locations in it, each with its latest need. With `format=geojson`, a FeatureCollection of those places followed by the constituency's boundary.",
         parameters: [
           { $ref: "#/components/parameters/ConstituencySlug" },
           formatParam(["json", "xml", "yaml", "geojson"], "json", FORMAT_DESCRIPTION),
@@ -678,7 +678,7 @@ export const API2_OPENAPI = {
           email: str("Contact email address.", { format: "email" }),
           address: str(FULL_ADDRESS),
           postcode: str("Postcode."),
-          closed: { type: "boolean", description: "Always false here: only open food banks are listed." },
+          closed: { type: "boolean", deprecated: true, description: "Always false. A food bank that stops running is removed, not marked closed." },
           country: str("Country, or Crown dependency, the food bank is in.", {
             examples: ["England", "Scotland", "Wales", "Northern Ireland", "Isle of Man", "Jersey", "Guernsey"],
           }),
@@ -756,7 +756,7 @@ export const API2_OPENAPI = {
             type: "boolean",
             description: "Whether the food bank is at a school, and so may not be open to the public.",
           },
-          closed: { type: "boolean", description: "Whether the food bank has closed." },
+          closed: { type: "boolean", deprecated: true, description: "Always false. A food bank that stops running is removed, not marked closed." },
           lat_lng: ref("LatLng"),
           network: nullable("string", "Food bank network: Trussell, IFAN or Independent."),
           created: { $ref: "#/components/schemas/Timestamp", description: "When Give Food first added the food bank." },
@@ -776,8 +776,8 @@ export const API2_OPENAPI = {
             anyOf: [ref("LatLng"), { type: "null" }],
             description: "Latitude and longitude of the delivery address, or null.",
           },
-          locations: arrayOf(ref("FoodbankDetailLocation"), "All of the food bank's locations, sorted by name. Closed ones are included, and nothing marks them as closed."),
-          donationpoints: arrayOf(ref("FoodbankDetailDonationPoint"), "All of the food bank's donation points, sorted by name. Closed ones are included, and nothing marks them as closed."),
+          locations: arrayOf(ref("FoodbankDetailLocation"), "All of the food bank's locations, sorted by name."),
+          donationpoints: arrayOf(ref("FoodbankDetailDonationPoint"), "All of the food bank's donation points, sorted by name."),
           politics: obj(
             (({ mp_parl_id: _omitted, ...rest }) => rest)(politicsProperties("the food bank's main address")),
             undefined,
@@ -799,7 +799,7 @@ export const API2_OPENAPI = {
           ),
           nearby_foodbanks: arrayOf(
             ref("NearbyFoodbank"),
-            "Up to ten nearby open food banks, closest first. The eleven open food banks nearest this one are ranked and the first is dropped, which is normally this food bank itself. A closed food bank is not among the candidates, so for one of those the list leaves out the nearest open food bank and holds the second to eleventh nearest.",
+            "Up to ten nearby food banks, closest first. The eleven food banks nearest this one are ranked and the first is dropped, which is normally this food bank itself.",
           ),
         },
         undefined,
@@ -1034,7 +1034,7 @@ export const API2_OPENAPI = {
           slug: ref("Slug"),
           foodbanks: arrayOf(
             ref("ConstituencyFoodbank"),
-            "Open food banks whose main address is in the constituency, followed by open food bank locations in it. Neither group is sorted.",
+            "Food banks whose main address is in the constituency, followed by food bank locations in it. Neither group is sorted.",
           ),
         },
         undefined,
@@ -1077,12 +1077,12 @@ export const API2_OPENAPI = {
             parliamentary_constituency: nullable("string", "Name of the parliamentary constituency."),
           }),
         ),
-        "/foodbanks/?format=geojson: one Point per open food bank.",
+        "/foodbanks/?format=geojson: one Point per food bank.",
       ),
       FoodbankFeatureCollection: featureCollection(
         "FoodbankFeatureCollection",
         { anyOf: [ref("FoodbankFeature"), ref("FoodbankLocationFeature"), ref("FoodbankDonationPointFeature")] },
-        "/foodbank/{slug}/?format=geojson: the food bank itself, then all its locations, then all its donation points. Closed locations and donation points are included, and nothing marks them as closed.",
+        "/foodbank/{slug}/?format=geojson: the food bank itself, then all its locations, then all its donation points.",
       ),
       FoodbankFeature: pointFeature(
         obj({
@@ -1143,7 +1143,7 @@ export const API2_OPENAPI = {
             parliamentary_constituency: nullable("string", "Name of the parliamentary constituency."),
           }),
         ),
-        "/locations/?format=geojson: one Point per location of an open food bank.",
+        "/locations/?format=geojson: one Point per food bank location.",
       ),
       DonationPointsFeatureCollection: featureCollection(
         "DonationPointsFeatureCollection",
@@ -1171,7 +1171,7 @@ export const API2_OPENAPI = {
             ),
           }),
         ),
-        "/donationpoints/: one Point per open donation point, then one per open food bank delivery address.",
+        "/donationpoints/: one Point per donation point, then one per food bank delivery address.",
       ),
       ConstituencyFeatureCollection: featureCollection(
         "ConstituencyFeatureCollection",

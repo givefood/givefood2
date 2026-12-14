@@ -3,7 +3,7 @@ import { coerceBooleans, queryCoordinates, sortByName, type CoordinateRow, type 
 // Exported so other narrow, boundary_geojson-excluding row shapes (e.g.
 // constituencies.ts's getFoodbanksForConstituency) can coerce the same
 // boolean columns without a second copy of this list.
-export const LOCATION_BOOLEAN_COLUMNS = ["place_has_photo", "is_closed", "is_donation_point", "is_mobile"] as const;
+export const LOCATION_BOOLEAN_COLUMNS = ["place_has_photo", "is_donation_point", "is_mobile"] as const;
 const BOOLEAN_COLUMNS = LOCATION_BOOLEAN_COLUMNS;
 
 export interface FoodbankLocationRow {
@@ -38,7 +38,6 @@ export interface FoodbankLocationRow {
   mp: string | null;
   mp_party: string | null;
   mp_parl_id: number | null;
-  is_closed: boolean;
   is_donation_point: boolean | null; // NULLABLE in production despite the model's declared NOT NULL, see 0001_core.sql
   is_mobile: boolean | null; // same
   boundary_geojson: string | null;
@@ -55,9 +54,7 @@ export function mapLocationRow(raw: Record<string, unknown>): FoodbankLocationRo
 // `Foodbank.locations()` -- used by `api_foodbank`/`foodbank(slug)`. That
 // model method is `FoodbankLocation.objects.filter(foodbank =
 // self).order_by("name")` (givefood/models/foodbank.py:546) -- explicitly
-// sorted at the Postgres end. Deliberately no `is_closed` filter: a food
-// bank's location list can, and does, include closed locations even when
-// the food bank itself is open. Sorted in JS, not SQL -- see sortByName's
+// sorted at the Postgres end. Sorted in JS, not SQL -- see sortByName's
 // comment in types.ts.
 //
 // THE `SELECT *` IS NOW LOAD-BEARING FOR EXACTLY ONE CALLER. Those Django view
@@ -102,7 +99,6 @@ export async function getLocationLatLngsByFoodbankId(session: Session, foodbankI
 // getDonationPointsByFoodbankIdUnsorted's own comment), and neither is
 // reproducible byte-for-byte from a different engine's query planner.
 // This is the best faithful choice available, not a guaranteed-exact one.
-// Same "no is_closed filter" behaviour as getLocationsByFoodbankId.
 export async function getLocationsByFoodbankIdUnsorted(session: Session, foodbankId: number): Promise<FoodbankLocationRow[]> {
   const result = await session
     .prepare("SELECT * FROM foodbanklocation_full WHERE foodbank_id = ?")
@@ -115,7 +111,7 @@ export async function getLocationsByFoodbankIdUnsorted(session: Session, foodban
 // surviving winners (see getOpenLocationCoordinates for the cheap
 // candidate-set version ranking actually runs against).
 export async function getAllOpenLocations(session: Session): Promise<FoodbankLocationRow[]> {
-  const result = await session.prepare("SELECT * FROM foodbanklocation_full WHERE is_closed = 0").all();
+  const result = await session.prepare("SELECT * FROM foodbanklocation_full").all();
   return result.results.map(mapLocationRow);
 }
 
@@ -136,7 +132,7 @@ export const LOCATION_COLUMNS_NARROW =
   "id, uuid, foodbank_id, foodbank_name, foodbank_slug, foodbank_network, foodbank_phone_number, foodbank_email, " +
   "name, slug, address, postcode, country, lat_lng, latitude, longitude, place_id, plus_code_compound, plus_code_global, " +
   "place_has_photo, county, district, ward, lsoa, msoa, parliamentary_constituency_id, parliamentary_constituency_name, " +
-  "parliamentary_constituency_slug, mp, mp_party, mp_parl_id, is_closed, is_donation_point, is_mobile, phone_number, " +
+  "parliamentary_constituency_slug, mp, mp_party, mp_parl_id, is_donation_point, is_mobile, phone_number, " +
   "email, modified, edited";
 
 // The row LOCATION_COLUMNS_NARROW yields, and its mapper. Declared here
@@ -203,7 +199,7 @@ export const LOCATION_COLUMNS_FLAGGED =
 // figures are hard, the millisecond ones are indicative.
 export async function getAllOpenLocationsFlagged(session: Session): Promise<FoodbankLocationRowFlagged[]> {
   const result = await session
-    .prepare(`SELECT ${LOCATION_COLUMNS_FLAGGED} FROM foodbanklocation_full WHERE is_closed = 0`)
+    .prepare(`SELECT ${LOCATION_COLUMNS_FLAGGED} FROM foodbanklocation_full`)
     .all();
   return result.results.map((r) => mapLocationRowFlagged(r as Record<string, unknown>));
 }
@@ -228,9 +224,9 @@ export async function getAllOpenLocationsFlagged(session: Session): Promise<Food
 // latency, not D1 billing. The other 1,016 open food banks hold no boundary
 // and so pay nothing either way -- their rows were already small.
 //
-// SAME EVERYTHING ELSE: same view, same `WHERE foodbank_id = ?` with no
-// is_closed filter (Django's `Foodbank.locations()` has none,
-// givefood/models/foodbank.py:546), same JS name sort. Only the projection
+// SAME EVERYTHING ELSE: same view, same `WHERE foodbank_id = ?`
+// (Django's `Foodbank.locations()`, givefood/models/foodbank.py:546), same
+// JS name sort. Only the projection
 // changes, and `has_boundary` is exactly what the blob was used for.
 export async function getLocationsByFoodbankIdFlagged(
   session: Session,
@@ -287,10 +283,9 @@ export async function getLocationsByFoodbankIdFlagged(
 // LEFT-JOIN probe of the parent), so nothing about the access path moved.
 //
 // SAME EVERYTHING ELSE, as with the Flagged sibling: same `foodbanklocation_full`
-// view, same `WHERE foodbank_id = ?` with deliberately NO is_closed filter
-// (Django's `Foodbank.locations()` is `FoodbankLocation.objects.filter(foodbank
-// = self).order_by("name")`, givefood/models/foodbank.py:546 -- a food bank's
-// list legitimately includes closed locations), same JS name sort via
+// view, same `WHERE foodbank_id = ?` (Django's `Foodbank.locations()` is
+// `FoodbankLocation.objects.filter(foodbank = self).order_by("name")`,
+// givefood/models/foodbank.py:546), same JS name sort via
 // sortByName rather than an ORDER BY, and mapLocationRowNarrow so that
 // BOOLEAN_COLUMNS still get coerced. Skipping that mapper would hand back raw
 // 0/1 where FoodbankLocationRowNarrow promises booleans -- invisible until
@@ -312,7 +307,7 @@ export async function getLocationsByFoodbankIdNarrow(
 // large TEXT blob on this table; getAllOpenLocations() above would pull
 // ~2,000 of those just to read two string columns off each row.
 export async function getAllOpenLocationSlugs(session: Session): Promise<Array<{ foodbank_slug: string; slug: string }>> {
-  const result = await session.prepare("SELECT foodbank_slug, slug FROM foodbanklocation_full WHERE is_closed = 0").all();
+  const result = await session.prepare("SELECT foodbank_slug, slug FROM foodbanklocation_full").all();
   return result.results as unknown as Array<{ foodbank_slug: string; slug: string }>;
 }
 
@@ -321,7 +316,7 @@ export async function getAllOpenLocationSlugs(session: Session): Promise<Array<{
 export async function getAllOpenLocationSlugsWithNames(
   session: Session,
 ): Promise<Array<{ foodbank_slug: string; slug: string; name: string }>> {
-  const result = await session.prepare("SELECT foodbank_slug, slug, name FROM foodbanklocation_full WHERE is_closed = 0").all();
+  const result = await session.prepare("SELECT foodbank_slug, slug, name FROM foodbanklocation_full").all();
   return result.results as unknown as Array<{ foodbank_slug: string; slug: string; name: string }>;
 }
 
@@ -331,24 +326,24 @@ export async function getAllOpenLocationSlugsWithNames(
 // three-valued WHERE logic, matching Django's `is_donation_point=True`.
 export async function getOpenDonationPointLocations(session: Session): Promise<FoodbankLocationRow[]> {
   const result = await session
-    .prepare("SELECT * FROM foodbanklocation_full WHERE is_closed = 0 AND is_donation_point = 1")
+    .prepare("SELECT * FROM foodbanklocation_full WHERE is_donation_point = 1")
     .all();
   return result.results.map(mapLocationRow);
 }
 
 // WP 2.5 perf: the id+coordinate candidate set for ranking `location_search`
 // -- see queryCoordinates's own comment in types.ts. Covered entirely by
-// `loc_open_latlng_idx`.
+// `loc_latlng_idx`.
 export async function getOpenLocationCoordinates(session: Session): Promise<CoordinateRow[]> {
-  return queryCoordinates(session, "SELECT id, latitude, longitude FROM foodbanklocation WHERE is_closed = 0");
+  return queryCoordinates(session, "SELECT id, latitude, longitude FROM foodbanklocation");
 }
 
 // Same, for the location branch of `donationpoint_search` -- covered by
-// `loc_open_dp_latlng_idx`.
+// `loc_dp_latlng_idx`.
 export async function getOpenDonationPointLocationCoordinates(session: Session): Promise<CoordinateRow[]> {
   return queryCoordinates(
     session,
-    "SELECT id, latitude, longitude FROM foodbanklocation WHERE is_closed = 0 AND is_donation_point = 1",
+    "SELECT id, latitude, longitude FROM foodbanklocation WHERE is_donation_point = 1",
   );
 }
 
@@ -360,7 +355,7 @@ export async function getOpenDonationPointLocationCoordinates(session: Session):
 // category is a property of the parent food bank's latest_need, but the
 // points being ranked are food banks and locations"). Not a covering-index
 // scan the way the plain coordinate query is (`foodbank_id` isn't in
-// `loc_open_latlng_idx`), but still id+3-columns, nowhere near the cost of
+// `loc_latlng_idx`), but still id+3-columns, nowhere near the cost of
 // a full row.
 export interface LocationCoordinateRow extends CoordinateRow {
   foodbank_id: number;
@@ -368,7 +363,7 @@ export interface LocationCoordinateRow extends CoordinateRow {
 
 export async function getOpenLocationCoordinatesWithFoodbankId(session: Session): Promise<LocationCoordinateRow[]> {
   const result = await session
-    .prepare("SELECT id, latitude, longitude, foodbank_id FROM foodbanklocation WHERE is_closed = 0")
+    .prepare("SELECT id, latitude, longitude, foodbank_id FROM foodbanklocation")
     .all();
   return result.results as unknown as LocationCoordinateRow[];
 }
@@ -444,7 +439,7 @@ export async function getOpenLocationsByConstituencyId(
   constituencyId: number,
 ): Promise<FoodbankLocationRow[]> {
   const result = await session
-    .prepare("SELECT * FROM foodbanklocation_full WHERE parliamentary_constituency_id = ? AND is_closed = 0")
+    .prepare("SELECT * FROM foodbanklocation_full WHERE parliamentary_constituency_id = ?")
     .bind(constituencyId)
     .all();
   return result.results.map(mapLocationRow);
@@ -458,7 +453,7 @@ export async function getOpenLocationsByConstituencyId(
 // instead of a constituency id.
 export async function getOpenLocationsByCountry(session: Session, countryName: string): Promise<FoodbankLocationRow[]> {
   const result = await session
-    .prepare("SELECT * FROM foodbanklocation_full WHERE country = ? AND is_closed = 0")
+    .prepare("SELECT * FROM foodbanklocation_full WHERE country = ?")
     .bind(countryName)
     .all();
   return result.results.map(mapLocationRow);

@@ -74,38 +74,38 @@ function env(): AppEnv["Bindings"] {
 
 // ---------------------------------------------------------------------------
 // Seeds -- deliberately smaller than sitemaps.test.ts's, because these two
-// handlers have no per-food-bank branching at all: every open food bank gets
+// handlers have no per-food-bank branching at all: every food bank gets
 // exactly one entry. What matters here is the NAMES (the link text on the .md
-// page, and the only reason the ...WithNames variants exist), the three
-// `is_closed = 0` filters, and the row ORDER.
+// page, and the only reason the ...WithNames variants exist) and the row
+// ORDER.
 // ---------------------------------------------------------------------------
 
-function seedFoodbank(id: number, slug: string, name: string, isClosed: 0 | 1 = 0): void {
+function seedFoodbank(id: number, slug: string, name: string): void {
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng,
        network, charity_just_foodbank, contact_email, url, shopping_list_url,
-       address_is_administrative, is_closed, days_between_needs, created, modified)
+       address_is_administrative, days_between_needs, created, modified)
      VALUES (?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', '51.07,-1.79',
-       'Trussell Trust', 0, ?, ?, ?, 0, ?, 14, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
-  ).run(id, String(id).padStart(32, "a"), name, slug, `info@${slug}.invalid`, `https://${slug}.invalid/`, `https://${slug}.invalid/list/`, isClosed);
+       'Trussell Trust', 0, ?, ?, ?, 0, 14, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
+  ).run(id, String(id).padStart(32, "a"), name, slug, `info@${slug}.invalid`, `https://${slug}.invalid/`, `https://${slug}.invalid/list/`);
 }
 
-function seedLocation(id: number, foodbankId: number, slug: string, name: string, isClosed: 0 | 1 = 0): void {
+function seedLocation(id: number, foodbankId: number, slug: string, name: string): void {
   db.prepare(
     `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country,
-       lat_lng, latitude, longitude, is_closed, modified)
-     VALUES (?, ?, ?, ?, ?, '2 Low Street', 'SP2 2BB', 'England', '51.08,-1.80', 51.08, -1.80, ?,
+       lat_lng, latitude, longitude, modified)
+     VALUES (?, ?, ?, ?, ?, '2 Low Street', 'SP2 2BB', 'England', '51.08,-1.80', 51.08, -1.80,
        '2020-01-01 00:00:00.000000')`,
-  ).run(id, String(id).padStart(32, "e"), foodbankId, name, slug, isClosed);
+  ).run(id, String(id).padStart(32, "e"), foodbankId, name, slug);
 }
 
-function seedDonationPoint(id: number, foodbankId: number, slug: string, name: string, isClosed: 0 | 1 = 0): void {
+function seedDonationPoint(id: number, foodbankId: number, slug: string, name: string): void {
   db.prepare(
     `INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode, country,
-       lat_lng, latitude, longitude, is_closed, in_store_only, modified)
-     VALUES (?, ?, ?, ?, ?, '3 Retail Park', 'SP3 3CC', 'England', '51.06,-1.78', 51.06, -1.78, ?, 0,
+       lat_lng, latitude, longitude, in_store_only, modified)
+     VALUES (?, ?, ?, ?, ?, '3 Retail Park', 'SP3 3CC', 'England', '51.06,-1.78', 51.06, -1.78, 0,
        '2020-01-01 00:00:00.000000')`,
-  ).run(id, String(id).padStart(32, "d"), foodbankId, name, slug, isClosed);
+  ).run(id, String(id).padStart(32, "d"), foodbankId, name, slug);
 }
 
 function seedConstituency(id: number, slug: string, name: string): void {
@@ -117,8 +117,6 @@ function seedConstituency(id: number, slug: string, name: string): void {
 // Ids ascend while names descend, so rowid order and name order are two
 // different sequences: an ORDER BY quietly added to any of the six projected
 // queries reorders the page, and the whole-body assertions below catch it.
-// The closed rows sit in the middle of each id range so a lost `is_closed = 0`
-// is visible as an inserted line rather than an appended one.
 //
 // The apostrophe in "St John's Hall" is deliberate: it is the character a
 // Nunjucks autoescape regression turns into &#39; in a plain-text/markdown
@@ -127,15 +125,12 @@ function seedConstituency(id: number, slug: string, name: string): void {
 // that half of the contract behind an empty string.
 function seed(): void {
   seedFoodbank(1, "salisbury", "Salisbury Foodbank");
-  seedFoodbank(2, "closed-town", "Closed Town Foodbank", 1);
   seedFoodbank(3, "bath", "Bath Foodbank");
 
   seedLocation(11, 1, "amesbury", "Amesbury Centre");
-  seedLocation(12, 1, "wilton", "Wilton Centre", 1);
   seedLocation(13, 3, "st-johns", "St John's Hall");
 
   seedDonationPoint(21, 1, "tesco-extra", "Tesco Extra");
-  seedDonationPoint(22, 1, "boarded-up", "Boarded Up Wilko", 1);
   seedDonationPoint(23, 3, "waitrose-bath", "Waitrose Bath");
 
   seedConstituency(31, "salisbury", "Salisbury");
@@ -161,6 +156,9 @@ const dataQueries = (): string[] =>
   prepared.filter((sql) => /FROM (foodbank|foodbanklocation|foodbankdonationpoint|parliamentary)/.test(sql));
 
 describe("mdSitemapXml -- /md/sitemap.xml", () => {
+  // "Query order" for the food banks is slug order: a bare
+  // `SELECT slug FROM foodbank` is answered from the unique slug index rather
+  // than a rowid scan.
   it("emits every url the fixture implies, and no others, in query order", async () => {
     const res = await get("/md/sitemap.xml");
 
@@ -179,8 +177,8 @@ describe("mdSitemapXml -- /md/sitemap.xml", () => {
   <url><loc>${ORIGIN}/england/</loc></url>
   <url><loc>${ORIGIN}/wales/</loc></url>
   <url><loc>${ORIGIN}/northern-ireland/</loc></url>
-  <url><loc>${ORIGIN}/md/needs/at/salisbury/</loc></url>
   <url><loc>${ORIGIN}/md/needs/at/bath/</loc></url>
+  <url><loc>${ORIGIN}/md/needs/at/salisbury/</loc></url>
   <url><loc>${ORIGIN}/md/needs/at/salisbury/amesbury/</loc></url>
   <url><loc>${ORIGIN}/md/needs/at/bath/st-johns/</loc></url>
   <url><loc>${ORIGIN}/md/needs/at/salisbury/donationpoint/tesco-extra/</loc></url>
@@ -190,15 +188,6 @@ describe("mdSitemapXml -- /md/sitemap.xml", () => {
 </urlset>
 `,
     );
-  });
-
-  // The three `is_closed = 0` filters, called out so a failure names the rule.
-  it("omits the closed food bank, location and donation point", async () => {
-    const body = await (await get("/md/sitemap.xml")).text();
-
-    expect(body).not.toContain("closed-town");
-    expect(body).not.toContain("wilton");
-    expect(body).not.toContain("boarded-up");
   });
 
   // THE PROJECTION. Everything above is equally true of the `SELECT *`
@@ -211,9 +200,9 @@ describe("mdSitemapXml -- /md/sitemap.xml", () => {
     await get("/md/sitemap.xml");
 
     expect(dataQueries()).toEqual([
-      "SELECT slug FROM foodbank WHERE is_closed = 0",
-      "SELECT foodbank_slug, slug FROM foodbanklocation_full WHERE is_closed = 0",
-      "SELECT foodbank_slug, slug FROM foodbankdonationpoint_full WHERE is_closed = 0",
+      "SELECT slug FROM foodbank",
+      "SELECT foodbank_slug, slug FROM foodbanklocation_full",
+      "SELECT foodbank_slug, slug FROM foodbankdonationpoint_full",
       "SELECT slug FROM parliamentaryconstituency",
     ]);
   });
@@ -301,21 +290,13 @@ describe("mdSitemapMd -- /md/sitemap.md", () => {
     expect(body).not.toContain("&#39;");
   });
 
-  it("omits the closed food bank, location and donation point", async () => {
-    const body = await (await get("/md/sitemap.md")).text();
-
-    expect(body).not.toContain("Closed Town");
-    expect(body).not.toContain("Wilton");
-    expect(body).not.toContain("Boarded Up");
-  });
-
   it("issues four column-projected queries, none of them SELECT *", async () => {
     await get("/md/sitemap.md");
 
     expect(dataQueries()).toEqual([
-      "SELECT slug, name FROM foodbank WHERE is_closed = 0",
-      "SELECT foodbank_slug, slug, name FROM foodbanklocation_full WHERE is_closed = 0",
-      "SELECT foodbank_slug, slug, name FROM foodbankdonationpoint_full WHERE is_closed = 0",
+      "SELECT slug, name FROM foodbank",
+      "SELECT foodbank_slug, slug, name FROM foodbanklocation_full",
+      "SELECT foodbank_slug, slug, name FROM foodbankdonationpoint_full",
       "SELECT slug, name FROM parliamentaryconstituency",
     ]);
   });

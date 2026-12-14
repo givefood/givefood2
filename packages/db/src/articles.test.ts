@@ -11,7 +11,7 @@ import type { Session } from "./types";
 // statement and nothing else, so a mock that answers canned rows would be
 // testing a second implementation of the query rather than the query. The
 // failures this module can produce are all silent -- a dropped predicate
-// enqueues closed food banks, a lost `OR IGNORE` duplicates 17,000 articles,
+// enqueues feedless food banks, a lost `OR IGNORE` duplicates 17,000 articles,
 // a wrong bind writes a URL into the title column -- and none of them throw,
 // so the only proof available is "these rows, in this order, and no others".
 //
@@ -23,9 +23,9 @@ import type { Session } from "./types";
 //
 // MUTATION-TESTED, per TESTING.md's convention: a copy of articles.ts was
 // broken 44 ways in a scratchpad and this file re-run against each one.
-// Killed: dropped is_closed filter, dropped `!= ''` filter, dropped/reversed/
-// re-keyed ORDER BY, SELECT *, a narrowed projection, an added LIMIT 2, an
-// added `AND is_closed = 0` or `AND rss_url IS NOT NULL` on the re-fetch, a
+// Killed: dropped `!= ''` filter, dropped/reversed/re-keyed ORDER BY,
+// SELECT *, a narrowed projection, an added LIMIT 2, an added
+// `AND rss_url IS NOT NULL` on the re-fetch, a
 // dropped or negated WHERE on either the re-fetch or the last_crawl UPDATE,
 // OR IGNORE -> OR REPLACE and -> plain INSERT, every same-typed bind swap in
 // both write statements, featured 0 -> 1, the featured column dropped
@@ -40,10 +40,9 @@ import type { Session } from "./types";
 // those tests names its mutant. The fourth is not a gap but a fact about SQL
 // -- see "drops a NULL feed URL under `!= ''` alone" below.
 //
-// Two mutants are genuinely equivalent and no test can or should catch them:
+// One mutant is genuinely equivalent and no test can or should catch it:
 // `WHERE id = ?2` -> `WHERE rowid = ?2` (id is INTEGER PRIMARY KEY, so it IS
-// the rowid) and `is_closed = 0` -> `COALESCE(is_closed, 0) = 0` (the column
-// is NOT NULL).
+// the rowid).
 //
 // Sibling packages/db suites (locationsAdmin.test.ts, foodbankAdmin.test.ts)
 // explain that they hand-model SQLite's semantics instead of running them,
@@ -57,13 +56,11 @@ import type { Session } from "./types";
 // Schema
 // ---------------------------------------------------------------------------
 
-// foodbank: 0001_core.sql:10-48 verbatim, unaltered by any later migration.
-// Copied in full rather than trimmed to the four columns these queries touch,
-// because two of the details that matter are things a trimmed table would
-// quietly get wrong: `rss_url` is NULLABLE (so `IS NOT NULL` is a real filter,
-// not decoration) and `is_closed` is NOT NULL (so `is_closed = 0` needs no
-// three-valued-logic care, unlike the nullable booleans elsewhere in this
-// schema). The two UNIQUE indexes come with it so a fixture row cannot be one
+// foodbank: 0001_core.sql:10-48, as migration 0030 left it. Copied in full
+// rather than trimmed to the four columns these queries touch, because one of
+// the details that matters is something a trimmed table would quietly get
+// wrong: `rss_url` is NULLABLE (so `IS NOT NULL` is a real filter, not
+// decoration). The two UNIQUE indexes come with it so a fixture row cannot be one
 // production would have refused.
 const SCHEMA_FOODBANK = `
 CREATE TABLE foodbank (
@@ -91,7 +88,7 @@ CREATE TABLE foodbank (
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
-  is_closed INTEGER NOT NULL, is_school INTEGER,
+  is_school INTEGER,
   days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT, last_need TEXT, last_rfi TEXT, last_crawl TEXT,
@@ -186,21 +183,20 @@ interface FoodbankSeed {
   slug: string;
   name?: string;
   rssUrl?: string | null;
-  isClosed?: 0 | 1;
   lastCrawl?: string | null;
 }
 
 // Fills every NOT NULL column the real table declares, so a seeded row is one
 // the production schema would actually accept. The values are deliberately
 // dull except for the four columns these queries read.
-function seedFoodbank({ id, slug, name, rssUrl = null, isClosed = 0, lastCrawl = null }: FoodbankSeed): void {
+function seedFoodbank({ id, slug, name, rssUrl = null, lastCrawl = null }: FoodbankSeed): void {
   db.prepare(
     `INSERT INTO foodbank (
        id, uuid, name, slug, address, postcode, country, lat_lng,
        charity_just_foodbank, contact_email, url, shopping_list_url,
-       rss_url, address_is_administrative, is_closed,
+       rss_url, address_is_administrative,
        days_between_needs, last_crawl, created, modified
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, 14, ?, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, 14, ?, ?, ?)`,
   ).run(
     id,
     `${slug.replace(/-/g, "")}00000000000000000000000000`.slice(0, 32),
@@ -214,7 +210,6 @@ function seedFoodbank({ id, slug, name, rssUrl = null, isClosed = 0, lastCrawl =
     `https://${slug}.foodbank.org.uk/`,
     `https://${slug}.foodbank.org.uk/shopping-list/`,
     rssUrl,
-    isClosed,
     lastCrawl,
     "2020-01-01 00:00:00.000000",
     "2026-08-01 09:15:22.412000",
@@ -266,7 +261,7 @@ describe("getFoodbanksWithRss", () => {
     seedFoodbank({ id: 41, slug: "aberdeen-north", rssUrl: "https://aberdeennorth.foodbank.org.uk/feed/" });
   }
 
-  it("returns every open food bank with a feed, as id/slug pairs in slug order", async () => {
+  it("returns every food bank with a feed, as id/slug pairs in slug order", async () => {
     seedTheCountry();
 
     // toEqual on the whole array, not a length or a set of slugs: it pins the
@@ -363,29 +358,11 @@ describe("getFoodbanksWithRss", () => {
     expect(await getFoodbanksWithRss(session)).toEqual([{ id: 53, slug: "epsom" }]);
   });
 
-  // A SECOND DIVERGENCE FROM DJANGO, in the other direction: getarticles.py:21
-  // has no is_closed filter, so Django crawled closed food banks' feeds every
-  // night. This port skips them, matching needcheck's cron
-  // (needcheck.ts:26's `WHERE is_closed = 0`) rather than getarticles'.
-  // Nothing on the site shows a closed food bank's articles, so the rows would
-  // be write-only.
-  //
-  // This is also the filter most likely to be lost in a rewrite, and losing it
-  // is silent: the crawl still works, it just quietly resumes writing articles
-  // for food banks that shut down.
-  it("excludes a closed food bank even when it still has a feed", async () => {
-    seedFoodbank({ id: 54, slug: "frome", rssUrl: "https://frome.foodbank.org.uk/feed/", isClosed: 1 });
-    seedFoodbank({ id: 55, slug: "gosport", rssUrl: "https://gosport.foodbank.org.uk/feed/" });
-
-    expect(await getFoodbanksWithRss(session)).toEqual([{ id: 55, slug: "gosport" }]);
-  });
-
-  // THE FILTERS ARE rss_url AND is_closed, AND NOTHING ELSE -- and the four
-  // tests above cannot tell you that, which is why this one exists.
+  // THE FILTER IS rss_url AND NOTHING ELSE -- and the tests above cannot tell you that, which is why this one exists.
   //
   // Every row seedFoodbank() writes leaves the rest of the table's ~70 columns
   // at NULL or 0: no network, no last_crawl, is_school NULL, latest_need_id
-  // NULL. So an ADDED predicate on any of them passes all four. Both of these
+  // NULL. So an ADDED predicate on any of them passes all of them. Both of these
   // survived the mutation sweep before this test was written:
   //
   //   ... AND last_crawl IS NULL ...   (a "skip the ones we crawled recently"
@@ -404,7 +381,7 @@ describe("getFoodbanksWithRss", () => {
   // So: three food banks that qualify, differing in every column the query is
   // NOT allowed to care about, including one crawled a minute ago and one
   // crawled a year ago. All three come back.
-  it("filters on the feed URL and is_closed only, not on last_crawl or anything else", async () => {
+  it("filters on the feed URL only, not on last_crawl or anything else", async () => {
     seedFoodbank({ id: 60, slug: "hereford", rssUrl: "https://hereford.foodbank.org.uk/feed/", lastCrawl: null });
     seedFoodbank({ id: 61, slug: "ipswich", rssUrl: "https://ipswich.foodbank.org.uk/feed/", lastCrawl: "2026-09-05 03:11:52.004000" });
     seedFoodbank({ id: 62, slug: "jarrow", rssUrl: "https://jarrow.foodbank.org.uk/feed/", lastCrawl: "2025-09-05 03:09:41.882000" });
@@ -480,7 +457,7 @@ describe("getFoodbanksWithRss", () => {
     }
     // Two that must not be counted, so "returns 250" cannot be satisfied by a
     // query that returns everything.
-    seedFoodbank({ id: 2001, slug: "fb-900-closed", rssUrl: "https://closed.example.org/feed/", isClosed: 1 });
+    seedFoodbank({ id: 2001, slug: "fb-900-blank", rssUrl: "" });
     seedFoodbank({ id: 2002, slug: "fb-901-feedless", rssUrl: null });
 
     const rows = await getFoodbanksWithRss(session);
@@ -552,19 +529,6 @@ describe("getFoodbankForArticleCrawl", () => {
     const row = await getFoodbankForArticleCrawl(session, SALISBURY);
     expect(row).not.toBeNull();
     expect(row?.rss_url).toBeNull();
-  });
-
-  // The other half of that missing filter, and the deliberate one: unlike the
-  // cron above, this lookup has no is_closed predicate, so a food bank closed
-  // during the enqueue-to-dequeue window is still crawled once. That matches
-  // Django, which never filtered on is_closed here at all, and it keeps the
-  // consumer's failure mode to "one more crawl than necessary" rather than a
-  // thrown "no longer exists" that would retry three times and then land in
-  // the DLQ for a food bank that is merely closed.
-  it("still returns a food bank closed since the message was enqueued", async () => {
-    db.prepare("UPDATE foodbank SET is_closed = 1 WHERE id = ?").run(SALISBURY);
-
-    expect(await getFoodbankForArticleCrawl(session, SALISBURY)).toMatchObject({ id: SALISBURY, slug: "salisbury" });
   });
 });
 
@@ -856,17 +820,5 @@ describe("updateFoodbankLastCrawl", () => {
     await expect(updateFoodbankLastCrawl(session, 999, STAMP)).resolves.toBeUndefined();
 
     expect(db.prepare("SELECT COUNT(*) AS n FROM foodbank WHERE last_crawl = ?").get(STAMP)).toEqual({ n: 0 });
-  });
-
-  // Closed food banks are excluded by the cron, not by this write, so a crawl
-  // already in flight when a food bank closes still stamps it. Same reasoning
-  // as getFoodbankForArticleCrawl's own missing filter: the consumer finishes
-  // the message it was given.
-  it("stamps a closed food bank if a message for it is still in flight", async () => {
-    db.prepare("UPDATE foodbank SET is_closed = 1 WHERE id = ?").run(SALISBURY);
-
-    await updateFoodbankLastCrawl(session, SALISBURY, STAMP);
-
-    expect(lastCrawlOf(SALISBURY)).toBe(STAMP);
   });
 });

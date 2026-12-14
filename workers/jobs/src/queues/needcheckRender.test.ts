@@ -430,8 +430,8 @@ function seedFoodbank(seed: FoodbankSeed = {}): void {
     `INSERT INTO foodbank (
        id, uuid, name, slug, address, postcode, country, lat_lng,
        facebook_page, charity_just_foodbank, contact_email, url, shopping_list_url,
-       address_is_administrative, is_closed, days_between_needs, created, modified
-     ) VALUES (?, ?, ?, ?, '1 Bemerton Heath', 'SP2 9DY', 'England', '51.0688,-1.7945', ?, 0, 'info@example.test', ?, ?, 0, 0, 14, ?, ?)`,
+       address_is_administrative, days_between_needs, created, modified
+     ) VALUES (?, ?, ?, ?, '1 Bemerton Heath', 'SP2 9DY', 'England', '51.0688,-1.7945', ?, 0, 'info@example.test', ?, ?, 0, 14, ?, ?)`,
   ).run(
     seed.id ?? SALISBURY,
     `uuid-${seed.slug ?? "salisbury"}`,
@@ -799,22 +799,6 @@ describe("a web food bank with a new need", () => {
     expect(render.method).toBe("POST");
     expect(render.headers["Authorization"]).toBe("Bearer test-cf-token");
     expect(fetchCallsTo(OPENROUTER_URL)[0]!.headers["Authorization"]).toBe("Bearer test-openrouter-key");
-  });
-
-  // The cron enqueues open food banks only (getOpenFoodbanksForNeedCheck's
-  // `WHERE is_closed = 0`), but the dequeue-time re-read deliberately has no
-  // such filter, so a food bank closed DURING the multi-minute drain window is
-  // still scraped and can still file a need for a reviewer to look at. Django
-  // does the same -- crawlers.py:587 is a plain Foodbank.objects.get with no
-  // exclude -- so this is parity, and a "fix" here would be the divergence.
-  it("still checks a food bank closed between enqueue and dequeue", async () => {
-    db.prepare("UPDATE foodbank SET is_closed = 1 WHERE id = ?").run(SALISBURY);
-
-    const { acks } = await run();
-
-    expect(acks).toEqual([0]);
-    expect(newChanges()).toHaveLength(1);
-    expect(crawlItems()[0]!.finish).toBe(DJANGO_NOW);
   });
 });
 

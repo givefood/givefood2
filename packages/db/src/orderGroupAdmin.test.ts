@@ -43,15 +43,16 @@ import type { Session } from "./types";
 // list, `slug = ?` -> a LIKE prefix, and a `LIMIT 100` added to
 // getOrderGroupOrders.
 //
-// FIVE SURVIVED that pass, and the tests naming them below were added to
-// close them: a `f.is_closed = 0` predicate added to the join and to the
-// WHERE, an `f.is_school IS NULL` one added to the join, `existingId ===
-// undefined` relaxed to `!existingId`, and slugify's ASCII strip deleted.
+// SOME SURVIVED that pass, and the tests naming them below were added to
+// close them: an `f.is_school IS NULL` predicate added to the join,
+// `existingId === undefined` relaxed to `!existingId`, and slugify's ASCII
+// strip deleted.
 // Every one was invisible because the fixture only ever seeded rows that
-// matched -- open food banks, ids from 1, names whose non-ASCII characters
-// `[^\w\s-]` would have removed anyway. That is the failure mode to watch
-// for when adding to this file, and the reason the seeds below deliberately
-// include a closed food bank, an order outside England, and a group at id 0.
+// matched -- ordinary food banks, ids from 1, names whose non-ASCII
+// characters `[^\w\s-]` would have removed anyway. That is the failure mode
+// to watch for when adding to this file, and the reason the seeds below
+// deliberately include a school, an order outside England, and a group at id
+// 0.
 //
 // Four further mutants survive and are left alive on purpose, because they
 // do not change behaviour: adding `, id ASC` / `, o.order_id` as an ORDER BY
@@ -148,7 +149,7 @@ CREATE TABLE foodbank (
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
-  is_closed INTEGER NOT NULL, is_school INTEGER,
+  is_school INTEGER,
   days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT, last_need TEXT, last_rfi TEXT, last_crawl TEXT,
@@ -272,7 +273,6 @@ function seedFoodbank(row: Record<string, unknown>): void {
     url: "https://example.org/",
     shopping_list_url: "https://example.org/list/",
     address_is_administrative: 0,
-    is_closed: 0,
     days_between_needs: 7,
     created: "2020-01-01 00:00:00.000000",
     modified: "2020-01-01 00:00:00.000000",
@@ -599,39 +599,31 @@ describe("getOrderGroupOrders", () => {
   // The join filters NOTHING about the food bank, and must not start to.
   // givefood/models/orders.py:321 is `select_related('foodbank')` -- a join
   // for fetching, with no predicate on the parent at all -- so a group's
-  // orders outlive their food bank being closed or reclassified as a school.
-  // That is the behaviour that matters, not a technicality: closure is the
-  // ordinary end state of a food bank in this data, and the six totals on the
-  // detail page are money that was actually spent. They do not shrink because
-  // a recipient has since shut.
+  // orders outlive their food bank being reclassified as a school. That is
+  // the behaviour that matters, not a technicality: the six totals on the
+  // detail page are money that was actually spent. They do not shrink
+  // because a recipient's status has since changed.
   //
-  // THE TWO MUTANTS THIS EXISTS FOR both survived the first pass of this
-  // file: `ON f.id = o.foodbank_id AND f.is_closed = 0` (the row stays but
-  // its name and link go silently NULL) and
-  // `WHERE ... AND (f.is_closed = 0 OR f.id IS NULL)` (the row goes, and
-  // every total on the page is quietly short by it). Both are the kind of
-  // edit someone makes while "tidying closed food banks out of the admin",
-  // and neither errors. They were invisible because every other food bank in
-  // this file is seeded open -- a filter that does nothing passes every test
-  // that only seeds rows it would have kept. `is_school` is here for the same
-  // reason: it is the other nullable status flag on the parent, and
-  // `AND f.is_school IS NULL` survived too.
-  it("keeps the orders of a closed food bank, and of one flagged as a school", async () => {
+  // THE MUTANT THIS EXISTS FOR survived the first pass of this file:
+  // `AND f.is_school IS NULL` on the join (the row stays but its name and
+  // link go silently NULL). It is the kind of edit someone makes while
+  // "tidying the admin", and it does not error. It was invisible because
+  // every other food bank in this file is seeded with is_school unset -- a
+  // filter that does nothing passes every test that only seeds rows it
+  // would have kept.
+  it("keeps the orders of a food bank flagged as a school", async () => {
     seedGroup({ id: 1, name: "Christmas 2025", slug: "christmas-2025" });
-    seedFoodbank({ id: 7, name: "Salisbury", slug: "salisbury", is_closed: 0, is_school: 0 });
-    seedFoodbank({ id: 8, name: "Andover", slug: "andover", is_closed: 1 });
+    seedFoodbank({ id: 7, name: "Salisbury", slug: "salisbury", is_school: 0 });
     seedFoodbank({ id: 9, name: "Romsey School", slug: "romsey-school", is_school: 1 });
     seedOrder({ order_id: "open", order_group_id: 1, foodbank_id: 7, delivery_datetime: "2025-12-01 09:00:00.000000" });
-    seedOrder({ order_id: "closed", order_group_id: 1, foodbank_id: 8, delivery_datetime: "2025-12-02 09:00:00.000000" });
     seedOrder({ order_id: "school", order_group_id: 1, foodbank_id: 9, delivery_datetime: "2025-12-03 09:00:00.000000" });
 
     const rows = await getOrderGroupOrders(session, 1);
 
     // Named, not counted: a predicate on the join leaves the row and blanks
-    // the name, so `toHaveLength(3)` would pass against half of it.
+    // the name, so `toHaveLength(2)` would pass against half of it.
     expect(rows.map((o) => [o.order_id, o.foodbank_name, o.foodbank_slug])).toEqual([
       ["open", "Salisbury", "salisbury"],
-      ["closed", "Andover", "andover"],
       ["school", "Romsey School", "romsey-school"],
     ]);
   });

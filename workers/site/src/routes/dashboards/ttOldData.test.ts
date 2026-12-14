@@ -172,22 +172,20 @@ interface Seed {
   name: string;
   lastNeed: string | null;
   network?: string | null;
-  isClosed?: 0 | 1;
   url?: string;
 }
 
 // Every NOT NULL column of the real `foodbank` table filled with something
 // plausible, because schemaFor() hands over the real DDL rather than a
-// reduced fixture. Only last_need, network and is_closed are ever varied --
-// the three things this page's query cares about -- so each test's seed reads
+// reduced fixture. Only last_need and network are ever varied -- the two
+// things this page's query cares about -- so each test's seed reads
 // as a statement about the one thing it is testing.
-function seedFoodbank({ id, name, lastNeed, network = "Trussell", isClosed = 0, url }: Seed): void {
+function seedFoodbank({ id, name, lastNeed, network = "Trussell", url }: Seed): void {
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng, network,
-       charity_just_foodbank, contact_email, url, shopping_list_url, address_is_administrative,
-       is_closed, days_between_needs, last_need, created, modified)
+       charity_just_foodbank, contact_email, url, shopping_list_url, address_is_administrative, days_between_needs, last_need, created, modified)
      VALUES (?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', '51.07,-1.79', ?,
-       0, ?, ?, ?, 0, ?, 14, ?, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
+       0, ?, ?, ?, 0, 14, ?, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     id,
     String(id).padStart(32, "a"),
@@ -197,7 +195,6 @@ function seedFoodbank({ id, name, lastNeed, network = "Trussell", isClosed = 0, 
     `info@fb${id}.invalid`,
     url ?? `https://fb${id}.invalid/`,
     `https://fb${id}.invalid/list/`,
-    isClosed,
     lastNeed,
   );
 }
@@ -362,7 +359,7 @@ describe("the two lists", () => {
 });
 
 // ===========================================================================
-// The filter -- three ways a food bank can be excluded
+// The filter -- two ways a food bank can be excluded
 // ===========================================================================
 
 describe("which food banks appear", () => {
@@ -371,17 +368,15 @@ describe("which food banks appear", () => {
   // filter that stops working does not merely lengthen the lists, it puts a
   // wrong name at the TOP of both columns. A test that seeded only matching
   // rows would pass against a WHERE clause deleted entirely.
-  it("excludes closed food banks, other networks and a null network from both lists", async () => {
-    seedFoodbank({ id: 1, name: "Open Trussell", lastNeed: "2026-05-05 09:00:00.000000" });
-    seedFoodbank({ id: 2, name: "Closed Trussell", lastNeed: "2019-01-01 09:00:00.000000", isClosed: 1 });
-    seedFoodbank({ id: 3, name: "Closed And Fresh", lastNeed: "2026-09-07 09:00:00.000000", isClosed: 1 });
+  it("excludes other networks and a null network from both lists", async () => {
+    seedFoodbank({ id: 1, name: "Trussell", lastNeed: "2026-05-05 09:00:00.000000" });
     seedFoodbank({ id: 4, name: "Independent", lastNeed: "2018-01-01 09:00:00.000000", network: "Independent" });
     seedFoodbank({ id: 5, name: "No Network", lastNeed: "2026-09-08 09:00:00.000000", network: null });
 
     const html = await getBody();
 
-    expect(names(oldTable(html))).toEqual(["Open Trussell"]);
-    expect(names(recentTable(html))).toEqual(["Open Trussell"]);
+    expect(names(oldTable(html))).toEqual(["Trussell"]);
+    expect(names(recentTable(html))).toEqual(["Trussell"]);
   });
 
   // The network match is exact and case-sensitive: the column holds

@@ -161,54 +161,45 @@ function env(): AppEnv["Bindings"] {
 // ---------------------------------------------------------------------------
 // Seed data for the feed the map fetches.
 //
-// One OPEN food bank, location and donation point -- the three feature types
-// the handler's own comment claims the feed carries -- and a CLOSED one of
-// each, which must NOT appear. The closed rows are the point: a feed that lost
-// its `WHERE is_closed = 0` would pass every test that only ever seeded rows
-// it wanted back, and would put markers on the admin's map for food banks that
-// shut years ago.
+// One food bank, location and donation point -- the three feature types the
+// handler's own comment claims the feed carries.
 // ---------------------------------------------------------------------------
 
 function seed(): void {
   const latOf = (latLng: string) => Number(latLng.split(",")[0]);
   const lngOf = (latLng: string) => Number(latLng.split(",")[1]);
 
-  const foodbank = (id: number, name: string, slug: string, latLng: string, isClosed: number) =>
+  const foodbank = (id: number, name: string, slug: string, latLng: string) =>
     db
       .prepare(
         `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng, latitude, longitude,
-           network, charity_just_foodbank, contact_email, url, shopping_list_url, address_is_administrative,
-           is_closed, days_between_needs, created, modified)
+           network, charity_just_foodbank, contact_email, url, shopping_list_url, address_is_administrative, days_between_needs, created, modified)
          VALUES (?, ?, ?, ?, '1 Old Road', 'SP1 1AA', 'England', ?, ?, ?,
-           'Trussell', 0, 'a@b.invalid', 'https://example.invalid/', 'https://example.invalid/list', 0,
-           ?, 7, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
+           'Trussell', 0, 'a@b.invalid', 'https://example.invalid/', 'https://example.invalid/list', 0, 7, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
       )
-      .run(id, `uuid-fb-${id}`, name, slug, latLng, latOf(latLng), lngOf(latLng), isClosed);
+      .run(id, `uuid-fb-${id}`, name, slug, latLng, latOf(latLng), lngOf(latLng));
 
-  const location = (id: number, name: string, slug: string, latLng: string, isClosed: number) =>
+  const location = (id: number, name: string, slug: string, latLng: string) =>
     db
       .prepare(
         `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country,
-           lat_lng, latitude, longitude, is_closed, modified)
-         VALUES (?, ?, 1, ?, ?, '2 New Road', 'SP1 2BB', 'England', ?, ?, ?, ?, '2020-01-01 00:00:00.000000')`,
+           lat_lng, latitude, longitude, modified)
+         VALUES (?, ?, 1, ?, ?, '2 New Road', 'SP1 2BB', 'England', ?, ?, ?, '2020-01-01 00:00:00.000000')`,
       )
-      .run(id, `uuid-loc-${id}`, name, slug, latLng, latOf(latLng), lngOf(latLng), isClosed);
+      .run(id, `uuid-loc-${id}`, name, slug, latLng, latOf(latLng), lngOf(latLng));
 
-  const donationPoint = (id: number, name: string, slug: string, latLng: string, isClosed: number) =>
+  const donationPoint = (id: number, name: string, slug: string, latLng: string) =>
     db
       .prepare(
         `INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode, country,
-           lat_lng, latitude, longitude, is_closed, in_store_only, modified)
-         VALUES (?, ?, 1, ?, ?, '3 High Street', 'SP1 3CC', 'England', ?, ?, ?, ?, 0, '2020-01-01 00:00:00.000000')`,
+           lat_lng, latitude, longitude, in_store_only, modified)
+         VALUES (?, ?, 1, ?, ?, '3 High Street', 'SP1 3CC', 'England', ?, ?, ?, 0, '2020-01-01 00:00:00.000000')`,
       )
-      .run(id, `uuid-dp-${id}`, name, slug, latLng, latOf(latLng), lngOf(latLng), isClosed);
+      .run(id, `uuid-dp-${id}`, name, slug, latLng, latOf(latLng), lngOf(latLng));
 
-  foodbank(1, "Salisbury", "salisbury", "51.0700,-1.7900", 0);
-  foodbank(2, "Long Gone", "long-gone", "52.0000,-2.0000", 1);
-  location(1, "Bemerton Heath", "bemerton-heath", "51.0800,-1.8000", 0);
-  location(2, "Shut Hall", "shut-hall", "51.0900,-1.8100", 1);
-  donationPoint(1, "Tesco Extra", "tesco-extra", "51.0600,-1.7800", 0);
-  donationPoint(2, "Boarded Up", "boarded-up", "51.0500,-1.7700", 1);
+  foodbank(1, "Salisbury", "salisbury", "51.0700,-1.7900");
+  location(1, "Bemerton Heath", "bemerton-heath", "51.0800,-1.8000");
+  donationPoint(1, "Tesco Extra", "tesco-extra", "51.0600,-1.7800");
 }
 
 beforeEach(() => {
@@ -692,12 +683,11 @@ describe("adminMap -- the feed the config names", () => {
     expect(JSON.parse(body).type).toBe("FeatureCollection");
   });
 
-  // The handler's comment describes the payload as "every open food bank,
-  // location and donation point". Both halves are checked, because a feed that
-  // returned only food banks, or that had lost its is_closed filter, would
-  // still satisfy a test that merely counted features. The closed rows seeded
-  // in seed() exist for exactly this assertion.
-  it("carries the three open features and none of the closed ones", async () => {
+  // The handler's comment describes the payload as every food bank, location
+  // and donation point. Types and URLs are both checked, because a feed that
+  // returned three food banks would still satisfy a test that merely counted
+  // features.
+  it("carries one feature of each type, at the right URL", async () => {
     const config = mapConfig((await getMap()).body);
     const { body } = await request(config.geojson as string, { signedIn: false });
     const features = (JSON.parse(body) as { features: { properties: { type: string; url: string } }[] }).features;
@@ -708,9 +698,6 @@ describe("adminMap -- the feed the config names", () => {
       "/needs/at/salisbury/bemerton-heath/",
       "/needs/at/salisbury/donationpoint/tesco-extra/",
     ]);
-    expect(body).not.toContain("long-gone");
-    expect(body).not.toContain("shut-hall");
-    expect(body).not.toContain("boarded-up");
   });
 
   // ...and the feed is NOT preloaded, which is worth pinning precisely because

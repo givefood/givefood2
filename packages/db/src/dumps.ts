@@ -74,8 +74,8 @@ export interface DumpLocationRow {
 const FOODBANK_BOUNDS_JOIN = `LEFT JOIN (
   SELECT fid, MAX(lat) AS north, MIN(lat) AS south, MAX(lng) AS east, MIN(lng) AS west FROM (
     SELECT id AS fid, latitude AS lat, longitude AS lng FROM foodbank
-    UNION ALL SELECT foodbank_id, latitude, longitude FROM foodbanklocation WHERE is_closed = 0
-    UNION ALL SELECT foodbank_id, latitude, longitude FROM foodbankdonationpoint WHERE is_closed = 0
+    UNION ALL SELECT foodbank_id, latitude, longitude FROM foodbanklocation
+    UNION ALL SELECT foodbank_id, latitude, longitude FROM foodbankdonationpoint
   ) GROUP BY fid
 ) b ON b.fid = f.id`;
 
@@ -112,9 +112,8 @@ export async function* dumpFoodbanks(session: Session): AsyncGenerator<DumpFoodb
   for (;;) {
     const sql: string =
       `SELECT ${FOODBANK_COLS} FROM foodbank_full f LEFT JOIN foodbankchange n ON n.id = f.latest_need_id
-       ${FOODBANK_BOUNDS_JOIN}
-       WHERE f.is_closed = 0` +
-      (cursor ? ` AND (f.name > ?1 OR (f.name = ?1 AND f.id > ?2))` : "") +
+       ${FOODBANK_BOUNDS_JOIN}` +
+      (cursor ? ` WHERE (f.name > ?1 OR (f.name = ?1 AND f.id > ?2))` : "") +
       ` ORDER BY f.name ASC, f.id ASC LIMIT ${PAGE}`;
     const rows = await page<Omit<DumpFoodbankRow, "footprint">>(session, sql, cursor ? [cursor.name, cursor.id] : []);
     const results: DumpFoodbankRow[] = rows.map((r) => ({ ...r, footprint: footprintSqm(r.bounds_north, r.bounds_south, r.bounds_east, r.bounds_west) }));
@@ -129,8 +128,8 @@ export async function* dumpFoodbanks(session: Session): AsyncGenerator<DumpFoodb
 /**
  * `foodbank.locations()` for a page of food banks, in one query.
  *
- * NO is_closed FILTER, matching foodbank.py:545-546 -- `locations()` returns
- * every location of the food bank. Only the PARENT is filtered.
+ * Matches foodbank.py:545-546 -- `locations()` returns every location of
+ * the food bank.
  */
 export async function locationsForFoodbanks(session: Session, foodbankIds: number[]): Promise<Map<number, DumpLocationRow[]>> {
   const out = new Map<number, DumpLocationRow[]>();
@@ -213,9 +212,8 @@ export async function* dumpDonationPoints(session: Session): AsyncGenerator<Dump
               d.place_id, d.plus_code_compound, d.plus_code_global, d.lsoa, d.msoa,
               d.parliamentary_constituency_name, d.mp_parl_id, d.mp, d.mp_party, d.ward, d.district,
               ${FB_JOIN_COLS}
-       FROM foodbankdonationpoint_full d JOIN foodbank f ON f.id = d.foodbank_id
-       WHERE d.is_closed = 0` +
-      (cursor ? ` AND (d.name > ?1 OR (d.name = ?1 AND d.id > ?2))` : "") +
+       FROM foodbankdonationpoint_full d JOIN foodbank f ON f.id = d.foodbank_id` +
+      (cursor ? ` WHERE (d.name > ?1 OR (d.name = ?1 AND d.id > ?2))` : "") +
       ` ORDER BY d.name ASC, d.id ASC LIMIT ${PAGE}`;
     const results: DumpDonationPointRow[] = await page<DumpDonationPointRow>(session, sql, cursor ? [cursor.name, cursor.id] : []);
     if (results.length === 0) return;
@@ -247,7 +245,7 @@ export async function* dumpDonationPointLocations(session: Session): AsyncGenera
               l.ward, l.district, l.is_mobile, l.boundary_geojson, l.modified, l.edited,
               ${FB_JOIN_COLS}
        FROM foodbanklocation_full l JOIN foodbank f ON f.id = l.foodbank_id
-       WHERE l.is_closed = 0 AND l.is_donation_point = 1` +
+       WHERE l.is_donation_point = 1` +
       (cursor ? ` AND (l.name > ?1 OR (l.name = ?1 AND l.id > ?2))` : "") +
       ` ORDER BY l.name ASC, l.id ASC LIMIT ${PAGE}`;
     const results: DumpDpLocationJoinedRow[] = await page<DumpDpLocationJoinedRow>(session, sql, cursor ? [cursor.name, cursor.id] : []);

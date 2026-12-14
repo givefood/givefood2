@@ -55,8 +55,7 @@ import type { AppEnv } from "../../types";
 // template swapped for a sibling dashboard; c.html -> c.text; the query
 // awaited twice; the route registered as .post, additionally as .post, at a
 // hyphen-free path, or deleted; in packages/db, `ORDER BY created` reversed,
-// dropped, replaced by ORDER BY id, narrowed with `WHERE is_closed = 0`, and
-// the column swapped for `modified`; in the template, `|safe` on the month
+// dropped, replaced by ORDER BY id, and the column swapped for `modified`; in the template, `|safe` on the month
 // label, either ECharts array switched to the descending list, the table loop
 // switched to the ascending one, and the `{% if not loop.last %}` comma guard
 // removed; and in the middleware, APPEND_SLASH's 301 turned into a 302, the
@@ -149,15 +148,14 @@ function env(): AppEnv["Bindings"] {
 
 // Every NOT NULL column of the real `foodbank` table filled with something
 // plausible, because schemaFor() hands us the real DDL rather than a reduced
-// fixture: only `created` and `is_closed` are ever varied, which keeps each
+// fixture: only `created` is ever varied, which keeps each
 // test's seed a statement about the one thing it is testing.
-function seedFoodbank(id: number, created: string, isClosed: 0 | 1 = 0): void {
+function seedFoodbank(id: number, created: string): void {
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng, network,
-       charity_just_foodbank, contact_email, url, shopping_list_url, address_is_administrative,
-       is_closed, days_between_needs, created, modified)
+       charity_just_foodbank, contact_email, url, shopping_list_url, address_is_administrative, days_between_needs, created, modified)
      VALUES (?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', '51.07,-1.79', 'Trussell',
-       0, ?, ?, ?, 0, ?, 14, ?, '2020-01-01 00:00:00.000000')`,
+       0, ?, ?, ?, 0, 14, ?, '2020-01-01 00:00:00.000000')`,
   ).run(
     id,
     String(id).padStart(32, "a"),
@@ -166,7 +164,6 @@ function seedFoodbank(id: number, created: string, isClosed: 0 | 1 = 0): void {
     `info@fb${id}.invalid`,
     `https://fb${id}.invalid/`,
     `https://fb${id}.invalid/list/`,
-    isClosed,
     created,
   );
 }
@@ -334,23 +331,6 @@ describe("the discovery curve", () => {
 
   // CLOSED FOOD BANKS COUNT. Django's `get_all_foodbanks()` is
   // `Foodbank.objects.all()` (givefood/utils/cache.py:37-43), not
-  // `get_all_open_foodbanks()`: a food bank that has since shut was still
-  // discovered on its created date. Excluding it would rewrite HISTORY --
-  // every past month's total would drop the day a food bank closes today, so
-  // a cumulative curve that is supposed to only ever rise would sink. Seeded
-  // as the ONLY food bank in its month so an exclusion cannot hide behind a
-  // sibling: with a `WHERE is_closed = 0` anywhere in the chain this page
-  // shows one bar, not two.
-  it("counts food banks that have since closed", async () => {
-    seedFoodbank(1, "2020-05-05 09:00:00.000000", 0);
-    seedFoodbank(2, "2021-06-06 09:00:00.000000", 1);
-
-    const html = await getBody();
-
-    expect(chartMonths(html)).toEqual(["2020-05", "2021-06"]);
-    expect(chartCounts(html)).toEqual([1, 2]);
-  });
-
   // The rows arrive from SQL already sorted ascending, and the whole
   // cumulative reading depends on it: `index + 1` is only "how many so far"
   // if the list is in discovery order. Seeded in deliberately scrambled

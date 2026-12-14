@@ -165,7 +165,6 @@ function build({ donationpoints = [], locations = [], foodbanks = [DEFAULT_FOODB
           place_has_photo: point.placeHasPhoto === undefined ? 1 : point.placeHasPhoto,
           latitude: point.lat,
           longitude: point.lng,
-          is_closed: 0,
         };
       });
 
@@ -177,7 +176,6 @@ function build({ donationpoints = [], locations = [], foodbanks = [DEFAULT_FOODB
       slug: foodbank.slug,
       facebook_page: foodbank.facebookPage ?? null,
       latest_need_id: needIdOf(foodbank),
-      is_closed: 0,
     }));
 
   const needRows: Row[] = foodbanks
@@ -497,12 +495,12 @@ describe("findDonationpoints", () => {
     expect(sqlFor(queries, "foodbanklocation_full")[0]!.binds).toEqual([21]);
   });
 
-  it("asks for OPEN donation points and only locations flagged as donation points", async () => {
+  it("asks for every donation point and only locations flagged as donation points", async () => {
     // The single most swappable line in this function: @givefood/db exports
-    // both getOpenLocationCoordinates (every open location -- what
+    // both getOpenLocationCoordinates (every location -- what
     // findLocations.ts ranks) and getOpenDonationPointLocationCoordinates
-    // (open AND is_donation_point = 1). Django's find_donationpoints filters
-    // `FoodbankLocation.objects.filter(is_closed=False, is_donation_point=True)`
+    // (is_donation_point = 1). Django's find_donationpoints filters
+    // `FoodbankLocation.objects.filter(is_donation_point=True)`
     // (geo.py:407-449); reaching for the wrong one here would list every
     // food bank's distribution centre -- addresses the public is explicitly
     // NOT asked to take donations to -- under "Donation points near you".
@@ -520,8 +518,7 @@ describe("findDonationpoints", () => {
     await findDonationpoints(session, LONDON.lat, LONDON.lng, 10);
     const donationPointScan = sqlFor(queries, "foodbankdonationpoint")[0]!.sql;
     const locationScan = sqlFor(queries, "foodbanklocation")[0]!.sql;
-    expect(donationPointScan).toContain("is_closed = 0");
-    expect(locationScan).toContain("is_closed = 0");
+    expect(donationPointScan).toBe("SELECT id, latitude, longitude FROM foodbankdonationpoint");
     expect(locationScan).toContain("is_donation_point = 1");
     // `is_donation_point = 1` rather than `!= 0`: the column is nullable,
     // and D1's three-valued WHERE logic drops NULL rows for `= 1`, which is
@@ -719,7 +716,6 @@ describe("findDonationpoints", () => {
       expect(result).not.toHaveProperty("foodbank_id");
       expect(result).not.toHaveProperty("latitude");
       expect(result).not.toHaveProperty("longitude");
-      expect(result).not.toHaveProperty("is_closed");
       expect(result).not.toHaveProperty("latestNeed");
     }
   });

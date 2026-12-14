@@ -55,8 +55,7 @@ import type { Session } from "./types";
 // a LIMIT bolted on, the foodbank_id filter dropped, negated or respelled `IS
 // NOT`, the cutoff predicate dropped or flipped, the two article bind
 // parameters swapped, only the first row returned, `WHERE id = ?` bent to
-// `>=`, `<=` or nothing at all, an is_closed filter added to the food bank
-// lookup, the slug or the donation-point count read from a neighbouring
+// `>=`, `<=` or nothing at all, the slug or the donation-point count read from a neighbouring
 // column, either null guard deleted or loosened to a falsy test,
 // safeUrlWithRef's catch removed, a missing title_captialised /
 // url_with_ref / date, the unsubscribe key blanked, a plausible fake
@@ -213,15 +212,15 @@ function seedFoodbank(seed: FoodbankSeed): void {
   db.prepare(
     "INSERT INTO foodbank (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng, " +
       "charity_just_foodbank, contact_email, url, shopping_list_url, address_is_administrative, " +
-      "is_closed, days_between_needs, created, modified) " +
+      "days_between_needs, created, modified) " +
       "VALUES (?, ?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', '51.0688,-1.7945', 0, " +
-      "'info@example.org', 'https://example.org/', 'https://example.org/list/', 0, 0, 14, ?, ?)",
+      "'info@example.org', 'https://example.org/', 'https://example.org/list/', 0, 14, ?, ?)",
   ).run(seed.id, `uuid-${seed.slug}`, seed.name ?? seed.slug, seed.altName ?? null, seed.slug, DJANGO_NOW, DJANGO_NOW);
   for (let n = 1; n <= (seed.noDonationPoints ?? 3); n++) {
     db.prepare(
       "INSERT INTO foodbankdonationpoint (uuid, foodbank_id, name, slug, address, postcode, lat_lng, " +
-        "is_closed, in_store_only, modified) " +
-        "VALUES (?, ?, ?, ?, '1 Retail Park', 'SP1 1AA', '51.0688,-1.7945', 0, 0, ?)",
+        "in_store_only, modified) " +
+        "VALUES (?, ?, ?, ?, '1 Retail Park', 'SP1 1AA', '51.0688,-1.7945', 0, ?)",
     ).run(`dp-${seed.id}-${n}`, seed.id, `Shop ${n}`, `shop-${n}`, DJANGO_NOW);
   }
 }
@@ -431,19 +430,6 @@ describe("buildNeedEmailContext -- the food bank half", () => {
 
     expect(context?.foodbank_slug).toBe("kings-lynn-and-west-norfolk");
     expect(context?.full_name).toBe("West Norfolk Foodbank");
-  });
-
-  // A closed food bank still produces an email. There is no is_closed filter
-  // in getFoodbankForNeedEmail and Django had none either -- the queue
-  // message finishes what it was given, exactly like
-  // getFoodbankForArticleCrawl's own missing filter (articles.test.ts). Worth
-  // pinning so that adding one later is a decision about subscribers rather
-  // than a tidy-up: the people who would stop receiving mail are the ones who
-  // subscribed to a food bank that has since shut.
-  it("still builds a context for a closed food bank", async () => {
-    db.prepare("UPDATE foodbank SET is_closed = 1 WHERE id = ?").run(SALISBURY);
-
-    expect(await buildNeedEmailContext(session, needRow(), null)).toMatchObject({ foodbank_slug: "salisbury" });
   });
 });
 

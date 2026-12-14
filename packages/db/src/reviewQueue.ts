@@ -200,8 +200,7 @@ export async function getFoodbanksToCheck(session: Session, limit: number, skip 
   const { results } = await session
     .prepare(
       `SELECT f.id AS id, f.slug AS slug, f.name AS name, f.edited AS edited FROM foodbank f
-        WHERE f.is_closed = 0
-          AND NOT EXISTS (SELECT 1 FROM review_item r WHERE r.foodbank_id = f.id AND r.status = 'pending')
+        WHERE NOT EXISTS (SELECT 1 FROM review_item r WHERE r.foodbank_id = f.id AND r.status = 'pending')
         ORDER BY f.edited ASC, f.id ASC
         LIMIT ? OFFSET ?`,
     )

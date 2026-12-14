@@ -298,10 +298,10 @@ function seedFoodbank(seed: FoodbankSeed): void {
        id, uuid, name, slug, address, postcode, country, lat_lng,
        charity_just_foodbank, contact_email, url, shopping_list_url,
        place_id, place_has_photo,
-       address_is_administrative, is_closed,
+       address_is_administrative,
        days_between_needs, created, modified
      ) VALUES (?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', '51.0688,-1.7945',
-               0, ?, ?, ?, ?, ?, 0, 0, 14, ?, ?)`,
+               0, ?, ?, ?, ?, ?, 0, 14, ?, ?)`,
   ).run(
     seed.id,
     `uuid-${seed.slug}`,
@@ -321,8 +321,8 @@ function seedLocation(seed: { id: number; foodbankId: number; slug: string; plac
   db.prepare(
     `INSERT INTO foodbanklocation (
        id, uuid, foodbank_id, name, slug, country, lat_lng,
-       place_id, place_has_photo, is_closed, modified
-     ) VALUES (?, ?, ?, ?, ?, 'England', '51.0688,-1.7945', ?, ?, 0, ?)`,
+       place_id, place_has_photo, modified
+     ) VALUES (?, ?, ?, ?, ?, 'England', '51.0688,-1.7945', ?, ?, ?)`,
   ).run(
     seed.id,
     `uuid-loc-${seed.id}`,
@@ -339,8 +339,8 @@ function seedDonationPoint(seed: { id: number; foodbankId: number; slug: string;
   db.prepare(
     `INSERT INTO foodbankdonationpoint (
        id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng,
-       place_id, place_has_photo, is_closed, in_store_only, modified
-     ) VALUES (?, ?, ?, ?, ?, '2 Market Place', 'SP1 1BB', 'England', '51.0688,-1.7945', ?, ?, 0, 0, ?)`,
+       place_id, place_has_photo, in_store_only, modified
+     ) VALUES (?, ?, ?, ?, ?, '2 Market Place', 'SP1 1BB', 'England', '51.0688,-1.7945', ?, ?, 0, ?)`,
   ).run(
     seed.id,
     `uuid-dp-${seed.id}`,

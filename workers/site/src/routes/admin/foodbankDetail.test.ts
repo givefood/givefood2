@@ -142,7 +142,7 @@ CREATE TABLE foodbank (
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
-  is_closed INTEGER NOT NULL, is_school INTEGER,
+  is_school INTEGER,
   days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT, last_need TEXT, last_rfi TEXT, last_crawl TEXT,
@@ -159,9 +159,9 @@ CREATE VIEW foodbank_full AS
          p.mp_party   AS mp_party,
          p.mp_parl_id AS mp_parl_id,
          (SELECT COUNT(*) FROM foodbanklocation l
-           WHERE l.foodbank_id = f.id AND l.is_closed = 0)      AS no_locations,
+           WHERE l.foodbank_id = f.id)      AS no_locations,
          (SELECT COUNT(*) FROM foodbankdonationpoint d
-           WHERE d.foodbank_id = f.id AND d.is_closed = 0)      AS no_donation_points
+           WHERE d.foodbank_id = f.id)      AS no_donation_points
     FROM foodbank f
     LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
 
@@ -183,7 +183,6 @@ CREATE TABLE foodbanklocation (
   place_id TEXT, plus_code_compound TEXT, plus_code_global TEXT, place_has_photo INTEGER,
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
-  is_closed INTEGER NOT NULL,
   is_donation_point INTEGER, is_mobile INTEGER,
   boundary_geojson TEXT,
   phone_number TEXT, email TEXT,
@@ -200,7 +199,7 @@ CREATE TABLE foodbankdonationpoint (
   place_id TEXT, plus_code_compound TEXT, plus_code_global TEXT, place_has_photo INTEGER,
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
-  is_closed INTEGER NOT NULL, in_store_only INTEGER NOT NULL,
+  in_store_only INTEGER NOT NULL,
   phone_number TEXT, url TEXT, opening_hours TEXT,
   wheelchair_accessible INTEGER,
   company TEXT, company_slug TEXT, store_id TEXT, notes TEXT,
@@ -425,7 +424,6 @@ function seedFoodbank(id: number, name: string, slug: string, overrides: Record<
     url: `https://${slug}.example.org/`,
     shopping_list_url: `https://${slug}.example.org/list/`,
     address_is_administrative: 0,
-    is_closed: 0,
     days_between_needs: 7,
     created: "2019-04-01 09:00:00.000000",
     modified: "2026-09-01 09:00:00.000000",
@@ -442,7 +440,6 @@ function seedLocation(id: number, foodbankId: number, name: string, overrides: R
     slug: name.toLowerCase().replace(/[^\w]+/g, "-"),
     country: "England",
     lat_lng: "51.0700,-1.8000",
-    is_closed: 0,
     modified: "2026-09-01 09:00:00.000000",
     ...overrides,
   });
@@ -458,7 +455,6 @@ function seedDonationPoint(id: number, foodbankId: number, name: string, overrid
     address: "17 Acre Lane",
     postcode: "SP1 1AA",
     lat_lng: "51.0650,-1.7900",
-    is_closed: 0,
     in_store_only: 0,
     modified: "2026-09-01 09:00:00.000000",
     ...overrides,
@@ -765,7 +761,7 @@ describe("adminFoodbankDetail", () => {
   // A page load must never write. This one has three forms on it, all POSTing
   // elsewhere, so a stray UPDATE here would be invisible until an admin
   // noticed `edited` moving every time they opened the page -- which is
-  // exactly what the foodbanks list sorts on (foodbank_closed_edited_idx).
+  // exactly what the foodbanks list sorts on (foodbank_edited_idx).
   it("writes nothing", async () => {
     const before = storedFoodbank();
 
@@ -849,19 +845,6 @@ describe("adminFoodbankDetail -- the counts every tab strip label is drawn from"
       crawls: 0,
       photos: 0,
     });
-  });
-
-  // `counts.locations` is len(locations) -- the rows actually fetched, closed
-  // ones included -- NOT foodbank_full's `no_locations`, which counts only
-  // OPEN locations (0028). A closed location is what tells the two apart.
-  it("takes the locations count from the rows it fetched, not from no_locations", async () => {
-    seedFoodbank(3, "Andover", "andover");
-    seedLocation(20, 3, "Andover Central");
-    seedLocation(21, 3, "Andover Old Hall", { is_closed: 1 });
-
-    await request("/admin/foodbank/andover/");
-
-    expect(renderContext<{ locations: number }>("counts").locations).toBe(2);
   });
 
   // KNOWN DIVERGENCE, PINNED AS-IS. Django's counts["subscribers"]
@@ -988,24 +971,13 @@ describe("adminFoodbankDetail -- the locations column", () => {
     expect(renderContext<{ name: string }[]>("locations").map((l) => l.name)).toEqual(["Bemerton Heath"]);
   });
 
-  // Deliberately NOT filtered on is_closed: a food bank's location list
-  // includes closed locations, and the admin is the one place that has to see
-  // them (PLAN.md §7.2, and getLocationsByFoodbankId's own comment).
-  it("includes closed locations", async () => {
-    seedLocation(10, SALISBURY, "Closed Hall", { is_closed: 1 });
-
-    await request("/admin/foodbank/salisbury/");
-
-    expect(renderContext<{ name: string }[]>("locations")).toHaveLength(1);
-  });
-
   // The row comes through foodbanklocation_full, whose join is what supplies
   // foodbank_name/foodbank_slug since 0019 dropped the cached columns. The
   // template does not print them here, but the read is shared with the public
   // location pages -- a base-table read that "worked" for this page would
   // break those.
   it("reads locations through the view, and coerces its 0/1 columns to booleans", async () => {
-    seedLocation(10, SALISBURY, "Bemerton Heath", { is_donation_point: 1, is_closed: 0, place_has_photo: null });
+    seedLocation(10, SALISBURY, "Bemerton Heath", { is_donation_point: 1, place_has_photo: null });
 
     await request("/admin/foodbank/salisbury/");
 
@@ -1013,7 +985,6 @@ describe("adminFoodbankDetail -- the locations column", () => {
       foodbank_name: "Salisbury",
       foodbank_slug: "salisbury",
       is_donation_point: true,
-      is_closed: false,
       place_has_photo: null, // tri-state: NULL is not false
     });
   });
@@ -1416,20 +1387,6 @@ describe("adminFoodbankTab -- donationpoints", () => {
     await request("/admin/foodbank/salisbury/tab/donationpoints/");
 
     expect(renderContext<unknown[]>("donation_points")).toEqual([]);
-  });
-
-  // The mirror of "includes closed locations" above, and it was missing:
-  // getDonationPointsByFoodbankId carries no `is_closed` filter either (its
-  // own comment cites PLAN.md §7.2 for both), and adding one survived the
-  // whole suite. A closed donation point that vanishes from this tab is one
-  // the admin can no longer reopen, edit or delete -- the row still exists,
-  // it is just unreachable from the only page that lists it.
-  it("includes closed donation points", async () => {
-    seedDonationPoint(10, SALISBURY, "Closed Co-op", { is_closed: 1 });
-
-    await request("/admin/foodbank/salisbury/tab/donationpoints/");
-
-    expect(renderContext<{ name: string; is_closed: boolean }[]>("donation_points")).toEqual([expect.objectContaining({ name: "Closed Co-op", is_closed: true })]);
   });
 
   // Every cell donationpoints.njk:22-39 prints, plus the `slug` its Edit link
@@ -1859,7 +1816,7 @@ describe("adminFoodbankTab -- photos", () => {
 describe("adminFoodbankTouch", () => {
   // gfadmin/views.py:1300-1310 foodbank_touch. THE WHOLE POINT OF THE ROUTE is
   // the column it moves: the foodbanks list and the "next food bank to check"
-  // queue both sort on `edited` (foodbank_closed_edited_idx), so a Touch that
+  // queue both sort on `edited` (foodbank_edited_idx), so a Touch that
   // redirected without writing would look exactly like a Touch that worked and
   // silently leave the food bank at the front of the maintainer's queue
   // forever. Neither response body carries any evidence, so the row is read

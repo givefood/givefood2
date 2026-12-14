@@ -50,7 +50,6 @@ function seedFoodbank(row: Record<string, unknown>): void {
     url: "https://example.org/",
     shopping_list_url: "https://example.org/list/",
     address_is_administrative: 0,
-    is_closed: 0,
     days_between_needs: 7,
     created: "2020-01-01 00:00:00.000000",
     modified: "2020-01-01 00:00:00.000000",
@@ -76,13 +75,12 @@ describe("refreshSiteStats", () => {
   // swapping any one SELECT moves a total to a value no other mistake gives.
   function seedAll(): void {
     // foodbank: 5 rows. Delivery address on 2 (one more is ''), 3 not
-    // administrative. One closed -- closed food banks still count, as they
-    // did in get_site_stats().
+    // administrative.
     seedFoodbank({ name: "A", slug: "a", delivery_address: "1 Dock Road", address_is_administrative: 0 });
     seedFoodbank({ name: "B", slug: "b", delivery_address: "2 Dock Road", address_is_administrative: 0 });
     seedFoodbank({ name: "C", slug: "c", delivery_address: "", address_is_administrative: 0 });
     seedFoodbank({ name: "D", slug: "d", delivery_address: null, address_is_administrative: 1 });
-    seedFoodbank({ name: "E", slug: "e", delivery_address: null, address_is_administrative: 1, is_closed: 1 });
+    seedFoodbank({ name: "E", slug: "e", delivery_address: null, address_is_administrative: 1 });
     // foodbanklocation: 7 rows, 4 of them donation points (NULL is not one).
     for (const [i, dp] of [1, 1, 1, 1, 0, null, null].entries()) seedFilled("foodbanklocation", { id: i + 1, name: `Location ${i}`, is_donation_point: dp });
     // foodbankdonationpoint: 16 rows.

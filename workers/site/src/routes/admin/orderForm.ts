@@ -151,23 +151,13 @@ async function renderForm(
   data: OrderFormData,
   error: string | null,
 ): Promise<Response> {
-  const [openFoodbanks, needs, orderGroups] = await Promise.all([
+  const [foodbanks, needs, orderGroups] = await Promise.all([
     getOpenFoodbankOptions(db),
     getNeedOptionsForFoodbank(db, data.foodbank_id, NEED_OPTION_LIMIT),
     getOrderGroupOptions(db),
   ]);
 
-  // See getFoodbankOptionById's own comment: Django's queryset excludes
-  // closed food banks, so an order on a since-closed food bank would lose
-  // its selection on the next save. Append the current one if it is
-  // missing from the open list.
-  let foodbanks: FoodbankOptionRow[] = openFoodbanks;
-  if (data.foodbank_id !== null && !openFoodbanks.some((fb) => fb.id === data.foodbank_id)) {
-    const current = await getFoodbankOptionById(db, data.foodbank_id);
-    if (current) foodbanks = [...openFoodbanks, current];
-  }
-
-  // The same hole, one field over. Django's need queryset (forms.py:207-210)
+  // Django's need queryset (forms.py:207-210)
   // is unbounded, so the order's current need is ALWAYS among the rendered
   // options and always survives a round trip; getNeedOptionsForFoodbank caps
   // this port's list at NEED_OPTION_LIMIT and filters it to the selected food
@@ -176,8 +166,7 @@ async function renderForm(
   // <select> with no matching option, the browser would submit the empty one,
   // and the save would silently NULL need_id, severing the order from the
   // need it was placed against with nothing on screen to say so. Append the
-  // current selection when it is missing, exactly as the food bank guard
-  // above does. Queried inline rather than through orderWrite.ts because it
+  // current selection when it is missing. Queried inline rather than through orderWrite.ts because it
   // is the same one-row lookup as the "Unknown need." check in handlePost.
   let needOptions: NeedOptionRow[] = needs;
   if (data.need_id !== null && !needs.some((need) => need.id === data.need_id)) {
@@ -280,17 +269,11 @@ async function handlePost(c: Context<AppEnv>, db: Session, order: OrderEditRow |
   const orderGroupId = orderGroupIdRaw;
 
   // A client-supplied FK is never trusted to exist -- Django's
-  // ModelChoiceField resolves each one against its queryset, which is both
-  // the existence check and (for `foodbank`) the is_closed filter.
+  // ModelChoiceField resolves each one against its queryset.
   let foodbank: FoodbankOptionRow | null = null;
   if (foodbankId !== null) {
     foodbank = await getFoodbankOptionById(db, foodbankId);
     if (!foodbank) return fail("Unknown food bank.");
-    // Django rejects a closed food bank outright (it is not in
-    // forms.py:190's queryset). Allowed here ONLY when it is the one this
-    // order already had -- see getFoodbankOptionById's comment. Choosing a
-    // different closed one is still rejected.
-    if (foodbank.is_closed && order?.foodbank_id !== foodbank.id) return fail("That food bank is closed.");
   }
   if (needId !== null && !(await db.prepare("SELECT id FROM foodbankchange WHERE id = ?").bind(needId).first())) return fail("Unknown need.");
   if (orderGroupId !== null && !(await db.prepare("SELECT id FROM ordergroup WHERE id = ?").bind(orderGroupId).first())) return fail("Unknown order group.");

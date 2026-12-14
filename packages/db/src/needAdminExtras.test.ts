@@ -143,9 +143,8 @@ interface FoodbankSeed {
   slug: string;
   name?: string;
   altName?: string | null;
-  // How many open donation points to seed: foodbank_full counts them.
+  // How many donation points to seed: foodbank_full counts them.
   noDonationPoints?: number;
-  isClosed?: 0 | 1;
   lastNeed?: string | null;
   latestNeedId?: number | null;
 }
@@ -153,22 +152,21 @@ interface FoodbankSeed {
 // Fills every NOT NULL column nothing here reads, so a call site can say what
 // the test is actually about. The five that matter -- name, alt_name,
 // no_donation_points, last_need, latest_need_id -- are explicit at each call.
-function seedFoodbank({ id, slug, name, altName = null, noDonationPoints = 0, isClosed = 0, lastNeed = null, latestNeedId = null }: FoodbankSeed): void {
+function seedFoodbank({ id, slug, name, altName = null, noDonationPoints = 0, lastNeed = null, latestNeedId = null }: FoodbankSeed): void {
   db.prepare(
     `INSERT INTO foodbank (
        id, uuid, name, alt_name, slug, address, postcode, country, lat_lng,
        charity_just_foodbank, contact_email, url, shopping_list_url,
-       address_is_administrative, is_closed,
+       address_is_administrative,
        days_between_needs, last_need, latest_need_id, created, modified
      ) VALUES (?, ?, ?, ?, ?, '1 High Street', 'SP2 9DY', 'England', '51.0688,-1.7945',
        0, 'info@example.org', 'https://example.org/', 'https://example.org/list/',
-       0, ?, 14, ?, ?, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
-  ).run(id, `uuid-${id}`, name ?? `${slug} foodbank`, altName, slug, isClosed, lastNeed, latestNeedId);
+       0, 14, ?, ?, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
+  ).run(id, `uuid-${id}`, name ?? `${slug} foodbank`, altName, slug, lastNeed, latestNeedId);
   for (let n = 1; n <= noDonationPoints; n++) {
     db.prepare(
-      `INSERT INTO foodbankdonationpoint (uuid, foodbank_id, name, slug, address, postcode, lat_lng,
-         is_closed, in_store_only, modified)
-       VALUES (?, ?, ?, ?, '1 Retail Park', 'SP2 9DY', '51.0688,-1.7945', 0, 0, '2020-01-01 00:00:00.000000')`,
+      `INSERT INTO foodbankdonationpoint (uuid, foodbank_id, name, slug, address, postcode, lat_lng, in_store_only, modified)
+       VALUES (?, ?, ?, ?, '1 Retail Park', 'SP2 9DY', '51.0688,-1.7945', 0, '2020-01-01 00:00:00.000000')`,
     ).run(`dp-${id}-${n}`, id, `Shop ${n}`, `shop-${n}`);
   }
 }
@@ -618,17 +616,6 @@ describe("getFoodbankForNeedEmail", () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury", name: "Salisbury Foodbank" });
 
     expect((await getFoodbankForNeedEmail(session, WESTBURY))?.slug).toBe("westbury");
-  });
-
-  // NO is_closed FILTER, deliberately pinned. Needs outlive their food bank's
-  // closure and the admin can still open the email preview for one; every
-  // other read path in this package filters `is_closed = 0` by habit, so the
-  // absence here is worth an assertion rather than an assumption. Adding the
-  // filter would 404 the preview for exactly the needs most likely to be
-  // under review.
-  it("returns a closed food bank, because a need for one still has a preview", async () => {
-    seedFoodbank({ id: BATH, slug: "bath", name: "Bath Foodbank", isClosed: 1 });
-    expect((await getFoodbankForNeedEmail(session, BATH))?.slug).toBe("bath");
   });
 
   // alt_name is NULLABLE and the null is load-bearing downstream:

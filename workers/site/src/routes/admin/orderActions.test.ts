@@ -118,7 +118,7 @@ CREATE TABLE foodbank (
   contact_email TEXT NOT NULL, notification_email TEXT,
   phone_number TEXT, delivery_phone_number TEXT,
   shopping_list_url TEXT NOT NULL,
-  is_closed INTEGER NOT NULL DEFAULT 0,
+  
   latest_need_id INTEGER,
   last_order TEXT,
   modified TEXT NOT NULL, edited TEXT
@@ -310,8 +310,8 @@ function seedFoodbank(db: DatabaseSync, seed: FoodbankSeed): void {
   db.prepare(
     `INSERT INTO foodbank
        (id, name, slug, address, postcode, delivery_address, contact_email, notification_email,
-        phone_number, delivery_phone_number, shopping_list_url, is_closed, latest_need_id, last_order, modified, edited)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, ?, ?, ?)`,
+        phone_number, delivery_phone_number, shopping_list_url, latest_need_id, last_order, modified, edited)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
   ).run(
     seed.id,
     seed.name,

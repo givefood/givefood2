@@ -147,7 +147,6 @@ function foodbankView(ctx: AdminMcpContext, fb: Foodbank): JsonObject {
     slug: fb.slug,
     name: fb.name,
     alt_name: str(f.alt_name),
-    closed: Boolean(f.is_closed),
     edited: str(f.edited),
     reviewable_fields: fields,
     field_labels: FIELD_LABELS as unknown as JsonObject,
@@ -195,14 +194,13 @@ interface LocationRow {
   phone_number: string | null;
   email: string | null;
   place_id: string | null;
-  is_closed: number;
   is_donation_point: number | null;
 }
 
 async function locationsOf(session: Session, foodbankId: number): Promise<LocationRow[]> {
   const { results } = await session
     .prepare(
-      "SELECT name, slug, address, postcode, phone_number, email, place_id, is_closed, is_donation_point FROM foodbanklocation WHERE foodbank_id = ? ORDER BY name",
+      "SELECT name, slug, address, postcode, phone_number, email, place_id, is_donation_point FROM foodbanklocation WHERE foodbank_id = ? ORDER BY name",
     )
     .bind(foodbankId)
     .all<LocationRow>();
@@ -210,7 +208,7 @@ async function locationsOf(session: Session, foodbankId: number): Promise<Locati
 }
 
 async function donationPointCount(session: Session, foodbankId: number): Promise<number> {
-  const row = await session.prepare("SELECT COUNT(*) AS n FROM foodbankdonationpoint WHERE foodbank_id = ? AND is_closed = 0").bind(foodbankId).first<{ n: number }>();
+  const row = await session.prepare("SELECT COUNT(*) AS n FROM foodbankdonationpoint WHERE foodbank_id = ?").bind(foodbankId).first<{ n: number }>();
   return row?.n ?? 0;
 }
 
@@ -222,7 +220,7 @@ const nextFoodbanks: Tool<AdminMcpContext> = {
   name: "next_foodbanks_to_check",
   title: "Next food banks to check",
   description:
-    "The open food banks least recently checked, oldest first, leaving out any already waiting for review. A food bank you file for leaves this list by itself, so just call it again for the next batch. Use skip only to pass over ones you looked at but could not file for.",
+    "The food banks least recently checked, oldest first, leaving out any already waiting for review. A food bank you file for leaves this list by itself, so just call it again for the next batch. Use skip only to pass over ones you looked at but could not file for.",
   inputSchema: {
     type: "object",
     properties: {
@@ -270,10 +268,9 @@ const getFoodbank: Tool<AdminMcpContext> = {
         phone_number: l.phone_number,
         email: l.email,
         place_id: l.place_id,
-        closed: Boolean(l.is_closed),
         is_donation_point: Boolean(l.is_donation_point),
       })),
-      open_donation_points: donationPoints,
+      donation_points: donationPoints,
       review_items: review.map((r) => ({
         kind: r.kind,
         field: r.field,
@@ -312,7 +309,7 @@ const checkLive: Tool<AdminMcpContext> = {
     const placeTargets = [
       ...(str(f.place_id) ? [{ of: "food bank", place_id: str(f.place_id)! }] : []),
       ...locations
-        .filter((l) => !l.is_closed && l.place_id)
+        .filter((l) => l.place_id)
         .slice(0, 10)
         .map((l) => ({ of: `location: ${l.name}`, place_id: l.place_id! })),
     ];
@@ -338,7 +335,7 @@ const checkLive: Tool<AdminMcpContext> = {
       links: linkResults as unknown as Json,
       places: places as unknown as Json,
       places_note:
-        placeTargets.length === 0 ? "No Google place id is stored for the food bank or its open locations." : locations.filter((l) => !l.is_closed && l.place_id).length > 10 ? "Only the first 10 open locations with a place id were looked up." : null,
+        placeTargets.length === 0 ? "No Google place id is stored for the food bank or its locations." : locations.filter((l) => l.place_id).length > 10 ? "Only the first 10 locations with a place id were looked up." : null,
       charity: charity as unknown as Json,
       fsa: fsa as unknown as Json,
       email_bounces: bounces as unknown as Json,

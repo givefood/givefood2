@@ -34,14 +34,12 @@ import { adminPageContext } from "./pageContext";
 // `exclude` list and every editable=False field on FoodbankChange are
 // accounted for: foodbank, change_text, excess_change_text, published.
 // `foodbank` is a slug text input, not Django's completely unscoped
-// `Foodbank.objects.filter()` <select> of every food bank open or closed
+// `Foodbank.objects.filter()` <select> of every food bank
 // (~1,000+ options) -- the same substitution the edit form already made.
 // That substitution dropped Django's name-based selection entirely, which
 // is the wrong half to lose on the phoned-in/emailed-in case the operator
 // has a NAME for and not a slug, so the input now carries a datalist of
-// name -> slug pairs (need_new.njk's `foodbank_options`). Open food banks
-// only, per getOpenFoodbankOptions; a closed one is still reachable by
-// typing its slug, which is why this remains free text.
+// name -> slug pairs (need_new.njk's `foodbank_options`).
 
 // needs.ts:33's TRANSLATE_LANGUAGES, duplicated rather than imported: that
 // constant is module-private there, and this app serves 4 languages total

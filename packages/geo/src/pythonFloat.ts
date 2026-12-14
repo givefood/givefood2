@@ -7,7 +7,7 @@
 // `nearest()`'s `a.distanceM - b.distanceM` comparator is NaN for every pair,
 // ECMA-262 coerces a NaN comparator result to +0 so the stable sort is a
 // no-op, and the caller receives the first ten rows of an unordered
-// `SELECT ... WHERE is_closed = 0` with `distance_m: null`. Ten real food
+// `SELECT ...` with `distance_m: null`. Ten real food
 // banks, real addresses, real phone numbers, in rowid order, presented as
 // somebody's nearest. `?lattlong=51.5` -- a truncated coordinate, not
 // deliberate garbage -- was enough to trigger it, live on www.givefood.org.uk.

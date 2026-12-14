@@ -71,8 +71,9 @@ describe("the capfirst derivation the label tests rest on", () => {
 });
 
 describe("FOODBANK_FIELDS", () => {
-  // givefood/forms.py:17-24 FOODBANK_FIELD_ORDER, verbatim. The order is not
-  // cosmetic: it is the only thing keeping the admin form looking like the
+  // givefood/forms.py:17-24 FOODBANK_FIELD_ORDER, less is_closed (food banks
+  // are deleted rather than closed now, and the column is gone). The order is
+  // not cosmetic: it is the only thing keeping the admin form looking like the
   // one maintainers have used for years (a `fields = "__all__"` ModelForm
   // would otherwise lead with the inherited PhysicalPlace address block and
   // bury `name` in the middle).
@@ -82,21 +83,19 @@ describe("FOODBANK_FIELDS", () => {
     "charity_just_foodbank", "facebook_page", "bankuet_slug", "fsa_id", "contact_email",
     "notification_email", "phone_number", "secondary_phone_number", "delivery_phone_number",
     "url", "shopping_list_url", "rss_url", "news_url", "donation_points_url", "locations_url",
-    "contacts_url", "address_is_administrative", "is_closed", "is_school",
+    "contacts_url", "address_is_administrative", "is_school",
   ];
 
-  it("is Django's FOODBANK_FIELD_ORDER, same fields and same order", () => {
+  it("is Django's FOODBANK_FIELD_ORDER less is_closed, in the same order", () => {
     expect(FOODBANK_FIELDS.map((f) => f.name)).toEqual(DJANGO_FOODBANK_FIELD_ORDER);
   });
 
-  it("carries 31 fields, not the 30 the module's own header claims", () => {
-    // Pinned deliberately. Django's FOODBANK_FIELD_ORDER really does list 31
-    // names; adminFormFields.ts:1-2 says "the 30 editable Foodbank fields".
-    // The LIST is right and the comment's count is off by one, so this test
-    // sides with Django -- if someone ever "fixes" the mismatch by deleting a
-    // field to reach 30, the previous test catches which one and this one
-    // says why the number matters.
-    expect(FOODBANK_FIELDS).toHaveLength(31);
+  it("carries 30 fields, as the module's own header says", () => {
+    // Django's FOODBANK_FIELD_ORDER lists 31 names; is_closed is the one
+    // dropped here. adminFormFields.ts:1-2 says "the 30 editable Foodbank
+    // fields", and the previous test catches WHICH field goes missing if the
+    // count ever moves.
+    expect(FOODBANK_FIELDS).toHaveLength(30);
   });
 
   it("marks exactly the model's non-blank fields required", () => {
@@ -216,7 +215,6 @@ describe("FOODBANK_FIELDS", () => {
       locations_url: "url",
       contacts_url: "url",
       address_is_administrative: "checkbox",
-      is_closed: "checkbox",
       is_school: "checkbox",
     };
     for (const spec of FOODBANK_FIELDS) expect(spec.kind, `kind for ${spec.name}`).toBe(kinds[spec.name]);
@@ -242,15 +240,6 @@ describe("FOODBANK_LOCATION_FIELDS", () => {
       "name", "address", "postcode", "is_donation_point", "is_mobile", "lat_lng",
       "boundary_geojson", "place_id", "phone_number", "email",
     ]);
-  });
-
-  it("omits is_closed, which FoodbankLocationForm explicitly excludes", () => {
-    // forms.py:156 `exclude = ('is_closed',)`. The model field IS editable,
-    // so a naive "__all__" port would have rendered it -- and a location's
-    // is_closed is copied from its parent food bank on save
-    // (foodbank.py:954), so letting an admin set it by hand would be
-    // overwritten anyway.
-    expect(FOODBANK_LOCATION_FIELDS.map((f) => f.name)).not.toContain("is_closed");
   });
 
   it("leaves address and postcode optional, unlike on Foodbank", () => {
@@ -832,15 +821,15 @@ describe("parseAdminFields", () => {
   const optionalSpec: AdminFieldSpec = { name: "notes", label: "Notes", kind: "textarea", required: false };
 
   it("reads a full valid body and returns ok with every value", () => {
-    const parsed = parseAdminFields(fieldsByName(["name", "postcode", "contact_email", "is_closed"]), {
+    const parsed = parseAdminFields(fieldsByName(["name", "postcode", "contact_email", "is_school"]), {
       name: "Sid Valley Foodbank",
       postcode: "EX10 8LZ",
       contact_email: "info@example.org",
-      is_closed: "on",
+      is_school: "on",
     });
     expect(parsed).toEqual({
       ok: true,
-      values: { name: "Sid Valley Foodbank", postcode: "EX10 8LZ", contact_email: "info@example.org", is_closed: 1 },
+      values: { name: "Sid Valley Foodbank", postcode: "EX10 8LZ", contact_email: "info@example.org", is_school: 1 },
     });
   });
 
@@ -861,38 +850,38 @@ describe("parseAdminFields", () => {
   });
 
   describe("checkboxes", () => {
-    const closed = specFor(FOODBANK_FIELDS, "is_closed");
+    const box = specFor(FOODBANK_FIELDS, "address_is_administrative");
 
     it("treats an absent key as false, because that is how HTML posts an unchecked box", () => {
       // The single most important behaviour here: a browser omits an
       // unchecked checkbox entirely. Treating "missing" as an error (or as
-      // null) would make it impossible to ever UN-tick is_closed.
-      expect(parseAdminFields([closed], {}).values.is_closed).toBe(0);
+      // null) would make it impossible to ever UN-tick a box.
+      expect(parseAdminFields([box], {}).values.address_is_administrative).toBe(0);
     });
 
     it("treats a checked box as 1", () => {
-      expect(parseAdminFields([closed], { is_closed: "on" }).values.is_closed).toBe(1);
+      expect(parseAdminFields([box], { address_is_administrative: "on" }).values.address_is_administrative).toBe(1);
     });
 
     it("writes 0/1 integers, not booleans, for D1", () => {
       // SQLite has no boolean type and these values go straight into a bind
       // parameter. A `true` here would be rejected by D1's parameter binding.
-      const off = parseAdminFields([closed], {}).values.is_closed;
-      const on = parseAdminFields([closed], { is_closed: "on" }).values.is_closed;
+      const off = parseAdminFields([box], {}).values.address_is_administrative;
+      const on = parseAdminFields([box], { address_is_administrative: "on" }).values.address_is_administrative;
       expect(typeof off).toBe("number");
       expect(typeof on).toBe("number");
     });
 
     it("treats an empty string as false but ANY other string as true", () => {
       // Pinning a plain-truthiness check. "0" and "false" are truthy strings
-      // in JavaScript, so a hidden-input pattern that posts is_closed=0 (or
+      // in JavaScript, so a hidden-input pattern that posts a box's name=0 (or
       // =false) would tick the box. Django's CheckboxInput specifically maps
       // the string "false" to False, so that case is a divergence -- pinned,
       // not fixed, and reported.
-      expect(parseAdminFields([closed], { is_closed: "" }).values.is_closed).toBe(0);
-      expect(parseAdminFields([closed], { is_closed: "0" }).values.is_closed).toBe(1);
-      expect(parseAdminFields([closed], { is_closed: "false" }).values.is_closed).toBe(1);
-      expect(parseAdminFields([closed], { is_closed: "off" }).values.is_closed).toBe(1);
+      expect(parseAdminFields([box], { address_is_administrative: "" }).values.address_is_administrative).toBe(0);
+      expect(parseAdminFields([box], { address_is_administrative: "0" }).values.address_is_administrative).toBe(1);
+      expect(parseAdminFields([box], { address_is_administrative: "false" }).values.address_is_administrative).toBe(1);
+      expect(parseAdminFields([box], { address_is_administrative: "off" }).values.address_is_administrative).toBe(1);
     });
 
     it("applies plain JavaScript truthiness to non-string body values too", () => {
@@ -905,18 +894,18 @@ describe("parseAdminFields", () => {
       // tidy-up to `raw != null` would flip the empty-string case.
       const falsey: unknown[] = [0, -0, NaN, false, null, undefined, ""];
       for (const raw of falsey) {
-        expect(parseAdminFields([closed], { is_closed: raw }).values.is_closed, String(raw)).toBe(0);
+        expect(parseAdminFields([box], { address_is_administrative: raw }).values.address_is_administrative, String(raw)).toBe(0);
       }
       const truthy: unknown[] = [1, -1, true, [], {}, ["a"], "on", "0"];
       for (const raw of truthy) {
-        expect(parseAdminFields([closed], { is_closed: raw }).values.is_closed, JSON.stringify(raw)).toBe(1);
+        expect(parseAdminFields([box], { address_is_administrative: raw }).values.address_is_administrative, JSON.stringify(raw)).toBe(1);
       }
     });
 
     it("never reports a required error for a checkbox", () => {
       // Even were a checkbox ever marked required, absence is its false
       // state, so it short-circuits before the required check.
-      const requiredBox: AdminFieldSpec = { name: "is_closed", label: "Is closed", kind: "checkbox", required: true };
+      const requiredBox: AdminFieldSpec = { name: "is_school", label: "Is school", kind: "checkbox", required: true };
       expect(parseAdminFields([requiredBox], {}).ok).toBe(true);
     });
   });
@@ -1079,13 +1068,13 @@ describe("parseAdminFields", () => {
       // intact. Parsing therefore runs to completion past the first failure:
       // dropping out early would hand the route an empty form to re-render
       // and lose everything the admin typed.
-      const parsed = parseAdminFields(fieldsByName(["name", "address", "notes", "is_closed"]), {
+      const parsed = parseAdminFields(fieldsByName(["name", "address", "notes", "is_school"]), {
         address: "12 High Street",
         notes: "  kept  ",
-        is_closed: "on",
+        is_school: "on",
       });
       expect(parsed.ok).toBe(false);
-      expect(parsed.values).toEqual({ name: null, address: "12 High Street", notes: "kept", is_closed: 1 });
+      expect(parsed.values).toEqual({ name: null, address: "12 High Street", notes: "kept", is_school: 1 });
     });
   });
 
@@ -1466,12 +1455,12 @@ describe("parseAdminFields", () => {
       contact_email: "info@example.org",
       url: "https://example.org/",
       shopping_list_url: "https://example.org/list/",
-      is_closed: "on",
+      is_school: "on",
       phone_number: "01234 567 890",
     });
     expect(parsed.ok).toBe(true);
     const values: Record<string, AdminFieldValue> = parsed.values;
-    // Every one of the 31 fields must be present -- a partially populated
+    // Every one of the 30 fields must be present -- a partially populated
     // object would leave columns out of the UPDATE and silently keep stale
     // values for anything the admin cleared. Asserted in SPEC ORDER, not
     // sorted: packages/db/src/foodbankAdmin.ts:190-196 builds the SET clause

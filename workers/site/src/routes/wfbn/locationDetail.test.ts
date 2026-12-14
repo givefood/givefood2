@@ -192,7 +192,6 @@ interface FoodbankSeed {
   network?: string | null;
   charityNumber?: string | null;
   latestNeedId?: number | null;
-  isClosed?: 0 | 1;
   phone?: string | null;
   email?: string;
   url?: string;
@@ -213,13 +212,13 @@ function seedFoodbank(s: FoodbankSeed): void {
        latitude, longitude, delivery_address, delivery_lat_lng, network, charity_just_foodbank,
        charity_number, charity_name, facebook_page, bankuet_slug, contact_email, phone_number, url,
        shopping_list_url, plus_code_global, place_id, district, parliamentary_constituency_id,
-       address_is_administrative, is_closed, days_between_needs,
+       address_is_administrative, days_between_needs,
        latest_need_id, created, modified)
      VALUES (?, ?, ?, ?, ?, '1 High Street', 'SP1 1AA', ?, '51.07,-1.79',
        51.07, -1.79, NULL, '51.5,-1.5', ?, 0,
        ?, 'The Trussell Trust', ?, ?, ?, ?, ?,
        'https://example.invalid/list/', '9C3V+2X Salisbury', 'ChIJplaceid', 'Salisbury', 4001,
-       0, ?, 14,
+       0, 14,
        ?, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
@@ -235,7 +234,6 @@ function seedFoodbank(s: FoodbankSeed): void {
     s.email ?? `info@${s.slug}.invalid`,
     s.phone ?? null,
     s.url ?? `https://${s.slug}.invalid/`,
-    s.isClosed ?? 0,
     s.latestNeedId ?? null,
   );
 }
@@ -268,7 +266,6 @@ interface LocationSeed {
   latLng: string;
   latitude?: number | null;
   longitude?: number | null;
-  isClosed?: 0 | 1;
   boundary?: string | null;
   phone?: string | null;
   email?: string | null;
@@ -281,10 +278,9 @@ function seedLocation(s: LocationSeed): void {
   db.prepare(
     `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country,
        lat_lng, latitude, longitude, plus_code_global, place_has_photo, district,
-       parliamentary_constituency_id, is_closed, is_donation_point, is_mobile, boundary_geojson,
+       parliamentary_constituency_id, is_donation_point, is_mobile, boundary_geojson,
        phone_number, email, modified)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Salisbury', 4001,
-       ?, ?, ?, ?, ?, ?, '2020-01-01 00:00:00.000000')`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Salisbury', 4001, ?, ?, ?, ?, ?, '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
     String(s.id).padStart(32, "e"),
@@ -299,7 +295,6 @@ function seedLocation(s: LocationSeed): void {
     s.longitude === undefined ? null : s.longitude,
     `PLUS+${s.id}`,
     s.placeHasPhoto ?? null,
-    s.isClosed ?? 0,
     s.isDonationPoint ?? null,
     s.isMobile ?? null,
     s.boundary ?? null,
@@ -330,10 +325,10 @@ function seedDonationPoint(s: DonationPointSeed): void {
   db.prepare(
     `INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode, country,
        lat_lng, latitude, longitude, plus_code_global, place_has_photo, district,
-       parliamentary_constituency_id, is_closed, in_store_only, phone_number, url, opening_hours,
+       parliamentary_constituency_id, in_store_only, phone_number, url, opening_hours,
        wheelchair_accessible, notes, modified)
      VALUES (?, ?, ?, ?, ?, '5 Retail Park', 'SP4 4DD', ?, ?, ?, ?, ?, ?, 'Salisbury',
-       4001, 0, ?, ?, ?, ?, ?, ?, '2020-01-01 00:00:00.000000')`,
+       4001, ?, ?, ?, ?, ?, ?, '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
     String(s.id).padStart(32, "d"),
@@ -375,11 +370,11 @@ const BOUNDARY = '{"type":"Polygon","coordinates":[[[-1.9,51.0],[-1.7,51.0],[-1.
 // relative to its neighbour.
 //
 // Food banks:
-//   1 salisbury     open, Trussell, charity number, phone, bankuet_slug,
+//   1 salisbury     Trussell, charity number, phone, bankuet_slug,
 //                   latest need 1 (a real list, with a blank line in it)
 //   2 cardiff       Wales, IFAN, alt_name set, NO phone, NO latest need at all
-//   3 closed-town   is_closed = 1, its one location closed too (so
-//                   no_locations = 0), latest need "Unknown"
+//   3 unknown-town  no locations at all (so no_locations = 0), latest need
+//                   "Unknown"
 //   4 fb-town       latest need "Facebook", facebook_page set
 //   5 nothing-town  latest need "Nothing"
 //
@@ -392,12 +387,11 @@ const BOUNDARY = '{"type":"Polygon","coordinates":[[[-1.9,51.0],[-1.7,51.0],[-1.
 //   11 salisbury/amesbury    no own phone/email -> parent fallbacks;
 //                            latitude/longitude columns 99.9/88.8 DISAGREE
 //                            with lat_lng; no boundary -> zoom 15
-//   12 salisbury/wilton      is_closed = 1; boundary -> zoom 12; own phone
+//   12 salisbury/wilton      boundary -> zoom 12; own phone
 //                            and email; NO address and NO postcode
 //   13 cardiff/amesbury      SAME slug as 11 under a different food bank; own
 //                            phone (whose parent has none) and own email
 //   14 fb-town/fb-centre     the Facebook-embed branch
-//   15 closed-town/shut      closed, under a closed parent (no_locations = 0)
 //   16 salisbury/locations   a location whose slug collides with the
 //                            /locations/ LIST route -- the route-order trap
 //
@@ -406,7 +400,7 @@ const BOUNDARY = '{"type":"Polygon","coordinates":[[[-1.9,51.0],[-1.7,51.0],[-1.
 //                                url with tracking params, own phone
 //   22 salisbury/blank-hours     opening_hours is WHITESPACE ONLY
 //   23 cardiff/tesco-extra       SAME slug, different parent, no hours, no url
-//   24 closed-town/corner-shop   parent has no_locations = 0, need "Unknown"
+//   24 unknown-town/corner-shop  parent has no_locations = 0, need "Unknown"
 //   25 salisbury/glasgow-store   in SCOTLAND while its food bank is in England
 //   26 fb-town/fb-store          parent's need is "Facebook"
 //   27 nothing-town/no-need-shop parent's need is "Nothing"
@@ -431,7 +425,7 @@ function seed(): void {
     network: "IFAN",
     latestNeedId: null,
   });
-  seedFoodbank({ id: 3, slug: "closed-town", name: "Closed Town", isClosed: 1, latestNeedId: 3 });
+  seedFoodbank({ id: 3, slug: "unknown-town", name: "Unknown Town", latestNeedId: 3 });
   seedFoodbank({ id: 4, slug: "fb-town", name: "FB Town", latestNeedId: 4, facebookPage: "fbtown" });
   seedFoodbank({ id: 5, slug: "nothing-town", name: "Nothing Town", latestNeedId: 5 });
 
@@ -466,7 +460,6 @@ function seed(): void {
     latLng: "51.08,-1.86",
     address: null,
     postcode: null,
-    isClosed: 1,
     boundary: BOUNDARY,
     phone: "01722 000111",
     email: "wilton@salisbury.invalid",
@@ -483,7 +476,6 @@ function seed(): void {
     email: "hall@cardiff.invalid",
   });
   seedLocation({ id: 14, foodbankId: 4, name: "FB Centre", slug: "fb-centre", latLng: "52.0,-1.0" });
-  seedLocation({ id: 15, foodbankId: 3, name: "Shut Centre", slug: "shut", latLng: "53.5,-2.5", isClosed: 1 });
   seedLocation({ id: 16, foodbankId: 1, name: "Trap Centre", slug: "locations", latLng: "51.0,-1.0" });
 
   seedDonationPoint({
@@ -670,17 +662,6 @@ describe("wfbnFoodbankLocation -- which row, if any", () => {
   // different page: "wilton" is a real location slug, just not Cardiff's.
   it("404s on a location slug that belongs to a different food bank", async () => {
     expect((await get("/needs/at/cardiff/wilton/")).status).toBe(404);
-  });
-
-  // NO is_closed FILTER, deliberately -- Django's
-  // get_object_or_404(FoodbankLocation, slug=..., foodbank=...) has none, and
-  // a closed centre's page must stay reachable (people arrive at it from
-  // search results and need to be told). Location 12 is closed and renders.
-  it("still serves a CLOSED location's page", async () => {
-    const res = await get("/needs/at/salisbury/wilton/");
-
-    expect(res.status).toBe(200);
-    expect(pageTitle(await res.text())).toBe("Wilton Centre - Salisbury Foodbank - Give Food");
   });
 
   // ROUTE ORDER, which is index.ts's decision but is only observable here.
@@ -893,22 +874,13 @@ describe("wfbnFoodbankLocation -- the rendered page", () => {
     ]);
   });
 
-  // A closed food bank's location page is noindex'd and says so on the page.
-  // Both come off `foodbank.is_closed`, which reaches the template through the
-  // spread -- a handler that rebuilt the foodbank object field by field would
-  // drop it and quietly let closed food banks back into the index.
-  it("marks a closed food bank's location noindex and says so on the page", async () => {
-    const html = await body("/needs/at/closed-town/shut/");
-
-    expect(html).toContain('<meta name="robots" content="noindex">');
-    expect(html).toContain('<p class="tag is-danger is-large">This food bank is closed</p>');
-  });
-
   // The Unknown sentinel takes the page's other branch: no need list, no
   // subscribe form, and the contacts/charity block instead. There is also no
   // RSS alternate, because there is nothing to feed.
   it("switches to the contacts branch for an Unknown need, and drops the RSS alternate", async () => {
-    const html = await body("/needs/at/closed-town/shut/");
+    seedLocation({ id: 15, foodbankId: 3, name: "Unknown Centre", slug: "unknown-centre", latLng: "53.5,-2.5" });
+
+    const html = await body("/needs/at/unknown-town/unknown-centre/");
 
     expect(html).not.toContain("is currently requesting the following items");
     expect(html).not.toContain("rss.xml");
@@ -1077,49 +1049,6 @@ describe("wfbnFoodbankLocation -- the response envelope and D1 traffic", () => {
       ["SELECT * FROM foodbanklocation_full WHERE slug = ? AND foodbank_slug = ?", ["amesbury", "salisbury"]],
     ]);
     expect(handlerTrips().map((t) => t.length)).toEqual([3, 1]);
-  });
-
-  // THE TWO PAGE HANDLERS IN THIS FILE NO LONGER DISAGREE, and the disagreement
-  // they used to have was this one's bug. The test that stood here pinned
-  // wfbnFoodbankLocation as issuing the count with no `no_locations !== 0`
-  // guard, on the stated grounds that "Django has no such guard on either
-  // view". THAT WAS WRONG, and it is the same wrong claim #52's own verifier
-  // made and 9464049's commit message corrected. givefood/models/foodbank.py:296:
-  //
-  //     def has_service_area(self):
-  //         if self.no_locations == 0:
-  //             return False
-  //
-  // One definition, on the model, reached by every view that renders the flag
-  // -- foodbank_location included. So the guard is not a property of one
-  // handler; it is a property of has_service_area, and github #52 item 3 moved
-  // it to where the flag is computed, which fixes this page by construction.
-  //
-  // Since 0028 no_locations is a live count of OPEN locations, so the guard
-  // reads "has an open location". The count still goes out (no_locations
-  // arrives in the same batch), so the ANSWER is the only observable, and the
-  // answer is what this asserts.
-  it("hides the service area when the parent has no open location, even though a closed one has a boundary", async () => {
-    // closed-town: its only location is closed, and now carries a real boundary.
-    db.prepare("UPDATE foodbanklocation SET boundary_geojson = ? WHERE id = 15").run(BOUNDARY);
-
-    const html = await body("/needs/at/closed-town/shut/");
-
-    expect(handlerQueries().some((q) => q.sql.startsWith("SELECT COUNT(*) AS n FROM foodbanklocation"))).toBe(true);
-    expect(html).not.toContain("Service area<br>");
-    expect(html).not.toContain("serviceareadisclaimer");
-  });
-
-  // The other half, without which the guard test above could pass on a
-  // hardcoded `false`: reopen the location, change nothing else, and the same
-  // boundary on the same row lights both partials up.
-  it("shows it for the same rows once the location is open", async () => {
-    db.prepare("UPDATE foodbanklocation SET boundary_geojson = ? WHERE id = 15").run(BOUNDARY);
-    db.prepare("UPDATE foodbanklocation SET is_closed = 0 WHERE id = 15").run();
-
-    const html = await body("/needs/at/closed-town/shut/");
-
-    expect(html).toContain('<div class="deliveryarea"></div> Service area<br>');
   });
 
   // Django's foodbank_location carried @cache_page(SECONDS_IN_DAY) -- twice
@@ -1308,7 +1237,7 @@ describe("wfbnFoodbankDonationpoint -- the rendered page", () => {
   // the whole difference is one trailing clause and the subscribe form.
   it("hides the need list for every one of the three sentinel need texts", async () => {
     const cases = [
-      ["/needs/at/closed-town/donationpoint/corner-shop/", '<p>Corner Shop is a donation point for <a href="/needs/at/closed-town/">Closed Town Foodbank</a>. </p>'],
+      ["/needs/at/unknown-town/donationpoint/corner-shop/", '<p>Corner Shop is a donation point for <a href="/needs/at/unknown-town/">Unknown Town Foodbank</a>. </p>'],
       ["/needs/at/fb-town/donationpoint/fb-store/", '<p>FB Store is a donation point for <a href="/needs/at/fb-town/">FB Town Foodbank</a>. </p>'],
       ["/needs/at/nothing-town/donationpoint/no-need-shop/", '<p>No Need Shop is a donation point for <a href="/needs/at/nothing-town/">Nothing Town Foodbank</a>. </p>'],
     ] as const;
@@ -1353,7 +1282,7 @@ describe("wfbnFoodbankDonationpoint -- the rendered page", () => {
   });
 
   it("omits those three when the columns are empty", async () => {
-    const html = await body("/needs/at/closed-town/donationpoint/corner-shop/");
+    const html = await body("/needs/at/unknown-town/donationpoint/corner-shop/");
 
     expect(html).not.toContain("📝");
     expect(html).not.toContain("Only accepts in-store purchases");
@@ -1371,7 +1300,7 @@ describe("wfbnFoodbankDonationpoint -- the rendered page", () => {
   });
 
   it("renders no store link at all for a donation point with no url", async () => {
-    const html = await body("/needs/at/closed-town/donationpoint/corner-shop/");
+    const html = await body("/needs/at/unknown-town/donationpoint/corner-shop/");
 
     expect(hrefWithClass(html, "website")).toBeNull();
   });
@@ -1466,7 +1395,7 @@ describe("wfbnFoodbankDonationpoint -- D1 traffic and the response envelope", ()
   });
 
   // THE GUARD, WHICH SURVIVED github #52 ITEM 3 AS AN ANSWER RATHER THAN AS A
-  // SKIPPED QUERY. closed-town has no open location (no_locations = 0), so Django's
+  // SKIPPED QUERY. unknown-town has no locations (no_locations = 0), so Django's
   // has_service_area() returns False without querying
   // (givefood/models/foodbank.py:296-298). The port used to reproduce that
   // literally, with a `?:` in this handler that skipped the round trip; it
@@ -1480,7 +1409,7 @@ describe("wfbnFoodbankDonationpoint -- D1 traffic and the response envelope", ()
   // donation point, which a food bank with zero LOCATIONS can perfectly well
   // have -- which is why the guard is not theoretical here.
   it("still answers false for a food bank with no locations, with the count in flight", async () => {
-    const html = await body("/needs/at/closed-town/donationpoint/corner-shop/");
+    const html = await body("/needs/at/unknown-town/donationpoint/corner-shop/");
 
     expect(handlerQueries().map((q) => q.sql)).toEqual([
       "SELECT * FROM foodbank_full WHERE slug = ?",
@@ -1492,20 +1421,12 @@ describe("wfbnFoodbankDonationpoint -- D1 traffic and the response envelope", ()
     expect(html).not.toContain("Service area<br>");
   });
 
-  // ...and the guard is doing the work, not an empty table: give closed-town's
-  // location a boundary and the answer stays false. This is the case the whole
-  // "THE GUARD IS NOT NEGOTIABLE" note in packages/db/src/foodbank.ts exists
-  // for, and the one a `count > 0` alone would get wrong.
-  it("stays false even when a location really does carry a boundary", async () => {
-    db.prepare("UPDATE foodbanklocation SET boundary_geojson = ? WHERE id = 15").run(BOUNDARY);
+  // ...and the answer is the data's, not a hardcoded false: give unknown-town
+  // one boundaried location, change nothing else, and the same page lights up.
+  it("answers true once the food bank has a location carrying a boundary", async () => {
+    seedLocation({ id: 15, foodbankId: 3, name: "Unknown Centre", slug: "unknown-centre", latLng: "53.5,-2.5", boundary: BOUNDARY });
 
-    const html = await body("/needs/at/closed-town/donationpoint/corner-shop/");
-
-    expect(html).not.toContain("Service area<br>");
-
-    // Non-vacuity: the same row, the same boundary, reopened.
-    db.prepare("UPDATE foodbanklocation SET is_closed = 0 WHERE id = 15").run();
-    expect(await body("/needs/at/closed-town/donationpoint/corner-shop/")).toContain("Service area<br>");
+    expect(await body("/needs/at/unknown-town/donationpoint/corner-shop/")).toContain("Service area<br>");
   });
 
   it("serves cacheable HTML for a day at the edge, tagged for its food bank", async () => {
@@ -1620,7 +1541,7 @@ describe("wfbnFoodbankDonationpointOpeninghours", () => {
   it("404s for an unknown food bank, an unknown donation point, and one with no hours", async () => {
     expect((await get("/needs/at/nope/donationpoint/tesco-extra/openinghours/")).status).toBe(404);
     expect((await get("/needs/at/salisbury/donationpoint/nope/openinghours/")).status).toBe(404);
-    expect((await get("/needs/at/closed-town/donationpoint/corner-shop/openinghours/")).status).toBe(404);
+    expect((await get("/needs/at/unknown-town/donationpoint/corner-shop/openinghours/")).status).toBe(404);
   });
 
   it("404s for a donation point belonging to a different food bank", async () => {

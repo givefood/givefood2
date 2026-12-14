@@ -49,16 +49,13 @@
 
     {% if results.foodbanks.length %}
       {# search.html:32-44. The plain <h2> and unclassed <ul>/<li> are
-         Django's own markup, kept. The closed tag is NOT Django's: its
-         search returns closed food banks with nothing to distinguish them
-         from open ones, and the same indicator already exists on
-         foodbank_detail.njk:8. #}
+         Django's own markup, kept. #}
       <div class="column">
         <h2>Food Banks</h2>
         <ul>
           {% for foodbank in results.foodbanks %}
             <li>
-              <a href="/admin/foodbank/{{ foodbank.slug }}/">{{ foodbank.name }}</a>{% if foodbank.is_closed %} <span class="tag is-danger">Closed</span>{% endif %}
+              <a href="/admin/foodbank/{{ foodbank.slug }}/">{{ foodbank.name }}</a>
               <a href="/admin/foodbank/{{ foodbank.slug }}/edit/" class="button is-light is-small">Edit</a>
             </li>
           {% endfor %}
@@ -74,7 +71,7 @@
         <ul>
           {% for location in results.locations %}
             <li>
-              <a href="/admin/foodbank/{{ location.foodbank_slug }}/">{{ location.name }}</a> ({{ location.foodbank_name }}){% if location.is_closed %} <span class="tag is-danger">Closed</span>{% endif %}
+              <a href="/admin/foodbank/{{ location.foodbank_slug }}/">{{ location.name }}</a> ({{ location.foodbank_name }})
               <a href="/admin/foodbank/{{ location.foodbank_slug }}/location/{{ location.slug }}/edit/" class="button is-light is-small">Edit</a>
             </li>
           {% endfor %}
@@ -92,7 +89,7 @@
         <ul>
           {% for donationpoint in results.donationpoints %}
             <li>
-              <a href="/admin/foodbank/{{ donationpoint.foodbank_slug }}/#donationpoints">{{ donationpoint.name }}</a> ({{ donationpoint.foodbank_name }}){% if donationpoint.is_closed %} <span class="tag is-danger">Closed</span>{% endif %}
+              <a href="/admin/foodbank/{{ donationpoint.foodbank_slug }}/#donationpoints">{{ donationpoint.name }}</a> ({{ donationpoint.foodbank_name }})
               <a href="/admin/foodbank/{{ donationpoint.foodbank_slug }}/donationpoint/{{ donationpoint.slug }}/edit/" class="button is-light is-small">Edit</a>
             </li>
           {% endfor %}

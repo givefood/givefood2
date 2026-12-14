@@ -81,7 +81,6 @@ export function insertFoodbank(db: DatabaseSync, fields: Record<string, string |
     url: "https://example.org/",
     shopping_list_url: "https://example.org/give-help/donate-food/",
     address_is_administrative: 0,
-    is_closed: 0,
     days_between_needs: 0,
     created: "2020-01-01 00:00:00.000000",
     modified: "2020-01-01 00:00:00.000000",

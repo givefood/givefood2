@@ -338,10 +338,9 @@ const SCHEMA = schemaFor(
 function seedFoodbank(o: { id: number; slug: string; name: string; url: string }): void {
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng, network,
-       charity_just_foodbank, contact_email, url, shopping_list_url, address_is_administrative,
-       is_closed, days_between_needs, created, modified)
+       charity_just_foodbank, contact_email, url, shopping_list_url, address_is_administrative, days_between_needs, created, modified)
      VALUES (?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', '51.07,-1.79', 'Trussell Trust',
-       0, ?, ?, '', 0, 0, 14, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
+       0, ?, ?, '', 0, 14, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(o.id, String(o.id).padStart(32, "a"), o.name, o.slug, `info@${o.slug}.invalid`, o.url);
 }
 
@@ -350,8 +349,8 @@ function seedFoodbank(o: { id: number; slug: string; name: string; url: string }
 function seedDonationPoint(o: { id: number; foodbankId: number; slug: string; name: string; url: string | null }): void {
   db.prepare(
     `INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode, country,
-       lat_lng, latitude, longitude, is_closed, in_store_only, url, modified)
-     VALUES (?, ?, ?, ?, ?, '3 Retail Park', 'SP3 3CC', 'England', '51.06,-1.78', 51.06, -1.78, 0, 0, ?,
+       lat_lng, latitude, longitude, in_store_only, url, modified)
+     VALUES (?, ?, ?, ?, ?, '3 Retail Park', 'SP3 3CC', 'England', '51.06,-1.78', 51.06, -1.78, 0, ?,
        '2020-01-01 00:00:00.000000')`,
   ).run(o.id, String(o.id).padStart(32, "d"), o.foodbankId, o.name, o.slug, o.url);
 }

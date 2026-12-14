@@ -51,17 +51,6 @@ import { ALLOWED_DAYS, DEFAULT_DAYS, countMostRequestedItems } from "./dashboard
 // helpers' *WithRows variants hand back the rows they hydrated beside each
 // result, so the addresses and needs lists cost no extra query.
 //
-// THREE DELIBERATE DIFFERENCES FROM THE SITE, each because an assistant has no
-// eyes on a "closed" banner:
-//   1. A place whose food bank is closed is dropped from both searches. The
-//      coordinate scans filter is_closed on the place only (locations.ts,
-//      donationpoints.ts); production had 1 open donation point under a
-//      closed food bank on 2026-11-28.
-//   2. get_food_bank leaves closed locations and donation points out of its
-//      lists (the site lists them, unmarked).
-//   3. A closed food bank found by slug comes back with closed: true and no
-//      needs, so it cannot be mistaken for somewhere to send someone.
-//
 // NO PAID OR THIRD-PARTY CALLS. Places are resolved from D1's own postcode
 // and place tables (the /aac/ autocomplete's), never Google geocoding (billed
 // per call) or openpostcodes.uk: an anonymous caller must not be able to run
@@ -96,7 +85,7 @@ A food bank is identified by its slug, the last part of its page address (givefo
 
 Lists of items needed come from food banks' own websites and posts and change often. Give the date each carries (found), present a list as a guide rather than a complete account, keep its order and wording, and link to the food bank's shopping list where it has one (shopping_list_url is null when it has none). A needs status of "nothing" means the food bank says it needs nothing right now; "unknown" means Give Food doesn't know, so suggest contacting the food bank; "see_facebook" means it posts its needs on its Facebook page. Needs are in English. The item filter covers 20 km and depends on Give Food sorting each list into categories, so a list found in the last day or so can be missing from it.
 
-Searches never return closed food banks, locations or donation points. get_food_bank returns a closed food bank with closed: true: never send anyone to it, and offer find_food_banks near its lat_lng instead. An administrative address is an office, not a place to collect or drop off food. Give Food holds no opening hours for food banks or their locations, only for donation points: those are the store's usual hours in UK time and can differ on bank holidays. A donation point with in_store_only takes only items bought in that shop.
+An administrative address is an office, not a place to collect or drop off food. Give Food holds no opening hours for food banks or their locations, only for donation points: those are the store's usual hours in UK time and can differ on bank holidays. A donation point with in_store_only takes only items bought in that shop.
 
 Someone who needs food: most food banks give food to people referred by an agency such as Citizens Advice, a GP, a school, a social worker or the council, and some accept people directly. Give Food does not make referrals. Give the nearest food banks' phone numbers, emails and pages, and suggest the person gets in touch to find out how to get help.
 
@@ -395,11 +384,6 @@ const nearJson = (near: Near): JsonObject => ({
   ...(near.other_matches ? { other_matches: near.other_matches } : {}),
 });
 
-// How many rows to ask a search for when some may be dropped as belonging to
-// a closed food bank. 25 at most keeps each hydration IN (...) far under D1's
-// 100 bound parameters.
-const overfetch = (limit: number) => Math.min(limit + 5, 25);
-
 // ---------------------------------------------------------------------------
 // find_food_banks
 // ---------------------------------------------------------------------------
@@ -412,7 +396,7 @@ const findFoodBanks: Tool<McpContext> = {
     "A place is a food bank or one of the centres it runs (a location); each has its address, phone, email and distance in miles, and names its food bank. " +
     "food_banks gives each food bank once: its latest list of items needed and not needed with the date Give Food found it, its website and shopping list. " +
     'Pass item (a category such as "Tinned Tomatoes") to keep only food banks whose latest list includes it, within 20 km (12 miles). ' +
-    "Closed food banks are never returned. For one food bank in full, use get_food_bank. " +
+    "For one food bank in full, use get_food_bank. " +
     "For someone who needs food: most food banks need a referral from an agency such as Citizens Advice, a GP or the council, so give the contact details and suggest getting in touch first rather than turning up. " +
     "administrative_address: true means an office, not somewhere to get or drop off food.",
   inputSchema: {
@@ -449,12 +433,11 @@ const findFoodBanks: Tool<McpContext> = {
     }
     const near = await resolveNear(ctx.session, nearArg);
     const results = item
-      ? await findLocationsByCategoryWithRows(ctx.session, near.lat, near.lng, item, overfetch(limit))
-      : await findLocationsWithRows(ctx.session, near.lat, near.lng, overfetch(limit));
-    const open = results.filter((r) => !r.rows.foodbank.is_closed).slice(0, limit);
+      ? await findLocationsByCategoryWithRows(ctx.session, near.lat, near.lng, item, limit)
+      : await findLocationsWithRows(ctx.session, near.lat, near.lng, limit);
 
     const foodBanks: Record<string, JsonObject> = {};
-    const places: JsonObject[] = open.map(({ result: r, rows }) => {
+    const places: JsonObject[] = results.map(({ result: r, rows }) => {
       const fb = rows.foodbank;
       const loc = rows.location;
       if (!(fb.slug in foodBanks)) {
@@ -524,7 +507,7 @@ const findDonationPoints: Tool<McpContext> = {
     "food_banks gives each food bank's latest list of items needed and not needed, so donors can bring what is wanted. " +
     `Pass company ("Tesco", "Sainsbury's") to keep only that chain, chosen from the ${COMPANY_SCAN} nearest. ` +
     "in_store_only: true means it only takes items bought in that shop. " +
-    "Closed places, and places whose food bank has closed, are never returned. A food bank's own address and delivery address may also take donations: see get_food_bank.",
+    "A food bank's own address and delivery address may also take donations: see get_food_bank.",
   inputSchema: {
     type: "object",
     additionalProperties: false,
@@ -550,9 +533,8 @@ const findDonationPoints: Tool<McpContext> = {
     if (company !== null && company.length < 2) throw new ToolError("company must name a supermarket or company, such as Tesco.");
 
     const near = await resolveNear(ctx.session, nearArg);
-    const results = await findDonationpointsWithRows(ctx.session, near.lat, near.lng, company ? COMPANY_SCAN : overfetch(limit));
+    const results = await findDonationpointsWithRows(ctx.session, near.lat, near.lng, company ? COMPANY_SCAN : limit);
     const kept = results
-      .filter((r) => !r.rows.foodbank.is_closed)
       .filter((r) => company === null || companyMatches(r.rows.donationpoint?.company ?? null, company))
       .slice(0, limit);
 
@@ -652,7 +634,7 @@ type Resolved = { foodbank: FoodbankWithLatestNeed; redirectedFrom?: string; mat
 
 // The website's slug redirects (middleware/slugRedirect.ts), applied the way
 // it applies them: BEFORE the slug itself, so a renamed food bank whose old
-// row is still there (closed) leads to its successor, and followed for a
+// row is still there leads to its successor, and followed for a
 // few hops, because some chains have two (vauxhall -> lambeth-south-croydon ->
 // lambeth-croydon on 2026-11-28, which the site walks as two 301s). A target
 // can be a location path ("bow/bethnal-green"); its food bank is the first
@@ -681,13 +663,13 @@ async function resolveFoodbank(session: Session, input: string): Promise<Resolve
   }
   if (direct) return { foodbank: direct };
 
-  // Otherwise, the name. Every word of the query must start a word of an
-  // open food bank's name or slug. Never slugify(name) -- models/index.ts
+  // Otherwise, the name. Every word of the query must start a word of a
+  // food bank's name or slug. Never slugify(name) -- models/index.ts
   // says it cannot guess a slug.
   const query = nameTokens(input);
   if (query.length > 0) {
-    const openFoodbanks = await getAllOpenFoodbankSlugsWithNames(session);
-    const matches = openFoodbanks.filter((fb) => {
+    const foodbanks = await getAllOpenFoodbankSlugsWithNames(session);
+    const matches = foodbanks.filter((fb) => {
       const words = [...nameTokens(fb.name), ...nameTokens(fb.slug.replace(/-/g, " "))];
       return query.every((q) => words.some((w) => w.startsWith(q)));
     });
@@ -707,7 +689,7 @@ async function resolveFoodbank(session: Session, input: string): Promise<Resolve
     }
   }
   throw new ToolError(
-    `No open food bank found for "${input}". It may be spelled differently, have been renamed or have closed. Use find_food_banks with a postcode or town to find the food banks there.`,
+    `No food bank found for "${input}". It may be spelled differently, have been renamed or have closed. Use find_food_banks with a postcode or town to find the food banks there.`,
     "not_found",
   );
 }
@@ -717,9 +699,9 @@ const getFoodBank: Tool<McpContext> = {
   title: "Get a food bank",
   description:
     "Get one food bank in full: address, phone, email, website and shopping list, its latest list of items needed and not needed with the date found, " +
-    "the address donations can be delivered to, its network, charity registration, parliamentary constituency and MP, its open locations, and its donation points with opening hours. " +
+    "the address donations can be delivered to, its network, charity registration, parliamentary constituency and MP, its locations, and its donation points with opening hours. " +
     'food_bank is a slug from another result ("hackney"), a givefood.org.uk food bank link, or the food bank\'s name ("Hackney Foodbank"). ' +
-    "Old slugs of renamed food banks lead to the food bank now using them (redirected_from). A closed food bank is returned with closed: true and no needs; never send anyone to it.",
+    "Old slugs of renamed food banks lead to the food bank now using them (redirected_from).",
   inputSchema: {
     type: "object",
     additionalProperties: false,
@@ -739,9 +721,7 @@ const getFoodBank: Tool<McpContext> = {
     if (input.length < 2 || input.length > 200) throw new ToolError("food_bank must be a slug, a givefood.org.uk link or a food bank's name.");
     const { foodbank: fb, redirectedFrom, matchedByName } = await resolveFoodbank(ctx.session, input);
 
-    const lists = fb.is_closed ? { locations: [], donationPoints: [] } : await getLocationsAndDonationPointsByFoodbankId(ctx.session, fb.id);
-    const openLocations = lists.locations.filter((l) => !l.is_closed);
-    const openDonationPoints = lists.donationPoints.filter((d) => !d.is_closed);
+    const lists = await getLocationsAndDonationPointsByFoodbankId(ctx.session, fb.id);
 
     const charity: Json =
       fb.charity_number === null
@@ -768,7 +748,6 @@ const getFoodBank: Tool<McpContext> = {
       slug: fb.slug,
       name: fullNameFoodbank(fb.name),
       alt_name: fb.alt_name,
-      closed: fb.is_closed,
       ...(redirectedFrom ? { redirected_from: redirectedFrom } : {}),
       ...(matchedByName ? { matched_by_name: true } : {}),
       url: link(ctx, "wfbn:foodbank", fb.slug),
@@ -787,8 +766,8 @@ const getFoodBank: Tool<McpContext> = {
       network: fb.network,
       charity,
       constituency,
-      needs: fb.is_closed ? null : needsOf(fb),
-      locations: openLocations.slice(0, MAX_LISTED).map((l) => ({
+      needs: needsOf(fb),
+      locations: lists.locations.slice(0, MAX_LISTED).map((l) => ({
         name: l.name,
         address: l.address,
         postcode: l.postcode,
@@ -797,8 +776,8 @@ const getFoodBank: Tool<McpContext> = {
         accepts_donations: l.is_donation_point === true,
         url: link(ctx, "wfbn:foodbank_location", fb.slug, l.slug),
       })),
-      locations_total: openLocations.length,
-      donation_points: openDonationPoints.slice(0, MAX_LISTED).map((d) => ({
+      locations_total: lists.locations.length,
+      donation_points: lists.donationPoints.slice(0, MAX_LISTED).map((d) => ({
         name: d.name,
         company: d.company,
         address: d.address,
@@ -811,7 +790,7 @@ const getFoodBank: Tool<McpContext> = {
         notes: textOrNull(d.notes),
         url: link(ctx, "wfbn:foodbank_donationpoint", fb.slug, d.slug),
       })),
-      donation_points_total: openDonationPoints.length,
+      donation_points_total: lists.donationPoints.length,
       links: {
         locations: link(ctx, "wfbn:foodbank_locations", fb.slug),
         donation_points: link(ctx, "wfbn:foodbank_donationpoints", fb.slug),

@@ -101,10 +101,10 @@ function seedFoodbank(s: FoodbankSeed): void {
     `INSERT INTO foodbank (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng,
        network, charity_number, charity_just_foodbank, contact_email,
        phone_number, secondary_phone_number, url, shopping_list_url,
-       address_is_administrative, is_closed, days_between_needs,
+       address_is_administrative, days_between_needs,
        latest_need_id, created, modified)
      VALUES (?, ?, ?, ?, ?, ?, 'SP1 1AA', ?, '51.07,-1.79',
-       ?, ?, 0, ?, ?, ?, ?, ?, 0, 0, 14, ?,
+       ?, ?, 0, ?, ?, ?, ?, ?, 0, 14, ?,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
@@ -154,7 +154,6 @@ interface DonationPointSeed {
   country?: string | null;
   placeId?: string | null;
   storeId?: string | null;
-  isClosed?: 0 | 1;
 }
 
 // The columns this endpoint must NOT publish -- opening_hours, notes,
@@ -173,13 +172,12 @@ function seedDonationPoint(s: DonationPointSeed): void {
     `INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode,
        country, lat_lng, latitude, longitude, place_id, plus_code_compound, plus_code_global,
        place_has_photo, county, district, ward, lsoa, msoa,
-       parliamentary_constituency_id, is_closed, in_store_only, phone_number, url, opening_hours,
+       parliamentary_constituency_id, in_store_only, phone_number, url, opening_hours,
        wheelchair_accessible, company, company_slug, store_id, notes, modified)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 51.03, -1.79,
        ?, 'PLUSCODECOMPOUND', 'PLUSCODEGLOBAL', 1,
        'Wiltshire', 'Salisbury District', 'Bemerton Ward', 'E01032015', 'E02006697',
-       4001,
-       ?, 1, '01722 000000', 'https://tesco.invalid/store/?utm_source=spam',
+       4001, 1, '01722 000000', 'https://tesco.invalid/store/?utm_source=spam',
        'Mon-Sat 08:00-20:00', 1, 'Tesco Stores Ltd', ?, ?,
        'Internal note, never published', '2026-08-14 11:02:03.918000')`,
   ).run(
@@ -193,7 +191,6 @@ function seedDonationPoint(s: DonationPointSeed): void {
     s.country === undefined ? "England" : s.country,
     `51.0${s.id},-1.79`,
     s.placeId ?? null,
-    s.isClosed ?? 0,
     s.companySlug,
     s.storeId ?? null,
   );
@@ -356,13 +353,6 @@ function seed(): void {
     companySlug: "tesco",
     placeId: null,
     storeId: "STORE-0001",
-    // CLOSED, AND STILL PUBLISHED. Django's queryset filters on
-    // company_slug alone -- no is_closed guard, unlike every other
-    // donation-point endpoint on the site (gfapi2's list, the geojson, the
-    // sitemap). Seeded in the main fixture rather than a test of its own
-    // because the mistake to catch is someone "tidying up" by adding the
-    // filter they saw next door, and that mistake must break the body.
-    isClosed: 1,
   });
 
   // MUST NOT APPEAR. A filter that did nothing would pass every assertion
@@ -743,7 +733,6 @@ describe("api3 -- GET /api/3/donationpoints/company/:slug/", () => {
       "2026-08-14", // modified
       "wheelchair_accessible",
       "in_store_only",
-      "is_closed",
     ]) {
       expect(body).not.toContain(unread);
     }

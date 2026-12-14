@@ -80,7 +80,6 @@ beforeEach(() => {
   fetched = [];
   insertFoodbank(db, { id: 1, name: "Abingdon", slug: "abingdon", phone_number: "01234567890", edited: "2020-01-01 00:00:00.000000" });
   insertFoodbank(db, { id: 2, name: "Bingley", slug: "bingley", phone_number: "01274000000", edited: "2019-01-01 00:00:00.000000" });
-  insertFoodbank(db, { id: 3, name: "Closedton", slug: "closedton", is_closed: 1, edited: "2010-01-01 00:00:00.000000" });
   insertFoodbank(db, { id: 4, name: "Dover", slug: "dover", edited: "2024-01-01 00:00:00.000000" });
   vi.stubGlobal(
     "fetch",
@@ -156,7 +155,7 @@ describe("the server", () => {
 });
 
 describe("next_foodbanks_to_check", () => {
-  it("gives open food banks, least recently edited first", async () => {
+  it("gives food banks, least recently edited first", async () => {
     const { data } = await call("next_foodbanks_to_check", { count: 3 });
     expect((data.foodbanks as { slug: string }[]).map((f) => f.slug)).toEqual(["bingley", "abingdon", "dover"]);
   });
@@ -173,7 +172,7 @@ describe("next_foodbanks_to_check", () => {
 describe("get_foodbank", () => {
   it("returns the stored values a change compares against", async () => {
     const { data } = await call("get_foodbank", { slug: "abingdon" });
-    expect(data).toMatchObject({ slug: "abingdon", name: "Abingdon", closed: false, admin_url: `${ORIGIN}/admin/foodbank/abingdon/` });
+    expect(data).toMatchObject({ slug: "abingdon", name: "Abingdon", admin_url: `${ORIGIN}/admin/foodbank/abingdon/` });
     expect((data.reviewable_fields as Record<string, unknown>).phone_number).toBe("01234567890");
     expect(data.networks).toEqual(["Trussell", "IFAN", "Independent"]);
   });

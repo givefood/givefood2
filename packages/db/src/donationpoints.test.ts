@@ -26,8 +26,7 @@ import type { Session } from "./types";
 // RUN AGAINST A REAL DATABASE, NOT A FAKE. Every function in this module is
 // one SQL statement plus a `.map()`, so a mock answering canned rows would be
 // asserting against a second implementation of the query rather than the
-// query. And the failure mode here is silence: a dropped `is_closed = 0`
-// publishes shut donation points to the API, a dropped `foodbank_id`
+// query. And the failure mode here is silence: a dropped `foodbank_id`
 // predicate leaks one charity's stores into another's page, an INNER JOIN
 // where the view has a LEFT one loses rows. None of those throw. The only
 // proof available is "these rows, in this order, and no others".
@@ -36,7 +35,7 @@ import type { Session } from "./types";
 // FUNCTIONS -- the disagreement between the two is exactly what a db-tier
 // test is for, and two are found below: CoordinateRow declares
 // `latitude: number` over a NULLABLE column, and DonationPointRow declares
-// `is_closed: boolean` where mapDonationPointRow can yield null.
+// `in_store_only: boolean` where mapDonationPointRow can yield null.
 //
 // 0019 IS REPLAYED, NOT SHORT-CUT. The fixture creates
 // foodbankdonationpoint with its three denormalised parent columns, drops
@@ -88,9 +87,9 @@ import type { Session } from "./types";
 //     The repo's own three-valued-logic scar: identical on every non-null
 //     bind, and only the constituency feed had a null-bind test.
 //
-// Mutants that died on the first pass, and still do: each `is_closed = 0`
-// dropped in turn, each scoping predicate neutered to a tautology, the two
-// by-slug binds swapped and the two by-uuid binds swapped, normalizeUuid
+// Mutants that died on the first pass, and still do (leaving out those on the
+// closed flag, which went with the column in 0030): each scoping predicate
+// neutered to a tautology, the two by-slug binds swapped and the two by-uuid binds swapped, normalizeUuid
 // removed, the constituency filter moved to the denormalised slug column,
 // `SELECT id, latitude, longitude` widened to `SELECT *` and its two columns
 // transposed, the caller-order `map` replaced by the engine's order, the
@@ -100,16 +99,13 @@ import type { Session } from "./types";
 // its aliases pointed at the wrong source column, coerceBooleans coalescing
 // null to false and widened to Boolean(), and sortByName reversed.
 //
-// FIVE KNOWN-EQUIVALENT MUTANTS, deliberately not chased, recorded here so
+// THREE KNOWN-EQUIVALENT MUTANTS, deliberately not chased, recorded here so
 // the next reader does not spend an afternoon discovering they are
 // untestable. companyDonationPointsExist's `LIMIT 1` deleted, and its base
 // table swapped for the view: both change the query plan and neither can
 // change what the function returns -- `.first()` already takes one row, and
 // the view is the base table plus three columns this query does not select.
-// `is_closed = 0` swapped for `<> 1` or `IS NOT 1`, in getAllOpenDonation
-// Points and getOpenDonationPointCoordinates: the column is NOT NULL and the
-// ETL only ever writes 0 or 1, so the two spellings can differ only on a
-// value production cannot produce. And `foodbank_id = ?` swapped for `IS ?`:
+// And `foodbank_id = ?` swapped for `IS ?`:
 // foodbank_id is NOT NULL, so there is no row for the null-safe form to find.
 // Pinning any of them would mean asserting SQL text or seeding a state the
 // schema forbids -- that pins the spelling, not the behaviour.
@@ -155,7 +151,7 @@ CREATE TABLE foodbank (
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
-  is_closed INTEGER NOT NULL, is_school INTEGER,
+  is_school INTEGER,
   days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT, last_need TEXT, last_rfi TEXT, last_crawl TEXT,
@@ -212,8 +208,9 @@ CREATE UNIQUE INDEX need_need_id_uniq ON foodbankchange(need_id);
 // replayed rather than skipped.
 //
 // The indexes come along because two of them are load-bearing claims made in
-// donationpoints.ts's own comments and asserted below: dp_open_latlng_idx is
-// the partial covering index getOpenDonationPointCoordinates is written for,
+// donationpoints.ts's own comments and asserted below: dp_latlng_idx (0029,
+// replacing 0001's is_closed partial index, which 0030 drops) is the covering
+// index getOpenDonationPointCoordinates is written for,
 // and dp_fb_name_uniq is UNIQUE(foodbank_id, name), so a fixture cannot seed
 // two same-named stores under one food bank -- a pair production refuses.
 const SCHEMA_DONATIONPOINT = `
@@ -227,7 +224,7 @@ CREATE TABLE foodbankdonationpoint (
   place_id TEXT, plus_code_compound TEXT, plus_code_global TEXT, place_has_photo INTEGER,
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
-  is_closed INTEGER NOT NULL, in_store_only INTEGER NOT NULL,
+  in_store_only INTEGER NOT NULL,
   phone_number TEXT, url TEXT, opening_hours TEXT,
   wheelchair_accessible INTEGER,
   company TEXT, company_slug TEXT, store_id TEXT, notes TEXT,
@@ -237,7 +234,7 @@ CREATE UNIQUE INDEX dp_fb_name_uniq  ON foodbankdonationpoint(foodbank_id, name)
 CREATE INDEX dp_foodbank_slug_idx    ON foodbankdonationpoint(foodbank_id, slug);
 CREATE INDEX dp_uuid_idx             ON foodbankdonationpoint(uuid);
 CREATE INDEX dp_company_slug_name    ON foodbankdonationpoint(company_slug, name);
-CREATE INDEX dp_open_latlng_idx      ON foodbankdonationpoint(latitude, longitude) WHERE is_closed = 0;
+CREATE INDEX dp_latlng_idx           ON foodbankdonationpoint(latitude, longitude);
 
 ALTER TABLE foodbankdonationpoint DROP COLUMN foodbank_name;
 ALTER TABLE foodbankdonationpoint DROP COLUMN foodbank_slug;
@@ -322,9 +319,9 @@ function seedFoodbank({ id, slug, name, network = "Trussell Trust", latestNeedId
        id, uuid, name, alt_name, slug, address, postcode, country, lat_lng,
        network, charity_number, charity_just_foodbank, contact_email,
        phone_number, secondary_phone_number, url, shopping_list_url,
-       address_is_administrative, is_closed, days_between_needs,
+       address_is_administrative, days_between_needs,
        latest_need_id, created, modified
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 0, 0, 14, ?, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 0, 14, ?, ?, ?)`,
   ).run(
     id,
     `${slug.replace(/-/g, "")}00000000000000000000000000`.slice(0, 32),
@@ -354,7 +351,6 @@ interface DonationPointSeed {
   name: string;
   slug?: string;
   uuid?: string;
-  isClosed?: 0 | 1;
   country?: string | null;
   pconId?: number | null;
   companySlug?: string | null;
@@ -375,11 +371,10 @@ function seedDonationPoint(row: DonationPointSeed): void {
     `INSERT INTO foodbankdonationpoint (
        id, uuid, foodbank_id, name, slug, address, postcode, country,
        lat_lng, latitude, longitude, place_id, place_has_photo,
-       parliamentary_constituency_id,
-       is_closed, in_store_only, phone_number, url, opening_hours,
+       parliamentary_constituency_id, in_store_only, phone_number, url, opening_hours,
        wheelchair_accessible, company, company_slug, store_id, notes,
        modified, edited
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     row.id,
     row.uuid ?? `${String(row.id).padStart(32, "d")}`,
@@ -395,7 +390,6 @@ function seedDonationPoint(row: DonationPointSeed): void {
     "ChIJdd4hrwug2EcRmSrV3Vo6llI",
     row.placeHasPhoto === undefined ? 1 : row.placeHasPhoto,
     row.pconId === undefined ? SALISBURY_PCON : row.pconId,
-    row.isClosed ?? 0,
     row.inStoreOnly ?? 0,
     "01722 000000",
     "https://example.org/store/",
@@ -449,22 +443,20 @@ const names = (rows: readonly { name: string }[]): string[] => rows.map((r) => r
 // ---------------------------------------------------------------------------
 
 describe("mapDonationPointRow", () => {
-  // D1 has no boolean type, so these four arrive as 0/1/null. Every consumer
+  // D1 has no boolean type, so these three arrive as 0/1/null. Every consumer
   // downstream -- packages/serialise, the templates' `{% if %}` -- treats a
   // truthy value as yes, and the integer 0 is falsy in JS by luck rather than
   // design. The coercion is what makes that luck a contract.
-  it("turns the four INTEGER flag columns into real booleans", () => {
+  it("turns the three INTEGER flag columns into real booleans", () => {
     const row = mapDonationPointRow({
       id: 101,
       name: "Tesco Extra",
       place_has_photo: 1,
-      is_closed: 0,
       in_store_only: 1,
       wheelchair_accessible: 0,
     });
 
     expect(row.place_has_photo).toBe(true);
-    expect(row.is_closed).toBe(false);
     expect(row.in_store_only).toBe(true);
     expect(row.wheelchair_accessible).toBe(false);
   });
@@ -488,21 +480,20 @@ describe("mapDonationPointRow", () => {
   // columns. Pinned because the two spellings differ only for bad data, which
   // is when it matters.
   it("treats any value other than the integer 1 as false", () => {
-    expect(mapDonationPointRow({ is_closed: "1" }).is_closed).toBe(false);
-    expect(mapDonationPointRow({ is_closed: 2 }).is_closed).toBe(false);
-    expect(mapDonationPointRow({ is_closed: true as unknown as number }).is_closed).toBe(false);
+    expect(mapDonationPointRow({ in_store_only: "1" }).in_store_only).toBe(false);
+    expect(mapDonationPointRow({ in_store_only: 2 }).in_store_only).toBe(false);
+    expect(mapDonationPointRow({ in_store_only: true as unknown as number }).in_store_only).toBe(false);
   });
 
   // A column absent from the row (a projected SELECT, not `SELECT *`) becomes
   // null, not undefined -- so the key always exists. Worth pinning because
-  // DonationPointRow declares `is_closed: boolean`, non-nullable, and this is
-  // the path by which a null reaches it. Harmless today only because every
-  // caller of this function selects `*` from a view whose is_closed column is
-  // NOT NULL.
-  it("invents the four flag keys as null when the row does not carry them", () => {
+  // DonationPointRow declares `in_store_only: boolean`, non-nullable, and this
+  // is the path by which a null reaches it. Harmless today only because every
+  // caller of this function selects `*` from a view whose in_store_only column
+  // is NOT NULL.
+  it("invents the three flag keys as null when the row does not carry them", () => {
     const row = mapDonationPointRow({ id: 101 });
 
-    expect(row.is_closed).toBeNull();
     expect(row.in_store_only).toBeNull();
     expect(row.place_has_photo).toBeNull();
     expect(row.wheelchair_accessible).toBeNull();
@@ -526,7 +517,7 @@ const DECLARED_COLUMNS: (keyof DonationPointRow)[] = [
   "county", "district", "ward", "lsoa", "msoa",
   "parliamentary_constituency_id", "parliamentary_constituency_name", "parliamentary_constituency_slug",
   "mp", "mp_party", "mp_parl_id",
-  "is_closed", "in_store_only", "phone_number", "url", "opening_hours",
+  "in_store_only", "phone_number", "url", "opening_hours",
   "wheelchair_accessible", "company", "company_slug", "store_id", "notes",
   "modified", "edited",
 ];
@@ -596,24 +587,6 @@ describe("getDonationPointsByFoodbankId", () => {
     seedDonationPoint({ id: 102, foodbankId: WESTBURY, name: "Morrisons Westbury" });
 
     expect(ids(await getDonationPointsByFoodbankId(session, SALISBURY))).toEqual([101]);
-  });
-
-  // NO is_closed FILTER, deliberately. Django's `Foodbank.donation_points()`
-  // is `FoodbankDonationPoint.objects.filter(foodbank=self).order_by("name")`
-  // (givefood/models/foodbank.py:552) with no `is_closed` clause, and PLAN.md
-  // §7.2 records that a food bank's own donation-point list stays unfiltered
-  // even when the food bank itself is open. Adding the filter that "obviously
-  // belongs" here would quietly empty the admin's donation-point table and
-  // drop closed stores off /needs/at/<slug>/ -- so this asserts the absence.
-  it("includes CLOSED donation points, matching Django's unfiltered queryset", async () => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedDonationPoint({ id: 101, foodbankId: SALISBURY, name: "Tesco Extra", isClosed: 0 });
-    seedDonationPoint({ id: 102, foodbankId: SALISBURY, name: "Wilko Salisbury", isClosed: 1 });
-
-    const rows = await getDonationPointsByFoodbankId(session, SALISBURY);
-
-    expect(ids(rows).sort((a, b) => a - b)).toEqual([101, 102]);
-    expect(rows.find((r) => r.id === 102)!.is_closed).toBe(true);
   });
 
   // SORTED IN JS, NOT SQL, and the difference is visible rather than
@@ -849,14 +822,12 @@ describe("getDonationPointBySlugs", () => {
       foodbankId: SALISBURY,
       name: "Tesco Extra",
       slug: "tesco-extra",
-      isClosed: 1,
       inStoreOnly: 1,
       wheelchairAccessible: null,
     });
 
     const row = (await getDonationPointBySlugs(session, "salisbury", "tesco-extra"))!;
 
-    expect(row.is_closed).toBe(true);
     expect(row.in_store_only).toBe(true);
     expect(row.wheelchair_accessible).toBeNull();
     expect(row.foodbank_slug).toBe("salisbury");
@@ -895,7 +866,7 @@ describe("getDonationPointBySlugs", () => {
 // The exact SQL text the wide version issued, kept as the baseline every
 // parity case below is measured against. Run straight on `db` rather than
 // through the module, because the module no longer has a way to issue it.
-const WIDE_SQL = "SELECT * FROM foodbankdonationpoint_full WHERE is_closed = 0";
+const WIDE_SQL = "SELECT * FROM foodbankdonationpoint_full";
 const wideRows = (): Record<string, unknown>[] => db.prepare(WIDE_SQL).all() as Record<string, unknown>[];
 
 // EXPLAIN QUERY PLAN for two statements compared against EACH OTHER, not
@@ -928,18 +899,19 @@ const PROJECTED_COLUMNS = [
 ];
 
 describe("getAllOpenDonationPoints", () => {
-  // The filter that keeps shut stores off the /donationpoints/ API feed and
-  // every geo.json. A filter that does nothing passes any test that seeds
-  // only open rows, so the closed row here is the entire point.
-  it("excludes closed donation points", async () => {
+  // UNSCOPED: every donation point in the country, across food banks, feeds
+  // the /donationpoints/ API and every geo.json. The second food bank is what
+  // catches a stray foodbank_id predicate.
+  it("returns every donation point, across food banks", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedDonationPoint({ id: 101, foodbankId: SALISBURY, name: "Tesco Extra", isClosed: 0 });
-    seedDonationPoint({ id: 102, foodbankId: SALISBURY, name: "Wilko Salisbury", isClosed: 1 });
-    seedDonationPoint({ id: 103, foodbankId: SALISBURY, name: "Aldi Salisbury", isClosed: 0 });
+    seedFoodbank({ id: WESTBURY, slug: "westbury" });
+    seedDonationPoint({ id: 101, foodbankId: SALISBURY, name: "Tesco Extra" });
+    seedDonationPoint({ id: 102, foodbankId: SALISBURY, name: "Wilko Salisbury" });
+    seedDonationPoint({ id: 103, foodbankId: WESTBURY, name: "Aldi Westbury" });
 
     const rows = await getAllOpenDonationPoints(session);
 
-    expect(ids(rows).sort((a, b) => a - b)).toEqual([101, 103]);
+    expect(ids(rows).sort((a, b) => a - b)).toEqual([101, 102, 103]);
   });
 
   // UNSORTED, unlike getDonationPointsByFoodbankId -- Django's equivalent
@@ -948,9 +920,7 @@ describe("getAllOpenDonationPoints", () => {
   // the callers -- sitemaps.ts, md.ts, buildGeojson.ts -- emit rows in
   // whatever order arrives. Asserted as "not alphabetical" rather than as an
   // exact sequence because the row order here is the engine's scan order
-  // (SQLite answers `is_closed = 0` from the partial dp_open_latlng_idx, so
-  // it comes back in latitude order, not rowid order) and pinning a query
-  // plan is not this function's contract. What IS its contract is that no
+  // and pinning a query plan is not this function's contract. What IS its contract is that no
   // sortByName crept in: adding one would change 5,700 sitemap URLs and every
   // geo.json feature order for no reason.
   it("does not sort by name", async () => {
@@ -965,7 +935,7 @@ describe("getAllOpenDonationPoints", () => {
     expect(names(rows).sort()).toEqual(["Aldi Salisbury", "Morrisons Daily", "Zeds Convenience"]);
   });
 
-  it("keeps an open donation point whose parent food bank is missing", async () => {
+  it("keeps a donation point whose parent food bank is missing", async () => {
     seedDonationPoint({ id: 104, foodbankId: 999, name: "Orphaned Co-op" });
 
     const rows = await getAllOpenDonationPoints(session);
@@ -998,40 +968,36 @@ describe("getAllOpenDonationPoints", () => {
     expect(row!.lat_lng).toBe("51.07,-1.79");
   });
 
-  // The four flag columns are NOT selected any more, so nothing is left for
+  // The three flag columns are NOT selected any more, so nothing is left for
   // mapDonationPointRow to coerce -- which is why this function no longer
-  // calls it. The test this replaced asserted is_closed/in_store_only/
-  // wheelchair_accessible on these rows and justified itself by claiming
-  // /donationpoints/ "would start publishing is_closed: 0"; that was never
-  // true (api2/donationpoints.ts:99-124 builds an explicit properties object
-  // and emits none of the three), and the whole-body test in
-  // routes/api2/donationpoints.test.ts now proves it directly. What IS worth
+  // calls it. api2/donationpoints.ts builds an explicit properties object and
+  // emits none of them, and the whole-body test in
+  // routes/api2/donationpoints.test.ts proves it directly. What IS worth
   // pinning is that the coercion was not left behind: running it here would
-  // invent four null keys, and `is_closed: null` on a row from a query whose
-  // whole filter is `is_closed = 0` is a lie waiting for a future caller.
-  it("does not carry the four flag columns, nor null placeholders for them", async () => {
+  // invent three null keys, and `in_store_only: null` on a row whose column
+  // is NOT NULL is a lie waiting for a future caller.
+  it("does not carry the three flag columns, nor null placeholders for them", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
     seedDonationPoint({ id: 101, foodbankId: SALISBURY, name: "Aldi Salisbury", wheelchairAccessible: 0, inStoreOnly: 1 });
 
     const [row] = await getAllOpenDonationPoints(session);
 
-    for (const flag of ["is_closed", "in_store_only", "wheelchair_accessible", "place_has_photo"]) {
+    for (const flag of ["in_store_only", "wheelchair_accessible", "place_has_photo"]) {
       expect(Object.keys(row!)).not.toContain(flag);
     }
   });
 
   // THE PARITY CHECK, and the reason this change is safe: same rows, same
   // order, same values as the `SELECT *` it replaced, for every column that
-  // survived. Ids ascend while latitudes descend, so rowid order and the
-  // partial dp_open_latlng_idx's order are two different sequences here and
-  // "same order" cannot be satisfied by luck.
+  // survived. Ids ascend while latitudes descend, so rowid order and
+  // dp_latlng_idx's order are two different sequences here and "same order"
+  // cannot be satisfied by luck.
   it("returns the same rows, in the same order, as the SELECT * it replaced", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
     seedFoodbank({ id: WESTBURY, slug: "westbury" });
     seedDonationPoint({ id: 101, foodbankId: SALISBURY, name: "Zeds Convenience", latitude: 51.03 });
     seedDonationPoint({ id: 102, foodbankId: WESTBURY, name: "Aldi Westbury", latitude: 51.02 });
     seedDonationPoint({ id: 103, foodbankId: SALISBURY, name: "Morrisons Daily", latitude: 51.01 });
-    seedDonationPoint({ id: 104, foodbankId: SALISBURY, name: "Shut Wilko", latitude: 51.0, isClosed: 1 });
 
     const narrow = await getAllOpenDonationPoints(session);
 
@@ -1039,9 +1005,6 @@ describe("getAllOpenDonationPoints", () => {
       wideRows().map((row) => Object.fromEntries(PROJECTED_COLUMNS.map((column) => [column, row[column]]))),
     );
     expect(narrow).toHaveLength(3);
-    // ...and the closed one is gone from BOTH, which is what makes the
-    // comparison above more than "two identical bugs agreeing".
-    expect(names(narrow)).not.toContain("Shut Wilko");
   });
 
   // THE ROW ORDER ABOVE IS NOT AN ACCIDENT OF THE FIXTURE. Row order with no
@@ -1068,7 +1031,7 @@ describe("getAllOpenDonationPoints", () => {
     expect(prepared[0]).toBe(
       "SELECT id, name, slug, address, postcode, lat_lng, phone_number, url, " +
         "parliamentary_constituency_name, foodbank_name, foodbank_slug, foodbank_network, company " +
-        "FROM foodbankdonationpoint_full WHERE is_closed = 0",
+        "FROM foodbankdonationpoint_full",
     );
     // READS THE VIEW, NOT THE BASE TABLE: foodbank_name/_slug/_network were
     // dropped off foodbankdonationpoint by 0019 and now come from the LEFT
@@ -1100,10 +1063,9 @@ describe("getAllOpenDonationPoints", () => {
 //
 // WHAT THESE TESTS ARE FOR IS ORDER, not bytes. Neither the wide query nor
 // the narrow ones have an ORDER BY, and the note on "does not sort by name"
-// above records why that is load-bearing: SQLite answers `is_closed = 0`
-// from the partial dp_open_latlng_idx, so these rows arrive in latitude
-// order rather than rowid order. A projection narrow enough to change which
-// index the planner picks would reorder every one of the ~5,700 <loc>
+// above records why that is load-bearing: the rows arrive in whatever order
+// the planner's scan produces. A projection narrow enough to change which
+// index the planner picks (dp_latlng_idx can cover a two-column read) would reorder every one of the ~5,700 <loc>
 // entries in the sitemap -- a silent, whole-body diff that no status code
 // would report. So every case below compares against getAllOpenDonationPoints
 // over the same fixture rather than against a hand-written list.
@@ -1122,7 +1084,6 @@ describe("getAllOpenDonationPointSlugs / ...WithNames", () => {
     seedDonationPoint({ id: 101, foodbankId: SALISBURY, name: "Zeds Convenience", latitude: 51.03 });
     seedDonationPoint({ id: 102, foodbankId: WESTBURY, name: "Aldi Westbury", latitude: 51.02 });
     seedDonationPoint({ id: 103, foodbankId: SALISBURY, name: "Morrisons Daily", latitude: 51.01 });
-    seedDonationPoint({ id: 104, foodbankId: SALISBURY, name: "Shut Wilko", latitude: 51.0, isClosed: 1 });
   }
 
   it("returns the same foodbank_slug/slug pairs, in the same order, as SELECT *", async () => {
@@ -1132,9 +1093,6 @@ describe("getAllOpenDonationPointSlugs / ...WithNames", () => {
     const narrow = await getAllOpenDonationPointSlugs(session);
 
     expect(narrow).toEqual(wide.map((row) => ({ foodbank_slug: row.foodbank_slug, slug: row.slug })));
-    // ...and the closed one is gone from BOTH, which is what makes the
-    // comparison above more than "two identical bugs agree".
-    expect(narrow.map((r) => r.slug)).not.toContain("shut-wilko");
     expect(narrow).toHaveLength(3);
   });
 
@@ -1191,8 +1149,8 @@ describe("getAllOpenDonationPointSlugs / ...WithNames", () => {
     await getAllOpenDonationPointSlugs(session);
     await getAllOpenDonationPointSlugsWithNames(session);
 
-    expect(prepared[0]).toBe("SELECT foodbank_slug, slug FROM foodbankdonationpoint_full WHERE is_closed = 0");
-    expect(prepared[1]).toBe("SELECT foodbank_slug, slug, name FROM foodbankdonationpoint_full WHERE is_closed = 0");
+    expect(prepared[0]).toBe("SELECT foodbank_slug, slug FROM foodbankdonationpoint_full");
+    expect(prepared[1]).toBe("SELECT foodbank_slug, slug, name FROM foodbankdonationpoint_full");
   });
 });
 
@@ -1218,14 +1176,6 @@ describe("getOpenDonationPointCoordinates", () => {
     expect(row).toEqual({ id: 101, latitude: 51.07, longitude: -1.79 });
   });
 
-  it("excludes closed donation points from the candidate set", async () => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedDonationPoint({ id: 101, foodbankId: SALISBURY, name: "Tesco Extra", isClosed: 0, latitude: 51.01 });
-    seedDonationPoint({ id: 102, foodbankId: SALISBURY, name: "Wilko Salisbury", isClosed: 1, latitude: 51.02 });
-
-    expect(ids(await getOpenDonationPointCoordinates(session))).toEqual([101]);
-  });
-
   // THE WHOLE CANDIDATE SET, NOT ITS FIRST ROW. Every other test in this
   // describe matched a single row, so `queryCoordinates` returning
   // `results.slice(0, 1)` passed all of them -- and that is the most dangerous
@@ -1234,7 +1184,7 @@ describe("getOpenDonationPointCoordinates", () => {
   // 5,700 and answer with it, every time, looking for all the world like a
   // real result. Three rows with distinct coordinates, asserted as an exact
   // set of triples, is what makes that visible.
-  it("returns every open row's coordinates, not just the first", async () => {
+  it("returns every row's coordinates, not just the first", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
     seedDonationPoint({ id: 101, foodbankId: SALISBURY, name: "Tesco Extra", latitude: 51.01, longitude: -1.71 });
     seedDonationPoint({ id: 102, foodbankId: SALISBURY, name: "Aldi Salisbury", latitude: 51.02, longitude: -1.72 });
@@ -1251,23 +1201,20 @@ describe("getOpenDonationPointCoordinates", () => {
     ]);
   });
 
-  // The comment on this function claims it is "covered entirely by
-  // dp_open_latlng_idx". That is a claim about a query plan, so it is checked
-  // by asking the engine for the plan rather than by believing the comment.
-  // D1 is SQLite, and the index is the partial
-  // `(latitude, longitude) WHERE is_closed = 0` from 0001_core.sql:107 -- if
-  // a column is ever added to this SELECT, the plan stops saying COVERING and
-  // the query starts touching the table for 5,700 rows on every search.
+  // The comment on this function claims it is covered entirely by an index.
+  // That is a claim about a query plan, so it is checked by asking the engine
+  // for the plan of the statement the module really issued rather than by
+  // believing the comment. D1 is SQLite, and the index is dp_latlng_idx
+  // `(latitude, longitude)` from 0029 -- if a column is ever added to this
+  // SELECT, the plan stops saying COVERING and the query starts touching the
+  // table for 5,700 rows on every search.
   it("is answered as a covering index scan, never a table scan", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
     seedDonationPoint({ id: 101, foodbankId: SALISBURY, name: "Tesco Extra" });
 
-    const plan = db
-      .prepare("EXPLAIN QUERY PLAN SELECT id, latitude, longitude FROM foodbankdonationpoint WHERE is_closed = 0")
-      .all()
-      .map((r) => String((r as { detail: unknown }).detail));
+    await getOpenDonationPointCoordinates(session);
 
-    expect(plan).toEqual(["SCAN foodbankdonationpoint USING COVERING INDEX dp_open_latlng_idx"]);
+    expect(planFor(prepared[0]!)).toEqual(["SCAN foodbankdonationpoint USING COVERING INDEX dp_latlng_idx"]);
   });
 
   // SUSPECT, PINNED AS-IS. latitude/longitude are NULLABLE (0001_core.sql:89)
@@ -1277,7 +1224,7 @@ describe("getOpenDonationPointCoordinates", () => {
   // in the haversine arithmetic, so it ranks as if it stood at 0°N 0°E, ~5,000
   // km off Salisbury: never a winner, never an error, never visible. Recorded
   // rather than fixed, per the pin-current-behaviour rule.
-  it("returns open rows with NULL coordinates, contradicting CoordinateRow's types", async () => {
+  it("returns rows with NULL coordinates, contradicting CoordinateRow's types", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
     seedDonationPoint({ id: 101, foodbankId: SALISBURY, name: "Ungeocoded Store", latitude: null, longitude: null });
 
@@ -1292,14 +1239,12 @@ describe("getOpenDonationPointCoordinates", () => {
 // ---------------------------------------------------------------------------
 
 describe("getOpenDonationPointsByConstituencyId", () => {
-  // Both halves of the predicate matter and each hides the other's absence:
-  // seed a closed row inside the constituency and an open row outside it, so
-  // dropping either clause changes the result.
-  it("returns open donation points in that constituency only", async () => {
+  // A row outside the constituency is seeded, so dropping the predicate
+  // changes the result.
+  it("returns donation points in that constituency only", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedDonationPoint({ id: 101, foodbankId: SALISBURY, name: "Tesco Extra", pconId: SALISBURY_PCON, isClosed: 0 });
-    seedDonationPoint({ id: 102, foodbankId: SALISBURY, name: "Wilko Salisbury", pconId: SALISBURY_PCON, isClosed: 1 });
-    seedDonationPoint({ id: 103, foodbankId: SALISBURY, name: "Aldi Warminster", pconId: SOUTH_WEST_WILTS_PCON, isClosed: 0 });
+    seedDonationPoint({ id: 101, foodbankId: SALISBURY, name: "Tesco Extra", pconId: SALISBURY_PCON });
+    seedDonationPoint({ id: 103, foodbankId: SALISBURY, name: "Aldi Warminster", pconId: SOUTH_WEST_WILTS_PCON });
 
     expect(ids(await getOpenDonationPointsByConstituencyId(session, SALISBURY_PCON))).toEqual([101]);
   });
@@ -1345,7 +1290,7 @@ describe("getOpenDonationPointsByConstituencyId", () => {
   // `SELECT *` simply returns three fewer columns -- it is 0019's exact
   // failure mode, and it would strip the food bank's name and slug out of
   // every feature in the feed with nothing raised anywhere.
-  it("returns every open row in the constituency, unsorted, mapped and joined", async () => {
+  it("returns every row in the constituency, unsorted, mapped and joined", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury", name: "Salisbury Foodbank" });
     seedDonationPoint({ id: 101, foodbankId: SALISBURY, name: "Zeds Convenience", wheelchairAccessible: null });
     seedDonationPoint({ id: 102, foodbankId: SALISBURY, name: "Morrisons Daily", wheelchairAccessible: 0 });
@@ -1359,7 +1304,7 @@ describe("getOpenDonationPointsByConstituencyId", () => {
     expect(byId.get(101)!.wheelchair_accessible).toBeNull();
     expect(byId.get(102)!.wheelchair_accessible).toBe(false);
     expect(byId.get(103)!.wheelchair_accessible).toBe(true);
-    expect(byId.get(101)!.is_closed).toBe(false);
+    expect(byId.get(101)!.in_store_only).toBe(false);
     expect(rows.map((r) => r.foodbank_slug)).toEqual(["salisbury", "salisbury", "salisbury"]);
     expect(byId.get(101)!.foodbank_name).toBe("Salisbury Foodbank");
   });
@@ -1370,11 +1315,10 @@ describe("getOpenDonationPointsByConstituencyId", () => {
 // ---------------------------------------------------------------------------
 
 describe("getOpenDonationPointsByCountry", () => {
-  it("returns open donation points in that country only", async () => {
+  it("returns donation points in that country only", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedDonationPoint({ id: 101, foodbankId: SALISBURY, name: "Tesco Extra", country: "England", isClosed: 0 });
-    seedDonationPoint({ id: 102, foodbankId: SALISBURY, name: "Wilko Salisbury", country: "England", isClosed: 1 });
-    seedDonationPoint({ id: 103, foodbankId: SALISBURY, name: "Scotmid Leith", country: "Scotland", isClosed: 0 });
+    seedDonationPoint({ id: 101, foodbankId: SALISBURY, name: "Tesco Extra", country: "England" });
+    seedDonationPoint({ id: 103, foodbankId: SALISBURY, name: "Scotmid Leith", country: "Scotland" });
 
     expect(ids(await getOpenDonationPointsByCountry(session, "England"))).toEqual([101]);
     expect(ids(await getOpenDonationPointsByCountry(session, "Scotland"))).toEqual([103]);
@@ -1384,7 +1328,7 @@ describe("getOpenDonationPointsByCountry", () => {
   // production -- 1 of 5,744 rows, per 0001_core.sql:90. That row appears in
   // /donationpoints/ and in its own food bank's page, and in no country
   // geo.json at all. Pinned so the count of a country feed is understood to
-  // be "open rows with this exact country", not "all open rows".
+  // be "rows with this exact country", not "all rows".
   it("excludes the row whose country is NULL from every country feed", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
     seedDonationPoint({ id: 101, foodbankId: SALISBURY, name: "Tesco Extra", country: "England" });
@@ -1428,7 +1372,7 @@ describe("getOpenDonationPointsByCountry", () => {
   // /scotland/geo.json and its siblings, the biggest of them ~4,000 features,
   // so "the first one" and "all of them" look identical in a test and nothing
   // alike on the page.
-  it("returns every open row in the country, unsorted, mapped and joined", async () => {
+  it("returns every row in the country, unsorted, mapped and joined", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury", name: "Salisbury Foodbank" });
     seedDonationPoint({ id: 101, foodbankId: SALISBURY, name: "Zeds Convenience", country: "Wales", wheelchairAccessible: null });
     seedDonationPoint({ id: 102, foodbankId: SALISBURY, name: "Morrisons Daily", country: "Wales", wheelchairAccessible: 0 });
@@ -1443,7 +1387,7 @@ describe("getOpenDonationPointsByCountry", () => {
     expect(byId.get(101)!.wheelchair_accessible).toBeNull();
     expect(byId.get(102)!.wheelchair_accessible).toBe(false);
     expect(byId.get(103)!.wheelchair_accessible).toBe(true);
-    expect(byId.get(101)!.is_closed).toBe(false);
+    expect(byId.get(101)!.in_store_only).toBe(false);
     expect(rows.map((r) => r.foodbank_slug)).toEqual(["salisbury", "salisbury", "salisbury"]);
     expect(byId.get(101)!.foodbank_name).toBe("Salisbury Foodbank");
   });
@@ -1712,15 +1656,6 @@ describe("getDonationPointsByCompanySlug", () => {
     seedDonationPoint({ id: 101, foodbankId: SALISBURY, name: "Tesco Extra", companySlug: "tesco" });
     seedDonationPoint({ id: 102, foodbankId: SALISBURY, name: "Sainsburys Local", companySlug: "sainsburys" });
     seedDonationPoint({ id: 103, foodbankId: SALISBURY, name: "Independent Shop", companySlug: null });
-
-    expect(names(await getDonationPointsByCompanySlug(session, "tesco"))).toEqual(["Tesco Extra"]);
-  });
-
-  // NO is_closed FILTER, matching gfapi3/views.py:19-35, which has none
-  // either. A shut Tesco stays in the company feed.
-  it("includes closed donation points, matching the source queryset", async () => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedDonationPoint({ id: 101, foodbankId: SALISBURY, name: "Tesco Extra", companySlug: "tesco", isClosed: 1 });
 
     expect(names(await getDonationPointsByCompanySlug(session, "tesco"))).toEqual(["Tesco Extra"]);
   });

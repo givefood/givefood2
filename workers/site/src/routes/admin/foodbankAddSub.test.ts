@@ -73,7 +73,7 @@ CREATE TABLE foodbank (
   id INTEGER PRIMARY KEY,
   parliamentary_constituency_id INTEGER,
   name TEXT NOT NULL, slug TEXT NOT NULL,
-  is_closed INTEGER NOT NULL DEFAULT 0,
+  
   latest_need_id INTEGER
 );
 
@@ -266,7 +266,7 @@ beforeEach(() => {
   db = new DatabaseSync(":memory:");
   db.exec(SCHEMA);
   for (const fb of [SALISBURY, DEVIZES]) {
-    db.prepare("INSERT INTO foodbank (id, name, slug, is_closed, latest_need_id) VALUES (?, ?, ?, 0, NULL)").run(fb.id, fb.name, fb.slug);
+    db.prepare("INSERT INTO foodbank (id, name, slug, latest_need_id) VALUES (?, ?, ?, NULL)").run(fb.id, fb.name, fb.slug);
   }
 
   log = { batches: [] };

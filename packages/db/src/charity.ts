@@ -22,7 +22,7 @@ export async function getFoodbanksByCountryForCharityCrawl(session: Session, cou
   const result = await session
     .prepare(
       `SELECT id, slug FROM foodbank
-       WHERE charity_number IS NOT NULL AND charity_number != '' AND is_closed = 0 AND country IN (${placeholders})
+       WHERE charity_number IS NOT NULL AND charity_number != '' AND country IN (${placeholders})
        ORDER BY slug`,
     )
     .bind(...countries)

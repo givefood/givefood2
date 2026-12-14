@@ -24,11 +24,10 @@ import type { AppEnv } from "../../types";
 //   days_between_needs  -> <changefreq> (all four bands)
 //   no_locations        -> whether the /locations/ url exists
 //   no_donation_points  -> whether the /donationpoints/ url exists (both live
-//                          counts of OPEN rows from foodbank_full since 0028,
+//                          counts of rows from foodbank_full since 0028,
 //                          so they come from the seeded child rows)
 //   rss_url / news_url  -> whether the /news/ url exists, either one alone
 //   charity_name        -> whether the /charity/ url exists
-//   is_closed           -> whether the food bank appears at all
 //
 // If the projection loses a column, the emitted body changes and the
 // whole-body assertion fails with a readable diff. If a future migration
@@ -37,9 +36,9 @@ import type { AppEnv } from "../../types";
 // REAL EVERYTHING, the way routes/admin/map.test.ts does it: the real
 // production app (workers/site/src/index.ts's default export), the real
 // router and middleware, and real in-memory SQLite built from the real
-// migrations -- so the four locale registrations, the LEFT JOINs in
-// foodbanklocation_full / foodbankdonationpoint_full, and the `is_closed`
-// filters are all the genuine article rather than a mock's opinion of them.
+// migrations -- so the four locale registrations and the LEFT JOINs in
+// foodbanklocation_full / foodbankdonationpoint_full are the genuine article
+// rather than a mock's opinion of them.
 // Mocked: only the two KV namespaces, which are Maps.
 
 const ORIGIN = "https://www.givefood.org.uk";
@@ -101,7 +100,6 @@ function env(): AppEnv["Bindings"] {
 interface FoodbankSeed {
   id: number;
   slug: string;
-  isClosed?: 0 | 1;
   daysBetweenNeeds?: number;
   rssUrl?: string | null;
   newsUrl?: string | null;
@@ -115,10 +113,10 @@ function seedFoodbank(s: FoodbankSeed): void {
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng,
        network, charity_just_foodbank, charity_name, contact_email, url, shopping_list_url,
-       rss_url, news_url, address_is_administrative, is_closed,
+       rss_url, news_url, address_is_administrative,
        days_between_needs, created, modified)
      VALUES (?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', '51.07,-1.79',
-       'Trussell Trust', 0, ?, ?, ?, ?, ?, ?, 0, ?, ?, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
+       'Trussell Trust', 0, ?, ?, ?, ?, ?, ?, 0, ?, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
     String(s.id).padStart(32, "a"),
@@ -130,27 +128,26 @@ function seedFoodbank(s: FoodbankSeed): void {
     `https://${s.slug}.invalid/list/`,
     s.rssUrl ?? null,
     s.newsUrl ?? null,
-    s.isClosed ?? 0,
     s.daysBetweenNeeds ?? 14,
   );
 }
 
-function seedLocation(id: number, foodbankId: number, slug: string, isClosed: 0 | 1 = 0): void {
+function seedLocation(id: number, foodbankId: number, slug: string): void {
   db.prepare(
     `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country,
-       lat_lng, latitude, longitude, is_closed, modified)
-     VALUES (?, ?, ?, ?, ?, '2 Low Street', 'SP2 2BB', 'England', '51.08,-1.80', 51.08, -1.80, ?,
+       lat_lng, latitude, longitude, modified)
+     VALUES (?, ?, ?, ?, ?, '2 Low Street', 'SP2 2BB', 'England', '51.08,-1.80', 51.08, -1.80,
        '2020-01-01 00:00:00.000000')`,
-  ).run(id, String(id).padStart(32, "e"), foodbankId, `${slug} Centre`, slug, isClosed);
+  ).run(id, String(id).padStart(32, "e"), foodbankId, `${slug} Centre`, slug);
 }
 
-function seedDonationPoint(id: number, foodbankId: number, slug: string, isClosed: 0 | 1 = 0): void {
+function seedDonationPoint(id: number, foodbankId: number, slug: string): void {
   db.prepare(
     `INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode, country,
-       lat_lng, latitude, longitude, is_closed, in_store_only, modified)
-     VALUES (?, ?, ?, ?, ?, '3 Retail Park', 'SP3 3CC', 'England', '51.06,-1.78', 51.06, -1.78, ?, 0,
+       lat_lng, latitude, longitude, in_store_only, modified)
+     VALUES (?, ?, ?, ?, ?, '3 Retail Park', 'SP3 3CC', 'England', '51.06,-1.78', 51.06, -1.78, 0,
        '2020-01-01 00:00:00.000000')`,
-  ).run(id, String(id).padStart(32, "d"), foodbankId, `${slug} Store`, slug, isClosed);
+  ).run(id, String(id).padStart(32, "d"), foodbankId, `${slug} Store`, slug);
 }
 
 function seedConstituency(id: number, slug: string): void {
@@ -163,15 +160,12 @@ function seedConstituency(id: number, slug: string): void {
 // relative to its neighbour, so the expected body below reads as a truth
 // table rather than as a blob:
 //
-//   id 1 salisbury  everything on: open locations and donation points, both
+//   id 1 salisbury  everything on: locations and donation points, both
 //                   feed urls, a charity, days_between_needs 3 -> daily
 //   id 3 bath       everything off: no locations or donation points, no
 //                   feeds, no charity, days_between_needs 30 -> monthly
-//   id 4 truro      only a CLOSED donation point, which must count as none;
-//                   news_url only (no rss); days_between_needs 91 -> yearly
+//   id 4 truro      news_url only (no rss); days_between_needs 91 -> yearly
 //   id 5 wells      rss_url only (no news); days_between_needs 7 -> weekly
-//   id 2 closed     is_closed = 1: absent entirely, and seeded in the MIDDLE
-//                   of the id range so its removal is visible in the order
 //
 // Ids are deliberately not in slug order, so "the sitemap's order is the
 // query's order" cannot be satisfied by an accidental sort.
@@ -184,21 +178,14 @@ function seed(): void {
     newsUrl: "https://salisbury.invalid/news/",
     charityName: "Salisbury Foodbank Trust",
   });
-  seedFoodbank({ id: 2, slug: "closed-town", isClosed: 1, charityName: "Gone" });
   seedFoodbank({ id: 3, slug: "bath", daysBetweenNeeds: 30 });
   seedFoodbank({ id: 4, slug: "truro", daysBetweenNeeds: 91, newsUrl: "https://truro.invalid/news/" });
   seedFoodbank({ id: 5, slug: "wells", daysBetweenNeeds: 7, rssUrl: "https://wells.invalid/feed/" });
 
-  // A closed location and a closed donation point, so the two `is_closed = 0`
-  // filters in the projected queries are testable at all -- a fixture of only
-  // open rows passes whether the WHERE clause survived the rewrite or not.
   seedLocation(11, 1, "amesbury");
-  seedLocation(12, 1, "wilton", 1);
   seedLocation(13, 5, "glastonbury");
   seedDonationPoint(21, 1, "tesco-extra");
-  seedDonationPoint(22, 1, "boarded-up", 1);
   seedDonationPoint(23, 1, "waitrose-salisbury");
-  seedDonationPoint(24, 4, "shut-shop", 1);
 
   seedConstituency(31, "salisbury");
   seedConstituency(32, "bath-and-north-east-somerset");
@@ -286,9 +273,7 @@ describe("sitemapXml -- /sitemap.xml", () => {
     expect(body).toContain(`<loc>${ORIGIN}/needs/at/truro/</loc><changefreq>yearly</changefreq>`);
   });
 
-  // The count is of OPEN donation points: truro's only one is closed, so it
-  // gets no url, just like bath with none at all.
-  it("emits the donationpoints url only for a food bank with an open donation point", async () => {
+  it("emits the donationpoints url only for a food bank with a donation point", async () => {
     const body = await (await get("/sitemap.xml")).text();
 
     expect(body).toContain(`${ORIGIN}/needs/at/salisbury/donationpoints/`);
@@ -312,18 +297,6 @@ describe("sitemapXml -- /sitemap.xml", () => {
 
     expect(body).toContain(`${ORIGIN}/needs/at/salisbury/charity/`);
     expect(body).not.toContain(`${ORIGIN}/needs/at/bath/charity/`);
-  });
-
-  // All three `is_closed = 0` filters at once. The closed rows are seeded in
-  // the middle of each id range, so a lost filter shows up as three extra
-  // urls in the whole-body test above AND here.
-  it("omits the closed food bank, location and donation point", async () => {
-    const body = await (await get("/sitemap.xml")).text();
-
-    expect(body).not.toContain("closed-town");
-    expect(body).not.toContain("wilton");
-    expect(body).not.toContain("boarded-up");
-    expect(body).not.toContain("shut-shop");
   });
 
   // Locale prefixing: Django resolves {% url %} in the active language, and
@@ -350,9 +323,9 @@ describe("sitemapXml -- /sitemap.xml", () => {
 
     const queries = prepared.filter((sql) => /FROM (foodbank|foodbanklocation|foodbankdonationpoint|parliamentary)/.test(sql));
     expect(queries).toEqual([
-      "SELECT slug, days_between_needs, no_locations, no_donation_points, rss_url, news_url, charity_name FROM foodbank_full WHERE is_closed = 0",
-      "SELECT foodbank_slug, slug FROM foodbanklocation_full WHERE is_closed = 0",
-      "SELECT foodbank_slug, slug FROM foodbankdonationpoint_full WHERE is_closed = 0",
+      "SELECT slug, days_between_needs, no_locations, no_donation_points, rss_url, news_url, charity_name FROM foodbank_full",
+      "SELECT foodbank_slug, slug FROM foodbanklocation_full",
+      "SELECT foodbank_slug, slug FROM foodbankdonationpoint_full",
       "SELECT slug FROM parliamentaryconstituency",
     ]);
     expect(queries.some((sql) => sql.includes("SELECT *"))).toBe(false);

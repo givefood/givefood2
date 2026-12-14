@@ -18,8 +18,8 @@ import type { Session } from "./types";
 // both `.filter(foodbank = self).order_by("name")`, both called
 // unconditionally by `gfapi2.views.foodbank` (:157 and :190) before the
 // json/geojson branch, and `Foodbank.nearby()` (:305). Verified against the
-// Django source rather than taken from the port's own comments: neither
-// queryset filters `is_closed`, and both sort by name.
+// Django source rather than taken from the port's own comments: both sort by
+// name.
 //
 // THE LOCATIONS ARE NOW PROJECTED (also #49): every column of
 // foodbanklocation_full except boundary_geojson, a TEXT blob worth 2.30 MB on
@@ -39,8 +39,6 @@ import type { Session } from "./types";
 //     bank's page lists the whole country's donation points.
 //   * `sortByName` dropped from one of the two lines, silently reverting that
 //     list to SQLite's byte order -- which is NOT the order production served.
-//   * an `is_closed = 0` helpfully added, silently deleting rows the API is
-//     supposed to publish.
 //   * the view swapped back to its base table, or its LEFT JOIN tightened to
 //     an INNER JOIN.
 //   * a column dropped from, or misspelled in, the locations projection --
@@ -74,13 +72,12 @@ import type { Session } from "./types";
 // test is load-bearing rather than decoration). The module, its mappers,
 // types.ts and migration 0019 were copied to a scratchpad, broken one way at a
 // time, and this file re-run against each break. Fifty-one mutants; the ones
-// worth naming,
+// worth naming (leaving out those on the closed flag, which 0030 dropped),
 // all caught: the two batch result indexes swapped, and the two statements
 // swapped inside batch() with the indexes left alone; sortByName deleted from
 // the locations line and from the donation points line, one at a time; sortByName
 // reversed, replaced with a naive JS `<` comparison, and made to sort on `slug`
-// instead of `name`; `AND is_closed = 0` added to each statement in turn, and the
-// same filter applied in JS after the fetch; a `LIMIT 5` sneaked onto the
+// instead of `name`; a `LIMIT 5` sneaked onto the
 // locations statement; each read reverted from its _full view to its base table,
 // and the donation-point read narrowed from `SELECT *` to a column list; the
 // batch unrolled into sequential round trips; the donation-point statement's bound id hardcoded, its
@@ -89,7 +86,7 @@ import type { Session } from "./types";
 // second statement made a copy-paste of the first, and both lists built from the
 // first result; the two lists de-duplicated against each other by id;
 // mapLocationRow and mapDonationPointRow each replaced with a bare cast, and the
-// two swapped; coerceBooleans made to collapse NULL to false; `is_closed`,
+// two swapped; coerceBooleans made to collapse NULL to false;
 // `is_donation_point`, `in_store_only` and `wheelchair_accessible` deleted from
 // their BOOLEAN_COLUMNS lists one at a time; the timestamps re-rendered through a
 // Date on the way out; the whole "tidy-up" refactor of `ORDER BY name` in both
@@ -99,8 +96,9 @@ import type { Session } from "./types";
 // foodbank_email`, `f.name AS foodbank_slug`), the locations view joined on
 // `f.id = l.id`, and `country` coalesced in the donation-point view.
 //
-// FIVE MUTANTS SURVIVED an earlier version of this file and each now has a test
-// that kills it, named at that test. Every one of them survived for the same
+// FOUR MUTANTS SURVIVED an earlier version of this file and each now has a test
+// that kills it, named at that test. (A fifth, on the closed flag, went with
+// the column in 0030.) Every one of them survived for the same
 // reason -- a fixture that only ever exercised the state the assertion already
 // expected:
 //
@@ -110,9 +108,6 @@ import type { Session } from "./types";
 //   * a column ADDED to a base table, which rides `l.*`/`d.*` into the view and
 //     into every row, with neither hand-maintained interface declaring it --
 //     invisible to an assertion that compares the database against itself.
-//   * `AND f.is_closed = 0` added to both views' join condition, which empties
-//     the parent fields of every CLOSED food bank's children. Every food bank
-//     in the fixture was open.
 //
 // The first version did NOT kill the two dropped-sortByName mutants either. See
 // the note above LOCATION_SEEDS for why, and for the case that now stops the
@@ -136,7 +131,7 @@ import type { Session } from "./types";
 // with this file and routes/wfbn/locations.test.ts as the suite. All caught:
 // the batch unrolled into two sequential awaits; the two result indexes
 // swapped; sortByName dropped from each line in turn; the locations read
-// reverted to its base table; `AND is_closed = 0` added to it; the
+// reverted to its base table; the
 // donation-point statement made a copy of the locations one, and its bound id
 // hardcoded; and -- the one this function exists to prevent -- the locations
 // statement narrowed to LOCATION_COLUMNS_NARROW, which is caught here by the
@@ -146,7 +141,8 @@ import type { Session } from "./types";
 // THE FIFTH ROUND was github #52's closing observation, which traded that blob
 // for a computed `has_boundary` flag on the same statement. Same method, run
 // against a scratchpad copy over this file, packages/db/src/locations.test.ts
-// and routes/wfbn/locations.test.ts. Thirteen mutants, ALL KILLED:
+// and routes/wfbn/locations.test.ts. Twelve mutants (a thirteenth, on the
+// closed flag, went with the column in 0030), ALL KILLED:
 //   * this function's location statement reverted to `SELECT *`, and separately
 //     narrowed to LOCATION_COLUMNS_NARROW -- and the same two on
 //     getLocationsByFoodbankIdFlagged, one package boundary away;
@@ -156,7 +152,7 @@ import type { Session } from "./types";
 //     comes back NULL rather than 0, and the flag tests assert `toBe(0)`;
 //   * has_boundary added to LOCATION_BOOLEAN_COLUMNS, so 0/1 became
 //     false/true and the caller's `=== 1` silently stopped matching;
-//   * sortByName dropped; `AND is_closed = 0` added to the flagged query;
+//   * sortByName dropped;
 //     `.some` swapped for `.every`; the route's `=== 1` loosened to `!==
 //     undefined`; the no_locations guard removed again; and the template's
 //     photo gate left reading the blob that no longer arrives.
@@ -296,11 +292,11 @@ function seedFoodbank(id: number, name: string, slug: string, network: string | 
     `INSERT INTO foodbank
        (id, uuid, name, slug, address, postcode, country, lat_lng, latitude, longitude,
         network, charity_just_foodbank, contact_email, url, shopping_list_url,
-        phone_number, address_is_administrative, is_closed, days_between_needs,
+        phone_number, address_is_administrative, days_between_needs,
         created, modified, edited)
      VALUES (?, ?, ?, ?, 'Unit 1\r\nSomewhere', 'SP2 9DY', 'England', '51.0688,-1.7945', 51.0688, -1.7945,
         ?, 1, ?, ?, ?,
-        '01722 349556', 0, 0, 7,
+        '01722 349556', 0, 7,
         ?, ?, ?)`,
   ).run(
     id,
@@ -329,7 +325,6 @@ interface LocationSeed {
   foodbankId: number;
   name: string;
   slug?: string;
-  isClosed?: number;
   isDonationPoint?: number | null;
   isMobile?: number | null;
   placeHasPhoto?: number | null;
@@ -339,21 +334,19 @@ interface LocationSeed {
 
 // Fills in the columns nothing in this module filters on, so each call site can
 // say only what it is actually about. The ones that DO matter -- foodbank_id,
-// name, and the four boolean columns coerceBooleans touches -- are explicit.
+// name, and the three boolean columns coerceBooleans touches -- are explicit.
 function seedLocation(l: LocationSeed): void {
   db.prepare(
     `INSERT INTO foodbanklocation
        (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng, latitude, longitude,
         place_id, plus_code_compound, plus_code_global, place_has_photo,
         county, district, ward, lsoa, msoa,
-        parliamentary_constituency_id,
-        is_closed, is_donation_point, is_mobile, boundary_geojson,
+        parliamentary_constituency_id, is_donation_point, is_mobile, boundary_geojson,
         phone_number, email, modified, edited)
      VALUES (?, ?, ?, ?, ?, 'Pembroke Road', 'SP2 9DY', 'England', '51.0812,-1.8231', 51.0812, -1.8231,
         'ChIJVXealLU_xkcRja_At0z9AGY', 'QX2H+4M Salisbury', '9C3VQX2H+4M', ?,
         'Wiltshire', 'Wiltshire', 'Bemerton', 'E01032065', 'E02006654',
-        41,
-        ?, ?, ?, ?,
+        41, ?, ?, ?,
         '01722 349556', 'bemerton@salisbury.foodbank.org.uk', ?, ?)`,
   ).run(
     l.id,
@@ -362,7 +355,6 @@ function seedLocation(l: LocationSeed): void {
     l.name,
     l.slug ?? slugify(l.name),
     l.placeHasPhoto === undefined ? null : l.placeHasPhoto,
-    l.isClosed ?? 0,
     l.isDonationPoint === undefined ? null : l.isDonationPoint,
     l.isMobile === undefined ? null : l.isMobile,
     l.boundaryGeojson === undefined ? null : l.boundaryGeojson,
@@ -376,7 +368,6 @@ interface DonationPointSeed {
   foodbankId: number;
   name: string;
   slug?: string;
-  isClosed?: number;
   inStoreOnly?: number;
   wheelchairAccessible?: number | null;
   placeHasPhoto?: number | null;
@@ -391,14 +382,12 @@ function seedDonationPoint(d: DonationPointSeed): void {
        (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng, latitude, longitude,
         place_id, plus_code_compound, plus_code_global, place_has_photo,
         county, district, ward, lsoa, msoa,
-        parliamentary_constituency_id,
-        is_closed, in_store_only, phone_number, url, opening_hours, wheelchair_accessible,
+        parliamentary_constituency_id, in_store_only, phone_number, url, opening_hours, wheelchair_accessible,
         company, company_slug, store_id, notes, modified, edited)
      VALUES (?, ?, ?, ?, ?, 'Southampton Road', 'SP1 2LN', ?, '51.0655,-1.7905', 51.0655, -1.7905,
         'ChIJ68J3tUsbdkgRDVK5UPlkX4A', 'QX2H+4M Salisbury', '9C3VQX2H+4M', ?,
         'Wiltshire', 'Wiltshire', 'St Martin', 'E01032072', 'E02006658',
-        41,
-        ?, ?, '01722 333444', 'https://www.tesco.com/store-locator/salisbury', 'Mon-Sat 08:00-22:00', ?,
+        41, ?, '01722 333444', 'https://www.tesco.com/store-locator/salisbury', 'Mon-Sat 08:00-22:00', ?,
         'Tesco', ?, '3421', 'Trolley by the tills', ?, ?)`,
   ).run(
     d.id,
@@ -408,7 +397,6 @@ function seedDonationPoint(d: DonationPointSeed): void {
     d.slug ?? slugify(d.name),
     d.country === undefined ? "England" : d.country,
     d.placeHasPhoto === undefined ? null : d.placeHasPhoto,
-    d.isClosed ?? 0,
     d.inStoreOnly ?? 0,
     d.wheelchairAccessible === undefined ? null : d.wheelchairAccessible,
     d.companySlug === undefined ? "tesco" : d.companySlug,
@@ -798,38 +786,6 @@ describe("ordering", () => {
 });
 
 // ===========================================================================
-// NO is_closed FILTER
-// ===========================================================================
-
-describe("closed rows", () => {
-  // DELIBERATE, AND THE OPPOSITE OF THE HOT QUERIES EITHER SIDE OF IT.
-  // getAllOpenLocations, getOpenDonationPointsByCountry and every search
-  // candidate set filter `is_closed = 0`; these two do not, because Django's
-  // `Foodbank.locations()` / `donation_points()` do not
-  // (models/foodbank.py:546, :552 -- confirmed in the source, both are a bare
-  // `.filter(foodbank = self).order_by("name")`). A food bank's own detail page
-  // lists its closed sites so a visitor who knows the old address learns it has
-  // closed rather than finding nothing. `is_closed` is the one cached parent
-  // field 0019 deliberately KEPT on the child tables, which is what makes an
-  // `AND is_closed = 0` such an easy line to add here by analogy -- and it
-  // would silently delete rows from a live public endpoint.
-  it("returns closed locations and closed donation points, because neither queryset filters them", async () => {
-    seedFoodbank(SALISBURY, "Salisbury Foodbank", "salisbury");
-    seedLocation({ id: 20, foodbankId: SALISBURY, name: "Amesbury Library", isClosed: 0 });
-    seedLocation({ id: 21, foodbankId: SALISBURY, name: "Bemerton Heath Centre", isClosed: 1 });
-    seedDonationPoint({ id: 30, foodbankId: SALISBURY, name: "Sainsbury's Wilton", isClosed: 0 });
-    seedDonationPoint({ id: 31, foodbankId: SALISBURY, name: "Tesco Extra Salisbury", isClosed: 1 });
-
-    const { locations, donationPoints } = await getLocationsDonationPointsAndNearbyFoodbanks(session, SALISBURY, []);
-
-    expect(locations.map((l) => l.name)).toEqual(["Amesbury Library", "Bemerton Heath Centre"]);
-    expect(locations.map((l) => l.is_closed)).toEqual([false, true]);
-    expect(donationPoints.map((d) => d.name)).toEqual(["Sainsbury's Wilton", "Tesco Extra Salisbury"]);
-    expect(donationPoints.map((d) => d.is_closed)).toEqual([false, true]);
-  });
-});
-
-// ===========================================================================
 // THE VIEWS
 // ===========================================================================
 
@@ -870,35 +826,6 @@ describe("the parent food bank's fields", () => {
     expect(donationPoints[0]!.foodbank_name).toBe("Salisbury & District Foodbank");
     expect(donationPoints[0]!.foodbank_slug).toBe("salisbury-and-district");
     expect(donationPoints[0]!.foodbank_network).toBe("IFAN");
-  });
-
-  // A CLOSED PARENT, which every other fixture in this file is not. THE MUTANT:
-  // `AND f.is_closed = 0` added to the views' join condition -- the same
-  // "helpfully filter the closed ones" instinct that the is_closed section
-  // above guards the WHERE clause against, one level up in the ON clause where
-  // it does something far worse than drop rows. The children survive; their
-  // parent fields all go NULL. `foodbank_slug` is how the geojson branch builds
-  // every location's and donation point's URL (routes/api2/foodbanks.ts:315
-  // and :333), so the whole feature collection would carry
-  // "/needs/at/null/..." links, and emailOrFoodbankEmail /
-  // phoneOrFoodbankPhone would lose their fallbacks.
-  //
-  // This survived until it was seeded: a closed food bank's own detail page and
-  // API response are still served -- `closed: foodbank.is_closed` is a
-  // published field, not a 404 -- so a fixture where every parent is open tests
-  // only half of production.
-  it("resolves the parent's fields for a CLOSED food bank's own locations and donation points", async () => {
-    db.prepare("UPDATE foodbank SET is_closed = 1 WHERE id = ?").run(SALISBURY);
-
-    const { locations, donationPoints } = await getLocationsDonationPointsAndNearbyFoodbanks(session, SALISBURY, []);
-
-    expect(locations.map((l) => l.name)).toEqual(["Bemerton Heath Centre"]);
-    expect(locations[0]!.foodbank_name).toBe("Salisbury Foodbank");
-    expect(locations[0]!.foodbank_slug).toBe("salisbury");
-    expect(locations[0]!.foodbank_email).toBe("info@salisbury.foodbank.org.uk");
-    expect(donationPoints.map((d) => d.name)).toEqual(["Tesco Extra Salisbury"]);
-    expect(donationPoints[0]!.foodbank_slug).toBe("salisbury");
-    expect(donationPoints[0]!.foodbank_network).toBe("Trussell");
   });
 
   // THE LEFT JOIN, which is the reason this file seeds from the real migration
@@ -954,7 +881,7 @@ const LOCATION_FULL_COLUMNS = [
   "place_id", "plus_code_compound", "plus_code_global", "place_has_photo",
   "county", "district", "ward", "lsoa", "msoa",
   "parliamentary_constituency_id",
-  "is_closed", "is_donation_point", "is_mobile", "boundary_geojson",
+  "is_donation_point", "is_mobile", "boundary_geojson",
   "phone_number", "email", "modified", "edited",
   "foodbank_name", "foodbank_slug", "foodbank_network", "foodbank_phone_number", "foodbank_email",
   "parliamentary_constituency_name", "parliamentary_constituency_slug", "mp", "mp_party", "mp_parl_id",
@@ -965,7 +892,7 @@ const DONATION_POINT_FULL_COLUMNS = [
   "place_id", "plus_code_compound", "plus_code_global", "place_has_photo",
   "county", "district", "ward", "lsoa", "msoa",
   "parliamentary_constituency_id",
-  "is_closed", "in_store_only", "phone_number", "url", "opening_hours", "wheelchair_accessible",
+  "in_store_only", "phone_number", "url", "opening_hours", "wheelchair_accessible",
   "company", "company_slug", "store_id", "notes", "modified", "edited",
   "foodbank_name", "foodbank_slug", "foodbank_network",
   "parliamentary_constituency_name", "parliamentary_constituency_slug", "mp", "mp_party", "mp_parl_id",
@@ -1048,7 +975,7 @@ describe("the columns that come back", () => {
   // where Django emits true/false, so an uncoerced 1 is a visible change to the
   // public JSON.
   //
-  // ALL FOUR COLUMNS ARE EXERCISED IN ALL THREE STATES, which is not
+  // ALL THREE COLUMNS ARE EXERCISED IN ALL THREE STATES, which is not
   // thoroughness for its own sake: TWO MUTANTS SURVIVED THE VERSION THAT DID
   // NOT -- `is_mobile` deleted from LOCATION_BOOLEAN_COLUMNS, and
   // `place_has_photo` deleted from it. Both were asserted here only where the
@@ -1058,9 +985,9 @@ describe("the columns that come back", () => {
   // assertion in this file. Only the 1 and the 0 cases can tell coercion from
   // its absence, so every column in the list needs all three.
   it("coerces every location boolean column in all three of its states", async () => {
-    seedLocation({ id: 20, foodbankId: SALISBURY, name: "Set", isClosed: 1, isDonationPoint: 1, isMobile: 1, placeHasPhoto: 1 });
-    seedLocation({ id: 21, foodbankId: SALISBURY, name: "Cleared", isClosed: 0, isDonationPoint: 0, isMobile: 0, placeHasPhoto: 0 });
-    seedLocation({ id: 22, foodbankId: SALISBURY, name: "Unknown", isClosed: 0, isDonationPoint: null, isMobile: null, placeHasPhoto: null });
+    seedLocation({ id: 20, foodbankId: SALISBURY, name: "Set", isDonationPoint: 1, isMobile: 1, placeHasPhoto: 1 });
+    seedLocation({ id: 21, foodbankId: SALISBURY, name: "Cleared", isDonationPoint: 0, isMobile: 0, placeHasPhoto: 0 });
+    seedLocation({ id: 22, foodbankId: SALISBURY, name: "Unknown", isDonationPoint: null, isMobile: null, placeHasPhoto: null });
 
     const { locations } = await getLocationsDonationPointsAndNearbyFoodbanks(session, SALISBURY, []);
     const byName = new Map(locations.map((l) => [l.name, l]));
@@ -1068,12 +995,10 @@ describe("the columns that come back", () => {
     // toBe throughout, never toBeTruthy/toBeFalsy: Object.is(1, true) is false
     // and Object.is(0, false) is false, which is precisely the distinction an
     // uncoerced column loses and a truthiness assertion cannot see.
-    expect(byName.get("Set")!.is_closed).toBe(true);
     expect(byName.get("Set")!.is_donation_point).toBe(true);
     expect(byName.get("Set")!.is_mobile).toBe(true);
     expect(byName.get("Set")!.place_has_photo).toBe(true);
 
-    expect(byName.get("Cleared")!.is_closed).toBe(false);
     expect(byName.get("Cleared")!.is_donation_point).toBe(false);
     expect(byName.get("Cleared")!.is_mobile).toBe(false);
     expect(byName.get("Cleared")!.place_has_photo).toBe(false);
@@ -1092,12 +1017,12 @@ describe("the columns that come back", () => {
   // `place_has_photo` is asserted here for the same reason as its location
   // twin above and not because this endpoint reads it: THE MUTANT THAT DELETED
   // IT FROM THE DONATION POINT BOOLEAN_COLUMNS LIST SURVIVED the version of
-  // this test that left the column NULL on all three rows. It is the fourth
-  // name in that list and nothing else in the file pinned it.
+  // this test that left the column NULL on all three rows. Nothing else in the
+  // file pinned it.
   it("coerces every donation point boolean column and keeps wheelchair_accessible tri-state", async () => {
-    seedDonationPoint({ id: 30, foodbankId: SALISBURY, name: "Unchecked", isClosed: 0, inStoreOnly: 1, wheelchairAccessible: null, placeHasPhoto: null });
-    seedDonationPoint({ id: 31, foodbankId: SALISBURY, name: "Step-free", isClosed: 1, inStoreOnly: 0, wheelchairAccessible: 1, placeHasPhoto: 1 });
-    seedDonationPoint({ id: 32, foodbankId: SALISBURY, name: "Stairs only", isClosed: 0, inStoreOnly: 0, wheelchairAccessible: 0, placeHasPhoto: 0 });
+    seedDonationPoint({ id: 30, foodbankId: SALISBURY, name: "Unchecked", inStoreOnly: 1, wheelchairAccessible: null, placeHasPhoto: null });
+    seedDonationPoint({ id: 31, foodbankId: SALISBURY, name: "Step-free", inStoreOnly: 0, wheelchairAccessible: 1, placeHasPhoto: 1 });
+    seedDonationPoint({ id: 32, foodbankId: SALISBURY, name: "Stairs only", inStoreOnly: 0, wheelchairAccessible: 0, placeHasPhoto: 0 });
 
     const { donationPoints } = await getLocationsDonationPointsAndNearbyFoodbanks(session, SALISBURY, []);
     const byName = new Map(donationPoints.map((d) => [d.name, d]));
@@ -1107,8 +1032,6 @@ describe("the columns that come back", () => {
     expect(byName.get("Stairs only")!.wheelchair_accessible).toBe(false);
     expect(byName.get("Unchecked")!.in_store_only).toBe(true);
     expect(byName.get("Step-free")!.in_store_only).toBe(false);
-    expect(byName.get("Unchecked")!.is_closed).toBe(false);
-    expect(byName.get("Step-free")!.is_closed).toBe(true);
     expect(byName.get("Unchecked")!.place_has_photo).toBeNull();
     expect(byName.get("Step-free")!.place_has_photo).toBe(true);
     expect(byName.get("Stairs only")!.place_has_photo).toBe(false);
@@ -1167,8 +1090,7 @@ describe("against the single-statement functions it batches", () => {
   // Everything else -- every other column, both orderings, the WHERE, the
   // boolean coercion -- must still be equal value for value.
   //
-  // Seeded with the divergent names, a closed row on each side and an
-  // untouched-NULL boolean so the comparison covers ordering, filtering and
+  // Seeded with the divergent names and an untouched-NULL boolean so the comparison covers ordering, filtering and
   // mapping at once rather than only row count.
   it("returns exactly what the unbatched pair returns, minus the boundary blob", async () => {
     seedFoodbank(SALISBURY, "Salisbury Foodbank", "salisbury");
@@ -1178,7 +1100,6 @@ describe("against the single-statement functions it batches", () => {
         id: 20 + i,
         foodbankId: SALISBURY,
         ...seed,
-        isClosed: i === 0 ? 1 : 0,
         isMobile: i === 1 ? 1 : null,
         // Only some rows carry one in production (40 of 1,973), and the
         // comparison has to hold for both kinds.
@@ -1186,7 +1107,7 @@ describe("against the single-statement functions it batches", () => {
       }),
     );
     DONATION_POINT_SEEDS.forEach((seed, i) =>
-      seedDonationPoint({ id: 40 + i, foodbankId: SALISBURY, ...seed, isClosed: i === 0 ? 1 : 0, wheelchairAccessible: i === 1 ? null : 1 }),
+      seedDonationPoint({ id: 40 + i, foodbankId: SALISBURY, ...seed, wheelchairAccessible: i === 1 ? null : 1 }),
     );
     // The neighbour's rows, so the comparison also covers the WHERE clause and
     // not just the sort and the mapping.
@@ -1362,8 +1283,8 @@ describe("the flagged pair", () => {
   });
 
   // THE CLAIM THE CALLER RESTS ON: same rows as the two functions it replaced,
-  // one round trip instead of two. Every column, both orderings, the absent
-  // is_closed filter and the boolean coercion must be equal value for value.
+  // one round trip instead of two. Every column, both orderings and the
+  // boolean coercion must be equal value for value.
   //
   // THE ONE PERMITTED DIFFERENCE IS boundary_geojson -> has_boundary, and it is
   // subtracted and re-derived EXPLICITLY rather than by loosening the
@@ -1380,7 +1301,6 @@ describe("the flagged pair", () => {
         id: 20 + i,
         foodbankId: SALISBURY,
         ...seed,
-        isClosed: i === 0 ? 1 : 0,
         isMobile: i === 1 ? 1 : null,
         // Three states, because the caller's predicate distinguishes all
         // three: a real boundary, NULL, and the empty string.
@@ -1388,7 +1308,7 @@ describe("the flagged pair", () => {
       }),
     );
     DONATION_POINT_SEEDS.forEach((seed, i) =>
-      seedDonationPoint({ id: 40 + i, foodbankId: SALISBURY, ...seed, isClosed: i === 0 ? 1 : 0, wheelchairAccessible: i === 1 ? null : 1 }),
+      seedDonationPoint({ id: 40 + i, foodbankId: SALISBURY, ...seed, wheelchairAccessible: i === 1 ? null : 1 }),
     );
     seedLocation({ id: 60, foodbankId: TROWBRIDGE, name: "Melksham Centre", boundaryGeojson: BOUNDARY });
     seedDonationPoint({ id: 61, foodbankId: TROWBRIDGE, name: "Tesco Extra Trowbridge" });
@@ -1408,9 +1328,5 @@ describe("the flagged pair", () => {
     expect(batched.donationPoints).toHaveLength(DONATION_POINT_NAMES.length);
     expect(new Set(unbatched.map((l) => l.boundary_geojson))).toEqual(new Set([BOUNDARY, null, ""]));
     expect(new Set(batched.locations.map((l) => l.has_boundary))).toEqual(new Set([0, 1]));
-    // Closed rows on both sides survive, because neither Django queryset
-    // filters them (givefood/models/foodbank.py:546 and :552).
-    expect(batched.locations.filter((l) => l.is_closed)).toHaveLength(1);
-    expect(batched.donationPoints.filter((d) => d.is_closed)).toHaveLength(1);
   });
 });

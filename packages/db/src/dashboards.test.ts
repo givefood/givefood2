@@ -128,7 +128,7 @@ CREATE TABLE foodbank (
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
-  is_closed INTEGER NOT NULL, is_school INTEGER,
+  is_school INTEGER,
   days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT, last_need TEXT, last_rfi TEXT, last_crawl TEXT,
@@ -167,7 +167,7 @@ CREATE TABLE foodbankdonationpoint (
   place_id TEXT, plus_code_compound TEXT, plus_code_global TEXT, place_has_photo INTEGER,
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
-  is_closed INTEGER NOT NULL, in_store_only INTEGER NOT NULL,
+  in_store_only INTEGER NOT NULL,
   phone_number TEXT, url TEXT, opening_hours TEXT,
   wheelchair_accessible INTEGER,
   company TEXT, company_slug TEXT, store_id TEXT, notes TEXT,
@@ -353,7 +353,6 @@ function seedFoodbank(row: Partial<Record<string, Bindable>> = {}): number {
     url: `https://example.org/${n}/`,
     shopping_list_url: `https://example.org/${n}/list/`,
     address_is_administrative: 0,
-    is_closed: 0,
     days_between_needs: 14,
     created: PY("2020-01-01 00:00:00.000000"),
     modified: PY("2020-01-01 00:00:00.000000"),
@@ -402,7 +401,6 @@ function seedDonationPoint(row: Partial<Record<string, Bindable>> = {}): number 
     address: "2 Low Street",
     postcode: "SP2 2BB",
     lat_lng: "51.0688,-1.7945",
-    is_closed: 0,
     in_store_only: 0,
     modified: PY("2020-01-01 00:00:00.000000"),
     ...row,
@@ -903,18 +901,17 @@ describe("getTrussellFoodbanksByLastNeed", () => {
     expect((await getTrussellFoodbanksByLastNeed(session, "ASC", 100)).map((r) => r.name)).toEqual(["Charlie", "Alpha", "Bravo"]);
   });
 
-  it("excludes closed food banks and other networks", async () => {
-    seedTrussell("Open Trussell", PY("2026-06-05 09:00:00.000000"));
-    seedFoodbank({ name: "Closed Trussell", slug: "closed", network: "Trussell", is_closed: 1, last_need: PY("2026-06-06 09:00:00.000000") });
+  it("excludes other networks", async () => {
+    seedTrussell("Trussell", PY("2026-06-05 09:00:00.000000"));
     seedFoodbank({ name: "Independent", slug: "independent", network: "Independent", last_need: PY("2026-06-07 09:00:00.000000") });
     seedFoodbank({ name: "No network", slug: "no-network", network: null, last_need: PY("2026-06-08 09:00:00.000000") });
 
     const rows = await getTrussellFoodbanksByLastNeed(session, "DESC", 100);
 
-    // All three excluded rows have a LATER last_need than the one that
-    // survives, so any of the three filters going missing puts a wrong name
-    // at the top of the page rather than merely lengthening the list.
-    expect(rows.map((r) => r.name)).toEqual(["Open Trussell"]);
+    // Both excluded rows have a LATER last_need than the one that survives,
+    // so the network filter going missing puts a wrong name at the top of the
+    // page rather than merely lengthening the list.
+    expect(rows.map((r) => r.name)).toEqual(["Trussell"]);
   });
 
   it("honours the limit, keeping the extreme end of the ordering", async () => {
@@ -1260,18 +1257,6 @@ describe("getFoodbankCreatedDates", () => {
     expect(dates).toEqual(["2020-05-05 09:00:00.000000", "2021-06-06 09:00:00.000000", "2023-07-07 09:00:00.000000"]);
   });
 
-  // get_all_foodbanks() is `Foodbank.objects.all()` (utils/cache.py:43) --
-  // NOT get_all_open_foodbanks(). A food bank that has since closed was still
-  // discovered on its created date, and dropping it would rewrite history:
-  // the chart's earlier months would fall every time a food bank closed
-  // today.
-  it("includes closed food banks", async () => {
-    seedFoodbank({ name: "Open", slug: "open", created: PY("2020-05-05 09:00:00.000000"), is_closed: 0 });
-    seedFoodbank({ name: "Closed", slug: "closed", created: PY("2021-06-06 09:00:00.000000"), is_closed: 1 });
-
-    expect(await getFoodbankCreatedDates(session)).toHaveLength(2);
-  });
-
   it("returns an empty array for an empty table", async () => {
     expect(await getFoodbankCreatedDates(session)).toEqual([]);
   });
@@ -1470,15 +1455,6 @@ describe("getSupermarketDonationPointCounts", () => {
     seedDonationPoint({ company: "" });
 
     expect(await getSupermarketDonationPointCounts(session)).toEqual([{ company: "", count: 1 }]);
-  });
-
-  // Django applied no is_closed filter here either (views.py:427), so this is
-  // parity and not an oversight -- the chart is "how many supermarket
-  // donation points have we ever recorded", not "how many are open today".
-  it("counts closed donation points", async () => {
-    seedDonationPoint({ company: "Tesco", is_closed: 1 });
-
-    expect(await getSupermarketDonationPointCounts(session)).toEqual([{ company: "Tesco", count: 1 }]);
   });
 });
 

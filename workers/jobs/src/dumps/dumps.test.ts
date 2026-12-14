@@ -126,7 +126,7 @@ function seedFoodbank(over: Partial<Record<string, unknown>> = {}): void {
     alt_name: null, address: "1 High St", postcode: "SP2 9DY", country: "England",
     lat_lng: "51.06,-1.79", latitude: 51.06, longitude: -1.79, charity_just_foodbank: 0, contact_email: "info@example.org",
     url: "https://example.org/", shopping_list_url: "https://example.org/list/",
-    address_is_administrative: 0, is_closed: 0, days_between_needs: 7,
+    address_is_administrative: 0, days_between_needs: 7,
     created: "2020-01-01 00:00:00.000000", modified: NOW, edited: null,
     is_school: 0, charity_number: "1130136",
     network: "Trussell", latest_need_id: null, ...over,
@@ -181,9 +181,9 @@ describe("value coercion matches Python's csv.writer(QUOTE_ALL)", () => {
     seedFoodbank({ is_school: 1 });
     db.prepare(
       `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country,
-        lat_lng, latitude, longitude, is_closed, is_donation_point, is_mobile, boundary_geojson, modified)
+        lat_lng, latitude, longitude, is_donation_point, is_mobile, boundary_geojson, modified)
        VALUES (1,'22222222222242228222222222222222',1,'Amesbury','amesbury','2 Low St','SP4 7AA',
-        'England','51.17,-1.78',51.17,-1.78,0,1,0,'{"type":"Polygon"}',?)`,
+        'England','51.17,-1.78',51.17,-1.78,1,0,'{"type":"Polygon"}',?)`,
     ).run(NOW);
 
     const { bucket } = await runDumps();
@@ -282,8 +282,8 @@ describe("volume", () => {
     for (let i = 1; i <= 150; i++) {
       seedFoodbank({ id: i, uuid: String(i).padStart(32, "0"), name: `FB ${String(i).padStart(3, "0")}`, slug: `fb-${i}` });
       db.prepare(
-        `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, country, lat_lng, is_closed, modified)
-         VALUES (?, ?, ?, ?, ?, 'England', '51,0', 0, ?)`,
+        `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, country, lat_lng, modified)
+         VALUES (?, ?, ?, ?, ?, 'England', '51,0', ?)`,
       ).run(i, String(i).padStart(32, "1"), i, `Loc ${i}`, `loc-${i}`, NOW);
     }
 

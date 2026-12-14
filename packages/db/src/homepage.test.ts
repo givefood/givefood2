@@ -203,7 +203,7 @@ CREATE TABLE foodbank (
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
-  is_closed INTEGER NOT NULL, is_school INTEGER,
+  is_school INTEGER,
   days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT, last_need TEXT, last_rfi TEXT, last_crawl TEXT,
@@ -234,8 +234,7 @@ CREATE INDEX foodbank_uuid_idx           ON foodbank(uuid);
 CREATE INDEX foodbank_modified_idx       ON foodbank(modified);
 CREATE INDEX foodbank_edited_idx         ON foodbank(edited);
 CREATE INDEX foodbank_last_need_idx      ON foodbank(last_need);
-CREATE INDEX foodbank_closed_edited_idx  ON foodbank(is_closed, edited DESC);
-CREATE INDEX foodbank_open_latlng_idx    ON foodbank(latitude, longitude) WHERE is_closed = 0;
+CREATE INDEX foodbank_open_latlng_idx    ON foodbank(latitude, longitude);
 
 -- 0001_core.sql:110-127, less foodbank_name (0019)
 CREATE TABLE foodbankchange (
@@ -383,7 +382,6 @@ function seedFoodbank(row: Record<string, unknown>): void {
     url: "https://example.org/",
     shopping_list_url: "https://example.org/list/",
     address_is_administrative: 0,
-    is_closed: 0,
     days_between_needs: 7,
     created: nextStamp(),
     modified: nextStamp(),
@@ -432,14 +430,14 @@ const SALISBURY = 1;
 const ABERDEEN = 2;
 const CARDIFF = 3;
 const BALLYMENA = 4;
-const CLOSED_TOWN = 5;
+const WARMINSTER = 5;
 
 function seedFiveFoodbanks(): void {
   seedFoodbank({ id: SALISBURY, name: "Salisbury", slug: "salisbury", country: "England" });
   seedFoodbank({ id: ABERDEEN, name: "Aberdeen", slug: "aberdeen", country: "Scotland" });
   seedFoodbank({ id: CARDIFF, name: "Cardiff", slug: "cardiff", country: "Wales" });
   seedFoodbank({ id: BALLYMENA, name: "Ballymena", slug: "ballymena", country: "Northern Ireland" });
-  seedFoodbank({ id: CLOSED_TOWN, name: "Closed Town", slug: "closed-town", country: "England", is_closed: 1 });
+  seedFoodbank({ id: WARMINSTER, name: "Warminster", slug: "warminster", country: "England" });
 }
 
 // The window public.ts and country.ts build: `isoDate(today)` and
@@ -764,19 +762,6 @@ describe("getMostViewed", () => {
     expect(slugs(await getMostViewed(session, SINCE_DAY, UNTIL_DAY, 8))).toEqual(["salisbury"]);
   });
 
-  // NO is_closed FILTER, and that is deliberate: Django's most_viewed has
-  // none either. A closed food bank's page still exists and still gets
-  // traffic (often a spike, which is why people are looking it up), and
-  // "most viewed" means most viewed. Anyone adding `WHERE f.is_closed = 0`
-  // here would be diverging from the original, so make them break a test
-  // saying so.
-  it("does not exclude closed food banks", async () => {
-    seedHit(CLOSED_TOWN, "2026-09-02", 100);
-    seedHit(SALISBURY, "2026-09-02", 5);
-
-    expect(slugs(await getMostViewed(session, SINCE_DAY, UNTIL_DAY, 8))).toEqual(["closed-town", "salisbury"]);
-  });
-
   // The LIMIT must apply AFTER the ranking, which is what makes it a "top N"
   // rather than "any N". Four candidates, limit 2, and the two that survive
   // are the two biggest -- a LIMIT applied before the aggregation (or an
@@ -838,7 +823,7 @@ describe("getMostViewed", () => {
   // planner rather than the query -- see the tie test below, which asserts the
   // weaker property that is actually guaranteed.
   function seedRankingFixture(): void {
-    // Aberdeen 46, Ballymena 30, Salisbury 21, Cardiff 13, Closed Town 7.
+    // Aberdeen 46, Ballymena 30, Salisbury 21, Cardiff 13, Warminster 7.
     seedHit(SALISBURY, SINCE_DAY, 8); // multi-day sums, boundary day included
     seedHit(SALISBURY, "2026-09-02", 10);
     seedHit(SALISBURY, "2026-09-05", 3);
@@ -848,8 +833,8 @@ describe("getMostViewed", () => {
     seedHit(CARDIFF, "2026-09-02", 4);
     seedHit(CARDIFF, "2026-09-04", 9);
     seedHit(BALLYMENA, "2026-09-06", 30);
-    seedHit(CLOSED_TOWN, "2026-09-01", 7);
-    seedHit(CLOSED_TOWN, "2026-09-08", 999); // after the window
+    seedHit(WARMINSTER, "2026-09-01", 7);
+    seedHit(WARMINSTER, "2026-09-08", 999); // after the window
   }
 
   it("returns byte-identical rows to the pre-#43 statement, at every limit", async () => {
@@ -872,7 +857,7 @@ describe("getMostViewed", () => {
       "ballymena",
       "salisbury",
       "cardiff",
-      "closed-town",
+      "warminster",
     ]);
   });
 
@@ -1189,13 +1174,12 @@ describe("getRecentlyUpdatedByCountry", () => {
   it("returns only that country's changes, newest first", async () => {
     seedChange({ foodbank_id: ABERDEEN, created: "2026-09-05 20:00:00.000000" });
     seedChange({ foodbank_id: SALISBURY, created: "2026-09-05 19:00:00.000000" });
-    seedChange({ foodbank_id: CLOSED_TOWN, created: "2026-09-05 18:00:00.000000" });
+    seedChange({ foodbank_id: WARMINSTER, created: "2026-09-05 18:00:00.000000" });
     seedChange({ foodbank_id: CARDIFF, created: "2026-09-05 17:00:00.000000" });
 
-    // Aberdeen (Scotland) is the newest overall and must be absent; Closed
-    // Town is England, closed, and must be PRESENT -- country() has no
-    // is_closed filter either, same as most_viewed.
-    expect((await getRecentlyUpdatedByCountry(session, "England", 50)).map((r) => r.foodbank_name)).toEqual(["Salisbury", "Closed Town"]);
+    // Aberdeen (Scotland) is the newest overall and must be absent; Warminster
+    // and Salisbury are England and must both be present.
+    expect((await getRecentlyUpdatedByCountry(session, "England", 50)).map((r) => r.foodbank_name)).toEqual(["Salisbury", "Warminster"]);
   });
 
   // `f.country = ?` is a plain equality under SQLite's BINARY collation.
@@ -1227,13 +1211,13 @@ describe("getRecentlyUpdatedByCountry", () => {
   it("keeps duplicates, in created order, for the caller's dedupe loop", async () => {
     seedChange({ foodbank_id: SALISBURY, created: "2026-09-05 12:00:00.000000" });
     seedChange({ foodbank_id: SALISBURY, created: "2026-09-05 11:00:00.000000" });
-    seedChange({ foodbank_id: CLOSED_TOWN, created: "2026-09-05 10:00:00.000000" });
+    seedChange({ foodbank_id: WARMINSTER, created: "2026-09-05 10:00:00.000000" });
     seedChange({ foodbank_id: SALISBURY, created: "2026-09-05 09:00:00.000000" });
 
     expect((await getRecentlyUpdatedByCountry(session, "England", 50)).map((r) => r.foodbank_name)).toEqual([
       "Salisbury",
       "Salisbury",
-      "Closed Town",
+      "Warminster",
       "Salisbury",
     ]);
   });
@@ -1243,9 +1227,9 @@ describe("getRecentlyUpdatedByCountry", () => {
     seedChange({ foodbank_id: SALISBURY, change_text: "Unknown", created: "2026-09-05 11:00:00.000000" });
     seedChange({ foodbank_id: SALISBURY, change_text: "Facebook", created: "2026-09-05 10:00:00.000000" });
     seedChange({ foodbank_id: SALISBURY, change_text: "Nothing", created: "2026-09-05 09:00:00.000000" });
-    seedChange({ foodbank_id: CLOSED_TOWN, change_text: "Beans", created: "2026-09-05 08:00:00.000000" });
+    seedChange({ foodbank_id: WARMINSTER, change_text: "Beans", created: "2026-09-05 08:00:00.000000" });
 
-    expect((await getRecentlyUpdatedByCountry(session, "England", 50)).map((r) => r.foodbank_name)).toEqual(["Closed Town"]);
+    expect((await getRecentlyUpdatedByCountry(session, "England", 50)).map((r) => r.foodbank_name)).toEqual(["Warminster"]);
   });
 
   // This function reads the BASE foodbankchange table with its own INNER
@@ -1320,9 +1304,9 @@ describe("getMostViewedByCountry", () => {
   it("excludes a busier food bank in another country", async () => {
     seedHit(ABERDEEN, "2026-09-02", 5000);
     seedHit(SALISBURY, "2026-09-02", 5);
-    seedHit(CLOSED_TOWN, "2026-09-02", 7);
+    seedHit(WARMINSTER, "2026-09-02", 7);
 
-    expect(slugs(await getMostViewedByCountry(session, SINCE_DAY, UNTIL_DAY, "England", 10))).toEqual(["closed-town", "salisbury"]);
+    expect(slugs(await getMostViewedByCountry(session, SINCE_DAY, UNTIL_DAY, "England", 10))).toEqual(["warminster", "salisbury"]);
   });
 
   // Hit rows whose food bank is missing are absent here too, as they are in
@@ -1356,11 +1340,11 @@ describe("getMostViewedByCountry", () => {
     seedFoodbank({ id: 6, name: "Andover", slug: "andover", country: "England" });
     seedHit(SALISBURY, SINCE_DAY, 8);
     seedHit(6, UNTIL_DAY, 6);
-    seedHit(CLOSED_TOWN, "2026-08-30", 999);
-    seedHit(CLOSED_TOWN, "2026-09-08", 999);
-    seedHit(CLOSED_TOWN, "2026-09-02", 4);
+    seedHit(WARMINSTER, "2026-08-30", 999);
+    seedHit(WARMINSTER, "2026-09-08", 999);
+    seedHit(WARMINSTER, "2026-09-02", 4);
 
-    expect(slugs(await getMostViewedByCountry(session, SINCE_DAY, UNTIL_DAY, "England", 10))).toEqual(["salisbury", "andover", "closed-town"]);
+    expect(slugs(await getMostViewedByCountry(session, SINCE_DAY, UNTIL_DAY, "England", 10))).toEqual(["salisbury", "andover", "warminster"]);
   });
 
   it("ranks by the week's SUM of hits, one row per food bank", async () => {
@@ -1378,10 +1362,10 @@ describe("getMostViewedByCountry", () => {
   it("takes the top N after ranking", async () => {
     seedFoodbank({ id: 6, name: "Andover", slug: "andover", country: "England" });
     seedHit(SALISBURY, "2026-09-02", 1);
-    seedHit(CLOSED_TOWN, "2026-09-02", 40);
+    seedHit(WARMINSTER, "2026-09-02", 40);
     seedHit(6, "2026-09-02", 30);
 
-    expect(slugs(await getMostViewedByCountry(session, SINCE_DAY, UNTIL_DAY, "England", 2))).toEqual(["closed-town", "andover"]);
+    expect(slugs(await getMostViewedByCountry(session, SINCE_DAY, UNTIL_DAY, "England", 2))).toEqual(["warminster", "andover"]);
   });
 
   it("matches the country name exactly, case included", async () => {
@@ -1428,8 +1412,8 @@ describe("getMostViewedByCountry", () => {
     seedHit(SALISBURY, "2026-09-02", 10);
     seedHit(SALISBURY, "2026-09-05", 3);
     seedHit(6, "2026-09-03", 40); // England 40
-    seedHit(CLOSED_TOWN, "2026-09-01", 7); // England 7
-    seedHit(CLOSED_TOWN, "2026-09-08", 999); // after the window
+    seedHit(WARMINSTER, "2026-09-01", 7); // England 7
+    seedHit(WARMINSTER, "2026-09-08", 999); // after the window
     seedHit(ABERDEEN, UNTIL_DAY, 46); // Scotland
     seedHit(CARDIFF, "2026-09-04", 13); // Wales
     seedHit(CARDIFF, "2026-08-30", 999); // before the window
@@ -1447,7 +1431,7 @@ describe("getMostViewedByCountry", () => {
     expect(slugs(await getMostViewedByCountry(session, SINCE_DAY, UNTIL_DAY, "England", 10))).toEqual([
       "andover",
       "salisbury",
-      "closed-town",
+      "warminster",
     ]);
   });
 
@@ -1466,11 +1450,11 @@ describe("getMostViewedByCountry", () => {
   it("spends its limit on the country's own food banks, not on a busier one elsewhere", async () => {
     seedHit(ABERDEEN, "2026-09-02", 5000); // Scotland, would top a UK-wide ranking
     seedHit(CARDIFF, "2026-09-02", 4000); // Wales, likewise
-    seedHit(CLOSED_TOWN, "2026-09-02", 7);
+    seedHit(WARMINSTER, "2026-09-02", 7);
     seedHit(SALISBURY, "2026-09-02", 5);
 
-    expect(slugs(await getMostViewedByCountry(session, SINCE_DAY, UNTIL_DAY, "England", 2))).toEqual(["closed-town", "salisbury"]);
-    expect(slugs(await getMostViewedByCountry(session, SINCE_DAY, UNTIL_DAY, "England", 1))).toEqual(["closed-town"]);
+    expect(slugs(await getMostViewedByCountry(session, SINCE_DAY, UNTIL_DAY, "England", 2))).toEqual(["warminster", "salisbury"]);
+    expect(slugs(await getMostViewedByCountry(session, SINCE_DAY, UNTIL_DAY, "England", 1))).toEqual(["warminster"]);
   });
 
   // The contrast with getMostViewed's orphan test, and the reason the two
@@ -1495,12 +1479,12 @@ describe("getMostViewedByCountry", () => {
   it("ranks by total hits after the outer join", async () => {
     seedFoodbank({ id: 6, name: "Andover", slug: "andover", country: "England" });
     seedHit(6, "2026-09-02", 1);
-    seedHit(CLOSED_TOWN, "2026-09-02", 2);
+    seedHit(WARMINSTER, "2026-09-02", 2);
     seedHit(SALISBURY, "2026-09-02", 3);
 
     expect(slugs(await getMostViewedByCountry(session, SINCE_DAY, UNTIL_DAY, "England", 10))).toEqual([
       "salisbury",
-      "closed-town",
+      "warminster",
       "andover",
     ]);
   });

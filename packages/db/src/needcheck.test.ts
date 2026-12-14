@@ -20,7 +20,7 @@ import {
 import type { Session } from "./types";
 
 // WP 5.2 (PLAN.md §8.5): the needcheck pipeline's own D1 access -- the cron
-// that enqueues one message per open food bank, and the RENDER_Q consumer's
+// that enqueues one message per food bank, and the RENDER_Q consumer's
 // crawlset/crawlitem bookkeeping, change-detection reads and
 // foodbankchange/foodbankdiscrepancy writes.
 //
@@ -29,8 +29,6 @@ import type { Session } from "./types";
 // SQL at all -- including SQL that no longer means what its name says. The
 // failures this module can actually have are the silent kind:
 //
-//   * `is_closed = 0` quietly dropped, and the daily cron scrapes ~380 dead
-//     websites, each one writing a discrepancy into the queue a human reads;
 //   * `finish IS NULL` decaying to `finish = NULL`, which is never true in
 //     SQLite -- finishCrawlItem would then report "already closed" for every
 //     item, and `crawlset.remaining` would never reach 0 again;
@@ -52,9 +50,8 @@ import type { Session } from "./types";
 // MUTATION-TESTED (TESTING.md's convention: the evidence a test is
 // load-bearing rather than decoration). The module was copied into a
 // scratchpad, broken 148 ways across five passes, and this file re-run against
-// each. Killed, among others: `is_closed = 0` dropped and `ORDER BY slug`
-// swapped for id and for name; facebook_page dropped from the cron's SELECT;
-// an is_closed filter ADDED to the consumer's re-read; findCrawlSetByRunId's
+// each. Killed, among others: `ORDER BY slug` swapped for id and for name;
+// facebook_page dropped from the cron's SELECT; findCrawlSetByRunId's
 // WHERE dropped; insertCrawlSet's pyNow() replaced with toISOString();
 // setCrawlSetExpected writing only `expected`; the decrement's `remaining > 0`
 // guard dropped, its subtraction inverted, its finish stamped one item early,
@@ -99,16 +96,13 @@ import type { Session } from "./types";
 // unreachable through today's call sites but was untested either way; the
 // overwrite test below now says which way it goes.
 //
-// FIVE EQUIVALENT (OR UNREACHABLE) MUTANTS, stated rather than hidden, because
+// FOUR EQUIVALENT (OR UNREACHABLE) MUTANTS, stated rather than hidden, because
 // an unkillable mutant looks exactly like an untested one:
 //   * duplicating the VALUES tuple in insertCrawlItem's INSERT -- the second
 //     tuple conflicts with the first inside the same statement and ON CONFLICT
 //     folds it back onto the same row;
 //   * findCrawlSetByRunId's `run_id = ?1` written as `run_id IS ?1` -- runId
 //     is typed `string`, and IS is = for every non-NULL value;
-//   * `is_closed = 0` written as `is_closed IS NOT 1` -- 0001_core.sql:37
-//     declares the column NOT NULL, so there is no third state to tell them
-//     apart;
 //   * decrementCrawlSetRemaining's `=== 0` written as `<= 0` -- the
 //     `remaining > 0` guard makes a negative unreachable;
 //   * getLastPublishedNeed's `LIMIT 1` deleted -- `.first()` takes the first
@@ -201,7 +195,6 @@ interface FoodbankSeed {
   url?: string;
   shoppingListUrl?: string;
   facebookPage?: string | null;
-  isClosed?: 0 | 1;
   lastNeedCheck?: string | null;
 }
 
@@ -210,11 +203,11 @@ function seedFoodbank(fb: FoodbankSeed): void {
     `INSERT INTO foodbank (
        id, uuid, name, slug, address, postcode, country, lat_lng,
        charity_just_foodbank, contact_email, url, shopping_list_url, facebook_page,
-       address_is_administrative, is_closed, days_between_needs,
+       address_is_administrative, days_between_needs,
        last_need_check, created, modified
      ) VALUES (?, ?, ?, ?, 'Address', 'SP2 9DY', 'England', '51.06,-1.79',
        0, 'info@example.org', ?, ?, ?,
-       0, ?, 7,
+       0, 7,
        ?, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     fb.id,
@@ -224,7 +217,6 @@ function seedFoodbank(fb: FoodbankSeed): void {
     fb.url ?? `https://${fb.slug}.foodbank.org.uk/`,
     fb.shoppingListUrl ?? `https://${fb.slug}.foodbank.org.uk/give-help/donate-food/`,
     fb.facebookPage ?? null,
-    fb.isClosed ?? 0,
     fb.lastNeedCheck ?? null,
   );
 }
@@ -320,24 +312,6 @@ function expectStampedNow(value: unknown, before: string, after: string): void {
 // ---------------------------------------------------------------------------
 
 describe("getOpenFoodbanksForNeedCheck", () => {
-  // needcheck.py:20's `Foodbank.objects.exclude(is_closed = True)`. This one
-  // predicate decides how many messages land on RENDER_Q: lose it and the
-  // daily sweep also scrapes every closed food bank, spends an OpenRouter
-  // call on each, and writes each failure into the discrepancy queue a human
-  // reads every morning. Closed rows are seeded FIRST and outnumber the open
-  // ones, because a filter that did nothing passes every test written only
-  // from rows it is supposed to keep.
-  it("excludes closed food banks", async () => {
-    seedFoodbank({ id: 1, slug: "closed-one", isClosed: 1 });
-    seedFoodbank({ id: 2, slug: "closed-two", isClosed: 1 });
-    seedFoodbank({ id: 3, slug: "closed-three", isClosed: 1 });
-    seedFoodbank({ id: 4, slug: "amesbury" });
-    seedFoodbank({ id: 5, slug: "salisbury" });
-
-    const rows = await getOpenFoodbanksForNeedCheck(session);
-    expect(rows.map((r) => r.slug)).toEqual(["amesbury", "salisbury"]);
-  });
-
   // PLAN.md §8.5.2's deliberate divergence from Django's `.order_by("?")`:
   // a Queue makes enqueue order irrelevant, and a deterministic order makes a
   // partial run easy to reason about. Seeded so that id order, name order and
@@ -407,9 +381,7 @@ describe("getOpenFoodbanksForNeedCheck", () => {
   // goes straight on to setCrawlSetExpected(crawlSetId, foodbanks.length),
   // and `expected = 0 / remaining = 0` is the state the sweep must be able to
   // reach and close.
-  it("returns an empty list rather than failing when nothing is open", async () => {
-    seedFoodbank({ id: 1, slug: "closed", isClosed: 1 });
-
+  it("returns an empty list rather than failing when there are no food banks", async () => {
     expect(await getOpenFoodbanksForNeedCheck(session)).toEqual([]);
   });
 });
@@ -450,20 +422,6 @@ describe("getFoodbankForNeedCheck", () => {
     seedFoodbank({ id: 1, slug: "salisbury" });
 
     expect(await getFoodbankForNeedCheck(session, 404)).toBeNull();
-  });
-
-  // PINNED, NOT ENDORSED: no is_closed predicate here. A food bank closed by
-  // an admin during the sweep is still scraped, because Django's
-  // `.get(slug=...)` had no such filter either -- the exclusion happens once,
-  // at enqueue. The window is minutes and the cost is one wasted scrape, so
-  // this is parity rather than a bug; it is written down because "the cron
-  // excludes closed food banks" is otherwise easy to read as "the pipeline
-  // never touches closed food banks".
-  it("still returns a food bank that was closed after the enqueue", async () => {
-    seedFoodbank({ id: 1, slug: "salisbury" });
-    db.prepare("UPDATE foodbank SET is_closed = 1 WHERE id = 1").run();
-
-    expect((await getFoodbankForNeedCheck(session, 1))!.slug).toBe("salisbury");
   });
 });
 
@@ -626,8 +584,8 @@ describe("setCrawlSetExpected", () => {
     expect(crawlSetRow(other)).toMatchObject({ expected: 42, remaining: 42 });
   });
 
-  // The empty sweep: `foodbanks.length` is 0 when every food bank is closed
-  // or the list query returns nothing. The set must be able to sit at 0/0
+  // The empty sweep: `foodbanks.length` is 0 when the list query returns
+  // nothing. The set must be able to sit at 0/0
   // rather than being left un-initialised -- and it must not be decremented
   // into negative territory by a stray redelivery, which the next block pins.
   it("accepts zero for a sweep with nothing to check", async () => {

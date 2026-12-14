@@ -19,7 +19,7 @@ export interface RssFoodbankRow {
 // below), not from this snapshot, so nothing else needs selecting.
 export async function getFoodbanksWithRss(session: Session): Promise<RssFoodbankRow[]> {
   const result = await session
-    .prepare("SELECT id, slug FROM foodbank WHERE rss_url IS NOT NULL AND rss_url != '' AND is_closed = 0 ORDER BY slug")
+    .prepare("SELECT id, slug FROM foodbank WHERE rss_url IS NOT NULL AND rss_url != '' ORDER BY slug")
     .all<RssFoodbankRow>();
   return result.results;
 }

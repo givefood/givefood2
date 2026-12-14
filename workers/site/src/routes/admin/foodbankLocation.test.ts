@@ -104,7 +104,7 @@ CREATE VIEW foodbank_full AS
          p.mp_party   AS mp_party,
          p.mp_parl_id AS mp_parl_id,
          (SELECT COUNT(*) FROM foodbanklocation l
-           WHERE l.foodbank_id = f.id AND l.is_closed = 0)      AS no_locations
+           WHERE l.foodbank_id = f.id)      AS no_locations
     FROM foodbank f
     LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
 
@@ -122,7 +122,7 @@ CREATE TABLE foodbanklocation (
   address TEXT, postcode TEXT,
   country TEXT NOT NULL, lat_lng TEXT NOT NULL, latitude REAL, longitude REAL,
   place_id TEXT, plus_code_global TEXT, plus_code_compound TEXT,
-  is_closed INTEGER NOT NULL, is_donation_point INTEGER, is_mobile INTEGER,
+  is_donation_point INTEGER, is_mobile INTEGER,
   boundary_geojson TEXT,
   phone_number TEXT, email TEXT,
   modified TEXT NOT NULL, edited TEXT

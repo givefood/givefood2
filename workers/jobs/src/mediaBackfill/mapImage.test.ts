@@ -229,9 +229,9 @@ function seedFoodbank(seed: FoodbankSeed): void {
        id, uuid, name, slug, address, postcode, country, lat_lng,
        delivery_address, delivery_lat_lng,
        charity_just_foodbank, contact_email, url, shopping_list_url,
-       address_is_administrative, is_closed,
+       address_is_administrative,
        days_between_needs, created, modified
-     ) VALUES (?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', ?, ?, ?, 0, ?, ?, ?, 0, 0, 14, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', ?, ?, ?, 0, ?, ?, ?, 0, 14, ?, ?)`,
   ).run(
     seed.id,
     `uuid-${seed.slug}`,
@@ -255,13 +255,12 @@ interface LocationSeed {
   name?: string;
   latLng: string;
   boundaryGeojson?: string | null;
-  isClosed?: 0 | 1;
 }
 
 function seedLocation(seed: LocationSeed): void {
   db.prepare(
-    `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, country, lat_lng, boundary_geojson, is_closed, modified)
-     VALUES (?, ?, ?, ?, ?, 'England', ?, ?, ?, ?)`,
+    `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, country, lat_lng, boundary_geojson, modified)
+     VALUES (?, ?, ?, ?, ?, 'England', ?, ?, ?)`,
   ).run(
     seed.id,
     `uuid-loc-${seed.id}`,
@@ -270,15 +269,14 @@ function seedLocation(seed: LocationSeed): void {
     seed.slug,
     seed.latLng,
     seed.boundaryGeojson ?? null,
-    seed.isClosed ?? 0,
     "2026-08-01 09:15:22.412000",
   );
 }
 
-function seedDonationPoint(seed: { id: number; foodbankId: number; name: string; latLng: string; isClosed?: 0 | 1 }): void {
+function seedDonationPoint(seed: { id: number; foodbankId: number; name: string; latLng: string }): void {
   db.prepare(
-    `INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode, lat_lng, is_closed, in_store_only, modified)
-     VALUES (?, ?, ?, ?, ?, '2 Market Place', 'SP1 2BB', ?, ?, 0, ?)`,
+    `INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode, lat_lng, in_store_only, modified)
+     VALUES (?, ?, ?, ?, ?, '2 Market Place', 'SP1 2BB', ?, 0, ?)`,
   ).run(
     seed.id,
     `uuid-dp-${seed.id}`,
@@ -286,7 +284,6 @@ function seedDonationPoint(seed: { id: number; foodbankId: number; name: string;
     seed.name,
     seed.name.toLowerCase().replace(/ /g, "-"),
     seed.latLng,
-    seed.isClosed ?? 0,
     "2026-08-01 09:15:22.412000",
   );
 }
@@ -688,33 +685,13 @@ describe("backfillMapImage: food bank map markers", () => {
 
   // The port gates the QUERY on `no_locations` / `no_donation_points` exactly
   // as Django gates the marker string (views.py:456, :464). Since 0028 those
-  // are live counts of OPEN rows from foodbank_full, so a food bank whose
-  // children are all closed never reads them -- seeding closed rows is the only
-  // way to see the gate at all.
-  it("skips the satellite queries entirely when the food bank has no open locations or donation points", async () => {
+  // are live counts from foodbank_full.
+  it("skips the satellite queries entirely when the food bank has no locations or donation points", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury", latLng: SALISBURY_LAT_LNG });
-    seedLocation({ id: 501, foodbankId: SALISBURY, slug: "branch-street", latLng: "51.0700,-1.7800", isClosed: 1 });
-    seedDonationPoint({ id: 601, foodbankId: SALISBURY, name: "Tesco", latLng: "51.0600,-1.8100", isClosed: 1 });
 
     await backfillMapImage(env, "media/needs/at/salisbury/map.png");
 
-    // The rows exist and are correctly attributed -- they are simply not asked for.
     expect(requestParams().getAll("markers")).toEqual([`${RED}|${SALISBURY_LAT_LNG}`]);
-  });
-
-  // Neither Django's `foodbank.locations()` nor this port filters is_closed --
-  // a closed location still gets a pin. Deliberate (see
-  // getLocationsByFoodbankId's own comment in packages/db) and asserted so that
-  // "obviously we should hide closed ones" is a conversation rather than a
-  // silent edit.
-  it("includes a CLOSED location's marker, matching Django's unfiltered locations()", async () => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury", latLng: SALISBURY_LAT_LNG });
-    seedLocation({ id: 501, foodbankId: SALISBURY, slug: "open-one", latLng: "51.0700,-1.7800", isClosed: 0 });
-    seedLocation({ id: 502, foodbankId: SALISBURY, slug: "shut-one", latLng: "51.0900,-1.7600", isClosed: 1 });
-
-    await backfillMapImage(env, "media/needs/at/salisbury/map.png");
-
-    expect(requestParams().getAll("markers")[0]).toBe(`${YELLOW}|51.0700,-1.7800|51.0900,-1.7600|`);
   });
 
   // A delivery-only food bank gets a second red pin. Django: `if

@@ -62,9 +62,8 @@ import { ACCESS_JWT_HEADER, accessEnv, adminAccessHeaders, signAccessJwt, strang
 // per-visitor flag not set, and -- reaching down into
 // packages/db -- HAVING > 1 relaxed, the default limit changed, the CTE's
 // ORDER BY reversed, the outer ORDER BY reversed, either UNION branch dropped,
-// the location branch's foodbank_name/foodbank_slug transposed, is_closed
-// replaced by a literal 0, `WHERE is_closed = 0` added, the view swapped for
-// the bare table, the probe fetching `limit` instead of `limit + 1`, and the
+// the location branch's foodbank_name/foodbank_slug transposed, the view
+// swapped for the bare table, the probe fetching `limit` instead of `limit + 1`, and the
 // grouping loop reading groups[0].
 //
 // One mutant survived an earlier draft and is the reason the truncation test
@@ -97,7 +96,7 @@ import { ACCESS_JWT_HEADER, accessEnv, adminAccessHeaders, signAccessJwt, strang
 // next person does not spend the afternoon trying.
 //
 // WHAT IS DELIBERATELY NOT RE-TESTED HERE: which rows count as duplicates.
-// The HAVING clause, the closed rows, the donation-point exclusion, the
+// The HAVING clause, the donation-point exclusion, the
 // collation and the truncation arithmetic all belong to
 // packages/db/src/dupePostcodes.test.ts and are asserted there against the
 // same engine -- a `GROUP BY postcode COLLATE NOCASE` mutant, for instance,
@@ -162,7 +161,6 @@ CREATE TABLE foodbank (
   contact_email TEXT NOT NULL,
   url TEXT NOT NULL, shopping_list_url TEXT NOT NULL,
   address_is_administrative INTEGER NOT NULL,
-  is_closed INTEGER NOT NULL,
   days_between_needs INTEGER NOT NULL,
   network TEXT, phone_number TEXT,
   created TEXT NOT NULL, modified TEXT NOT NULL
@@ -176,7 +174,7 @@ CREATE VIEW foodbank_full AS
          p.mp_party   AS mp_party,
          p.mp_parl_id AS mp_parl_id,
          (SELECT COUNT(*) FROM foodbanklocation l
-           WHERE l.foodbank_id = f.id AND l.is_closed = 0)      AS no_locations
+           WHERE l.foodbank_id = f.id)       AS no_locations
     FROM foodbank f
     LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
 
@@ -196,7 +194,6 @@ CREATE TABLE foodbanklocation (
   name TEXT NOT NULL, slug TEXT NOT NULL,
   address TEXT, postcode TEXT,
   country TEXT NOT NULL, lat_lng TEXT NOT NULL,
-  is_closed INTEGER NOT NULL,
   modified TEXT NOT NULL
 );
 CREATE UNIQUE INDEX loc_fb_name_uniq ON foodbanklocation(foodbank_id, name);
@@ -293,7 +290,7 @@ function insert(table: string, row: Record<string, unknown>): void {
   db.exec(`INSERT INTO ${table} (${columns.join(", ")}) VALUES (${values.join(", ")})`);
 }
 
-function seedFoodbank({ name, postcode, isClosed = 0 }: { name: string; postcode: string; isClosed?: number }): number {
+function seedFoodbank({ name, postcode }: { name: string; postcode: string }): number {
   const id = nextId++;
   insert("foodbank", {
     id,
@@ -309,7 +306,6 @@ function seedFoodbank({ name, postcode, isClosed = 0 }: { name: string; postcode
     url: "https://example.org/",
     shopping_list_url: "https://example.org/list/",
     address_is_administrative: 0,
-    is_closed: isClosed,
     days_between_needs: 7,
     created: STAMP,
     modified: STAMP,
@@ -321,12 +317,10 @@ function seedLocation({
   foodbankId,
   name,
   postcode,
-  isClosed = 0,
 }: {
   foodbankId: number;
   name: string;
   postcode: string | null;
-  isClosed?: number;
 }): number {
   const id = nextId++;
   insert("foodbanklocation", {
@@ -339,7 +333,6 @@ function seedLocation({
     postcode,
     country: "England",
     lat_lng: "51.5,-0.1",
-    is_closed: isClosed,
     modified: STAMP,
   });
   return id;
@@ -383,7 +376,6 @@ interface RenderedPlace {
   foodbank_name: string | null;
   foodbank_slug: string | null;
   loc_slug: string | null;
-  is_closed: number;
 }
 
 function renderedGroups(): { postcode: string; places: RenderedPlace[] }[] {
@@ -541,17 +533,9 @@ describe("what reaches the template", () => {
   // against a handler that ignored getDuplicatePostcodes and rendered every
   // place in the database -- the "a filter that does nothing passes every test
   // that only seeds matching rows" trap.
-  //
-  // The location is CLOSED and the food bank is not, so the pair is
-  // asymmetric in is_closed. That asymmetry is what makes the field-by-field
-  // assertion below able to tell a real column from a constant (a `0` literal
-  // in place of is_closed survives a fixture where everything is open), and it
-  // is also the Django parity point: get_all_locations() is the UNFILTERED
-  // queryset, so a closed location still occupies its postcode and still
-  // belongs on this screen.
   beforeEach(() => {
     const salisbury = seedFoodbank({ name: "Salisbury", postcode: "SP2 9DY" });
-    seedLocation({ foodbankId: salisbury, name: "Bemerton Heath Centre", postcode: "SP2 9DY", isClosed: 1 });
+    seedLocation({ foodbankId: salisbury, name: "Bemerton Heath Centre", postcode: "SP2 9DY", });
     seedFoodbank({ name: "Exeter", postcode: "EX10 8LZ" });
   });
 
@@ -565,8 +549,7 @@ describe("what reaches the template", () => {
   // entire payload and every one of these columns is consumed by
   // foodbanks_dupe_postcodes.njk:87-92: foodbank_slug builds the food bank
   // link and the /edit/address/ button, loc_slug builds the
-  // /location/<slug>/edit/ button, is_closed renders the "Closed" tag, and
-  // kind chooses between the two button shapes. A row that arrived with
+  // /location/<slug>/edit/ button, and kind chooses between the two button shapes. A row that arrived with
   // foodbank_name and foodbank_slug transposed -- one edit away in the SQL,
   // and invisible to any assertion on group counts -- renders a food bank
   // named "salisbury" linking to /admin/foodbank/Salisbury/.
@@ -581,7 +564,6 @@ describe("what reaches the template", () => {
         foodbank_name: "Salisbury",
         foodbank_slug: "salisbury",
         loc_slug: null,
-        is_closed: 0,
       },
       {
         postcode: "SP2 9DY",
@@ -590,10 +572,6 @@ describe("what reaches the template", () => {
         foodbank_name: "Salisbury",
         foodbank_slug: "salisbury",
         loc_slug: "bemerton-heath-centre",
-        // The closed half of the pair: foodbanks_dupe_postcodes.njk:84 turns
-        // this into the "Closed" tag, which is how an operator decides which
-        // of two clashing records is the one to edit.
-        is_closed: 1,
       },
     ]);
   });

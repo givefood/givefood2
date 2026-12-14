@@ -18,18 +18,17 @@ beforeEach(() => {
   session = sqliteD1(db).binding.withSession() as unknown as Session;
 });
 
-function seedChild(table: "foodbanklocation" | "foodbankdonationpoint", id: number, foodbankId: number, lat: number, lng: number, isClosed = 0): void {
+function seedChild(table: "foodbanklocation" | "foodbankdonationpoint", id: number, foodbankId: number, lat: number, lng: number): void {
   if (table === "foodbanklocation") {
     db.prepare(
-      `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, country, lat_lng, latitude, longitude, is_closed, modified)
-       VALUES (?, ?, ?, ?, ?, 'England', ?, ?, ?, ?, '2026-01-01 00:00:00.000000')`,
-    ).run(id, `loc-${id}`, foodbankId, `Location ${id}`, `location-${id}`, `${lat},${lng}`, lat, lng, isClosed);
+      `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, country, lat_lng, latitude, longitude, modified)
+       VALUES (?, ?, ?, ?, ?, 'England', ?, ?, ?, '2026-01-01 00:00:00.000000')`,
+    ).run(id, `loc-${id}`, foodbankId, `Location ${id}`, `location-${id}`, `${lat},${lng}`, lat, lng);
   } else {
     db.prepare(
-      `INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode, lat_lng, latitude, longitude,
-         is_closed, in_store_only, modified)
-       VALUES (?, ?, ?, ?, ?, '1 Retail Park', 'SP1 1AA', ?, ?, ?, ?, 0, '2026-01-01 00:00:00.000000')`,
-    ).run(id, `dp-${id}`, foodbankId, `Shop ${id}`, `shop-${id}`, `${lat},${lng}`, lat, lng, isClosed);
+      `INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode, lat_lng, latitude, longitude, in_store_only, modified)
+       VALUES (?, ?, ?, ?, ?, '1 Retail Park', 'SP1 1AA', ?, ?, ?, 0, '2026-01-01 00:00:00.000000')`,
+    ).run(id, `dp-${id}`, foodbankId, `Shop ${id}`, `shop-${id}`, `${lat},${lng}`, lat, lng);
   }
 }
 
@@ -56,12 +55,11 @@ describe("footprintSqm", () => {
 });
 
 describe("dumpFoodbanks bounds", () => {
-  it("boxes each food bank's pin and open children, and derives the footprint from the box", async () => {
+  it("boxes each food bank's pin and children, and derives the footprint from the box", async () => {
     insertFoodbank(db, { id: 1, name: "Salisbury", slug: "salisbury", lat_lng: "51.07,-1.79", latitude: 51.07, longitude: -1.79 });
     insertFoodbank(db, { id: 2, name: "Andover", slug: "andover", lat_lng: "51.21,-1.48", latitude: 51.21, longitude: -1.48 });
     seedChild("foodbanklocation", 1, 1, 51.17, -1.78);
     seedChild("foodbankdonationpoint", 1, 1, 50.99, -1.86);
-    seedChild("foodbankdonationpoint", 2, 1, 49.0, 1.0, 1); // closed: not in the box
 
     const rows = await allDumpedFoodbanks();
     const salisbury = rows.find((r) => r.slug === "salisbury")!;

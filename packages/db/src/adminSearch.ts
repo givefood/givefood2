@@ -140,7 +140,6 @@ const NEED_SEARCH_COLUMNS = ["change_text", "excess_change_text"] as const;
 export interface SearchFoodbankResult {
   name: string;
   slug: string;
-  is_closed: number;
 }
 
 export interface SearchChildResult {
@@ -148,7 +147,6 @@ export interface SearchChildResult {
   slug: string;
   foodbank_name: string;
   foodbank_slug: string;
-  is_closed: number;
 }
 
 export interface SearchConstituencyResult {
@@ -213,17 +211,17 @@ function rowsOf<T>(result: D1Result | undefined): T[] {
 // it decides WHICH 100 rows survive the LIMIT, deterministically. These
 // re-sorts only fix the display order of those 100.
 //
-// Array.prototype.sort is stable, so sorting by name first and then by the
-// numeric keys leaves names in collator order within each band, without
+// Array.prototype.sort is stable, so sorting by name first and then by
+// match_rank leaves names in collator order within each band, without
 // needing a second Intl.Collator instance here.
 function sortFoodbanks(rows: FoodbankSearchRow[]): SearchFoodbankResult[] {
   return sortByName(rows)
-    .sort((a, b) => a.match_rank - b.match_rank || a.is_closed - b.is_closed)
-    .map(({ name, slug, is_closed }) => ({ name, slug, is_closed }));
+    .sort((a, b) => a.match_rank - b.match_rank)
+    .map(({ name, slug }) => ({ name, slug }));
 }
 
 function sortChildren(rows: SearchChildResult[]): SearchChildResult[] {
-  return sortByName(rows).sort((a, b) => a.is_closed - b.is_closed);
+  return sortByName(rows);
 }
 
 // sortByName needs a non-null `name`; parliamentaryconstituency.name is
@@ -272,29 +270,28 @@ export async function searchAdmin(session: Session, rawQuery: string): Promise<A
     // F5: Django has NO order_by, so which 100 of 1,071 rows its [:100]
     // slice returns is plan-dependent and can change between runs. Ranked
     // here instead: exact slug/name match, then prefix match, then the
-    // rest, open before closed within each band.
+    // rest.
     session
       .prepare(
-        `SELECT name, slug, is_closed,
+        `SELECT name, slug,
                 CASE WHEN slug = ?2 OR lower(name) = ?2 THEN 0
                      WHEN ${startsWithSql("slug", mode)} OR ${startsWithSql("name", mode)} THEN 1
                      ELSE 2 END AS match_rank
          FROM foodbank
          WHERE ${containsAnyOf(FOODBANK_SEARCH_COLUMNS, mode)}
-         ORDER BY match_rank, is_closed, name
+         ORDER BY match_rank, name
          LIMIT ${RESULT_LIMIT}`,
       )
       .bind(contains, exact, prefix),
 
-    // 2. LOCATIONS -- gfadmin/views.py:132-137. No is_closed filter (closed
-    // rows DO appear, same as Django); the denormalised foodbank_name/
-    // foodbank_slug columns mean no join and no N+1.
+    // 2. LOCATIONS -- gfadmin/views.py:132-137. The view's foodbank_name/
+    // foodbank_slug columns mean no N+1.
     session
       .prepare(
-        `SELECT name, slug, foodbank_name, foodbank_slug, is_closed
+        `SELECT name, slug, foodbank_name, foodbank_slug
          FROM foodbanklocation_full
          WHERE ${containsAnyOf(LOCATION_SEARCH_COLUMNS, mode)}
-         ORDER BY is_closed, foodbank_name, name
+         ORDER BY foodbank_name, name
          LIMIT ${RESULT_LIMIT}`,
       )
       .bind(contains),
@@ -302,10 +299,10 @@ export async function searchAdmin(session: Session, rawQuery: string): Promise<A
     // 3. DONATION POINTS -- gfadmin/views.py:139-143.
     session
       .prepare(
-        `SELECT name, slug, foodbank_name, foodbank_slug, is_closed
+        `SELECT name, slug, foodbank_name, foodbank_slug
          FROM foodbankdonationpoint_full
          WHERE ${containsAnyOf(DONATION_POINT_SEARCH_COLUMNS, mode)}
-         ORDER BY is_closed, foodbank_name, name
+         ORDER BY foodbank_name, name
          LIMIT ${RESULT_LIMIT}`,
       )
       .bind(contains),

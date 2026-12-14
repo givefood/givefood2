@@ -25,11 +25,10 @@ import type { AppEnv } from "../../../types";
 // mis-scoped lookup is just a plain-text list that reads perfectly and says
 // the wrong thing. Four ways of getting that wrong are each pinned below:
 //
-//   * THE GATE AND THE LIST READ DIFFERENT THINGS. Whether the page exists
-//     at all is decided by `foodbank.no_donation_points` -- since 0028
-//     foodbank_full's live count of OPEN donation points -- while the list
-//     includes closed ones. So a food bank whose only donation point is
-//     closed 404s, and its row is still reachable at its own URL.
+//   * THE GATE IS A COUNT, NOT THE LIST. Whether the page exists at all is
+//     decided by `foodbank.no_donation_points` -- since 0028 foodbank_full's
+//     live count -- so a food bank with no donation points 404s rather than
+//     rendering an empty list.
 //
 //   * THE PAIR IS THE IDENTITY on the detail leg. A donation point is
 //     addressed by (food bank slug, donation point slug); there is no unique
@@ -80,7 +79,7 @@ import type { AppEnv } from "../../../types";
 // an assertion: the counter guard relaxed to Django's literal `== 0` (only
 // fb-town, whose counter was NULL before 0028, noticed), the sentinel check moved from
 // the raw need text to the stripped one (only padded-unknown notices), and
-// the excess block un-nested from has_need (only closed-town, which has both
+// the excess block un-nested from has_need (only unknown-town, which has both
 // a sentinel need and an excess list, notices).
 
 const ORIGIN = "https://www.givefood.org.uk";
@@ -164,7 +163,6 @@ interface FoodbankSeed {
   postcode?: string;
   addressIsAdministrative?: 0 | 1;
   deliveryAddress?: string | null;
-  isClosed?: 0 | 1;
   latestNeedId?: number | null;
 }
 
@@ -179,10 +177,10 @@ function seedFoodbank(s: FoodbankSeed): void {
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng,
        latitude, longitude, delivery_address, delivery_lat_lng, network, charity_just_foodbank,
-       contact_email, url, shopping_list_url, address_is_administrative, is_closed, days_between_needs, latest_need_id, created, modified)
+       contact_email, url, shopping_list_url, address_is_administrative, days_between_needs, latest_need_id, created, modified)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, '51.07,-1.79',
        51.07, -1.79, ?, '51.5,-1.5', 'Trussell', 0,
-       ?, ?, ?, ?, ?, 14, ?, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
+       ?, ?, ?, ?, 14, ?, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
     String(s.id).padStart(32, "a"),
@@ -197,7 +195,6 @@ function seedFoodbank(s: FoodbankSeed): void {
     `https://${s.slug}.invalid/`,
     `https://${s.slug}.invalid/list/`,
     s.addressIsAdministrative ?? 0,
-    s.isClosed ?? 0,
     s.latestNeedId ?? null,
   );
 }
@@ -225,15 +222,14 @@ interface DonationPointSeed {
   phone?: string | null;
   openingHours?: string | null;
   notes?: string | null;
-  isClosed?: 0 | 1;
 }
 
 function seedDonationPoint(s: DonationPointSeed): void {
   db.prepare(
     `INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode, country,
-       lat_lng, latitude, longitude, is_closed, in_store_only, phone_number, url, opening_hours, notes,
+       lat_lng, latitude, longitude, in_store_only, phone_number, url, opening_hours, notes,
        modified)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, '51.38,-2.35', 51.38, -2.35, ?, 0, ?, ?, ?, ?,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, '51.38,-2.35', 51.38, -2.35, 0, ?, ?, ?, ?,
        '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
@@ -244,7 +240,6 @@ function seedDonationPoint(s: DonationPointSeed): void {
     s.address ?? "5 Retail Park",
     s.postcode ?? "SP4 4DD",
     s.country === undefined ? "England" : s.country,
-    s.isClosed ?? 0,
     s.phone ?? null,
     s.url ?? null,
     s.openingHours ?? null,
@@ -258,8 +253,8 @@ function seedDonationPoint(s: DonationPointSeed): void {
 function seedLocation(o: { id: number; foodbankId: number; name: string; slug: string }): void {
   db.prepare(
     `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country,
-       lat_lng, latitude, longitude, is_closed, modified)
-     VALUES (?, ?, ?, ?, ?, '2 Low Street', 'SP2 2BB', 'England', '51.08,-1.80', 51.08, -1.80, 0,
+       lat_lng, latitude, longitude, modified)
+     VALUES (?, ?, ?, ?, ?, '2 Low Street', 'SP2 2BB', 'England', '51.08,-1.80', 51.08, -1.80,
        '2020-01-01 00:00:00.000000')`,
   ).run(o.id, String(o.id).padStart(32, "e"), o.foodbankId, o.name, o.slug);
 }
@@ -275,14 +270,14 @@ const HOURS = "Monday: 9:00 AM - 5:00 PM\nTuesday: Closed";
 //   2 cardiff         alt_name set (which this English-only surface must
 //                     IGNORE), address_is_administrative = 1, delivery ""
 //                     -> neither address block; NO latest need at all
-//   3 closed-town     its only donation point is CLOSED; need "Unknown"
-//                     with an excess list (the excess block is nested inside
-//                     has_need and must vanish with it)
+//   3 unknown-town    need "Unknown" with an excess list (the excess block
+//                     is nested inside has_need and must vanish with it)
 //   4 fb-town         need "Facebook"
 //   5 nothing-town    need "Nothing"
 //   6 salvation-army  a DONT_APPEND_FOOD_BANK name (no " Foodbank" suffix),
 //                     delivery_address NULL rather than "", and a need whose
 //                     text uses CRLF line endings
+//   7 no-dp-town      no donation points at all, so its list page 404s
 //   8 blank-excess    excess_change_text is WHITESPACE ONLY
 //   9 padded-unknown  change_text is "\nUnknown\n" -- a sentinel that is only
 //                     a sentinel after stripping, which the code does NOT do
@@ -294,9 +289,9 @@ const HOURS = "Monday: 9:00 AM - 5:00 PM\nTuesday: Closed";
 //                              ordering test)
 //   21 salisbury/tesco-extra   url, phone, opening hours, notes, apostrophe
 //   22 salisbury/aldi-express  country NULL, no url/phone/hours/notes
-//   23 salisbury/zebra-stores  is_closed = 1 -- must still be listed
+//   23 salisbury/zebra-stores  last by name
 //   24 cardiff/tesco-extra     SAME slug, different parent
-//   25 closed-town/corner-shop closed, so its parent's list page 404s
+//   25 unknown-town/corner-shop
 //   26 fb-town/fb-store        }
 //   27 nothing-town/no-need-shop } one per sentinel
 //   28 salvation-army/army-store
@@ -321,10 +316,11 @@ function seed(): void {
     addressIsAdministrative: 1,
     latestNeedId: null,
   });
-  seedFoodbank({ id: 3, slug: "closed-town", name: "Closed Town", isClosed: 1, latestNeedId: 3 });
+  seedFoodbank({ id: 3, slug: "unknown-town", name: "Unknown Town", latestNeedId: 3 });
   seedFoodbank({ id: 4, slug: "fb-town", name: "FB Town", latestNeedId: 4 });
   seedFoodbank({ id: 5, slug: "nothing-town", name: "Nothing Town", latestNeedId: 5 });
   seedFoodbank({ id: 6, slug: "salvation-army", name: "Salvation Army", deliveryAddress: null, latestNeedId: 6 });
+  seedFoodbank({ id: 7, slug: "no-dp-town", name: "No DP Town", latestNeedId: null });
   seedFoodbank({ id: 8, slug: "blank-excess", name: "Blank Excess", latestNeedId: 8 });
   seedFoodbank({ id: 9, slug: "padded-unknown", name: "Padded Unknown", latestNeedId: 9 });
 
@@ -378,7 +374,6 @@ function seed(): void {
     slug: "zebra-stores",
     address: "8 Zoo Road",
     postcode: "SP6 6FF",
-    isClosed: 1,
   });
   seedDonationPoint({
     id: 24,
@@ -389,7 +384,7 @@ function seed(): void {
     address: "3 Heol Y Bont",
     postcode: "CF11 2BB",
   });
-  seedDonationPoint({ id: 25, foodbankId: 3, name: "Corner Shop", slug: "corner-shop", isClosed: 1 });
+  seedDonationPoint({ id: 25, foodbankId: 3, name: "Corner Shop", slug: "corner-shop" });
   seedDonationPoint({ id: 26, foodbankId: 4, name: "FB Store", slug: "fb-store" });
   seedDonationPoint({ id: 27, foodbankId: 5, name: "No Need Shop", slug: "no-need-shop" });
   seedDonationPoint({ id: 28, foodbankId: 6, name: "Army Store", slug: "army-store" });
@@ -400,7 +395,7 @@ function seed(): void {
   // page renders and one whose list page 404s -- the route-order trap, from
   // both sides. Location 33 is the control for the catch-all being live at all.
   seedLocation({ id: 31, foodbankId: 1, name: "Trap Centre", slug: "donationpoints" });
-  seedLocation({ id: 32, foodbankId: 3, name: "Shadowed Centre", slug: "donationpoints" });
+  seedLocation({ id: 32, foodbankId: 7, name: "Shadowed Centre", slug: "donationpoints" });
   seedLocation({ id: 33, foodbankId: 1, name: "Amesbury Centre", slug: "amesbury" });
 
   // One row that must never fire. middleware/slugRedirect.ts reads this table
@@ -538,21 +533,19 @@ SP1 1AA
 });
 
 describe("mdFoodbankDonationpoints -- whether the page exists at all", () => {
-  // The gate counts OPEN donation points: closed-town's only one is closed,
-  // so the list page 404s while the table really holds Corner Shop.
-  it("404s when the food bank's only donation point is closed", async () => {
-    const res = await get("/md/needs/at/closed-town/donationpoints/");
+  // The gate counts donation points: no-dp-town has none, so the list page
+  // 404s rather than rendering an empty list.
+  it("404s when the food bank has no donation points", async () => {
+    const res = await get("/md/needs/at/no-dp-town/donationpoints/");
 
     expect(res.status).toBe(404);
-    // ...and the row it hid is genuinely there, reachable by its own URL.
-    expect((await get("/md/needs/at/closed-town/donationpoint/corner-shop/")).status).toBe(200);
   });
 
-  // The count is live: reopening the donation point brings the page back.
-  it("serves the list as soon as the food bank has an open donation point", async () => {
-    db.prepare("UPDATE foodbankdonationpoint SET is_closed = 0 WHERE id = 25").run();
+  // The count is live: adding the first donation point brings the page back.
+  it("serves the list as soon as the food bank has a donation point", async () => {
+    seedDonationPoint({ id: 35, foodbankId: 7, name: "First Store", slug: "first-store" });
 
-    expect((await get("/md/needs/at/closed-town/donationpoints/")).status).toBe(200);
+    expect((await get("/md/needs/at/no-dp-town/donationpoints/")).status).toBe(200);
   });
 
   // Django's get_object_or_404 comes first, so an unknown food bank must 404
@@ -615,11 +608,11 @@ describe("mdFoodbankDonationpoints -- whether the page exists at all", () => {
   // The same collision under a food bank whose list page 404s: Hono has
   // already chosen this handler, and a handler that answers 404 ends the
   // request rather than falling through to the next matching route. So
-  // closed-town's "Shadowed Centre" is unreachable at its own URL -- ported
+  // no-dp-town's "Shadowed Centre" is unreachable at its own URL -- ported
   // faithfully (Django's URLconf resolves the literal path first for exactly
   // the same reason), and pinned so it is a known cost rather than a surprise.
   it("shadows a same-named location completely, even when it 404s itself", async () => {
-    expect((await get("/md/needs/at/closed-town/donationpoints/")).status).toBe(404);
+    expect((await get("/md/needs/at/no-dp-town/donationpoints/")).status).toBe(404);
   });
 });
 
@@ -637,20 +630,6 @@ describe("mdFoodbankDonationpoints -- which rows, in which order", () => {
     expect(salisbury).not.toContain("Corner Shop");
     expect(cardiff).not.toContain("Tesco Extra");
     expect(cardiff).not.toContain("aldi Express");
-  });
-
-  // NO is_closed FILTER, deliberately. This template loops
-  // `foodbank.donation_points`, and that model method
-  // (givefood/models/foodbank.py:551-552) is a bare
-  // `FoodbankDonationPoint.objects.filter(foodbank=self).order_by("name")`
-  // -- no exclusion, unlike the site-wide feeds and sitemaps, which all carry
-  // `is_closed = 0`. Zebra Stores is closed and appears; adding the "obvious"
-  // WHERE is_closed = 0 to match its neighbours in packages/db would silently
-  // shorten every one of these pages.
-  it("includes a closed donation point", async () => {
-    expect(await body("/md/needs/at/salisbury/donationpoints/")).toContain(
-      "- [Zebra Stores](/md/needs/at/salisbury/donationpoint/zebra-stores/) - 8 Zoo Road, SP6 6FF",
-    );
   });
 
   // FOUR DIFFERENT ORDERS, and only one of them is right. For these four rows:
@@ -728,7 +707,7 @@ describe("mdFoodbankDonationpoints -- envelope and D1 traffic", () => {
   // carries no Cache-Control and no Cache-Tag -- there is nothing in any cache
   // to purge, and cacheTag skips non-2xx for that reason.
   it("answers 404 with the HTML error page and no caching headers", async () => {
-    const res = await get("/md/needs/at/closed-town/donationpoints/");
+    const res = await get("/md/needs/at/no-dp-town/donationpoints/");
 
     expect(res.headers.get("Content-Type")).toBe("text/html; charset=UTF-8");
     expect(res.headers.get("Cache-Control")).toBeNull();
@@ -869,17 +848,6 @@ describe("mdFoodbankDonationpoint -- which row, if any", () => {
     expect((await get("/md/needs/at/cardiff/donationpoint/aldi-express/")).status).toBe(404);
   });
 
-  // NO COUNTER GUARD ON THIS LEG, matching Django: md_foodbank_donationpoint
-  // has no `if foodbank.no_donation_points == 0` line, only the two
-  // get_object_or_404 calls. So the rows the LIST page hides are still served
-  // individually -- by /md/sitemap.md, among other things, which links them
-  // straight from the table. Asserted, since a "consistency" fix would
-  // naturally copy the guard across and break this URL.
-  it("serves a donation point whose food bank has no open donation point", async () => {
-    expect((await get("/md/needs/at/closed-town/donationpoints/")).status).toBe(404);
-    expect((await get("/md/needs/at/closed-town/donationpoint/corner-shop/")).status).toBe(200);
-  });
-
   it("does not answer a POST", async () => {
     expect((await get("/md/needs/at/salisbury/donationpoint/tesco-extra/", { method: "POST" })).status).toBe(404);
   });
@@ -898,7 +866,7 @@ describe("mdFoodbankDonationpoint -- the need text", () => {
   // the whole difference is two headings.
   it("hides the need sections for every one of the three sentinel need texts", async () => {
     const cases = [
-      ["/md/needs/at/closed-town/donationpoint/corner-shop/", "# Corner Shop - Closed Town Foodbank"],
+      ["/md/needs/at/unknown-town/donationpoint/corner-shop/", "# Corner Shop - Unknown Town Foodbank"],
       ["/md/needs/at/fb-town/donationpoint/fb-store/", "# FB Store - FB Town Foodbank"],
       ["/md/needs/at/nothing-town/donationpoint/no-need-shop/", "# No Need Shop - Nothing Town Foodbank"],
     ] as const;
@@ -913,12 +881,12 @@ describe("mdFoodbankDonationpoint -- the need text", () => {
 
   // THE EXCESS BLOCK IS NESTED INSIDE has_need in both templates, so a
   // sentinel need suppresses the excess list even when the row has one.
-  // closed-town's need is "Unknown" AND carries excess_change_text "Rice";
+  // unknown-town's need is "Unknown" AND carries excess_change_text "Rice";
   // "Rice" must appear nowhere. Un-nesting the two `{% if %}`s -- which looks
   // like a tidy-up, since they are independent fields -- would start
   // publishing "items not needed" for food banks whose needs are unknown.
   it("suppresses the excess list too when the need is a sentinel, even though the column is set", async () => {
-    expect(await body("/md/needs/at/closed-town/donationpoint/corner-shop/")).not.toContain("Rice");
+    expect(await body("/md/needs/at/unknown-town/donationpoint/corner-shop/")).not.toContain("Rice");
   });
 
   // THE SENTINEL COMPARISON IS AGAINST THE RAW COLUMN, not the blank-line
@@ -1032,6 +1000,6 @@ describe("mdFoodbankDonationpoint -- envelope and D1 traffic", () => {
   // it. Asserted on a second food bank so a hardcoded "fb-salisbury" cannot
   // pass.
   it("tags each page with its own food bank", async () => {
-    expect((await get("/md/needs/at/closed-town/donationpoint/corner-shop/")).headers.get("Cache-Tag")).toBe("fb-closed-town");
+    expect((await get("/md/needs/at/unknown-town/donationpoint/corner-shop/")).headers.get("Cache-Tag")).toBe("fb-unknown-town");
   });
 });

@@ -60,7 +60,7 @@ CREATE TABLE foodbankdonationpoint (
   address TEXT NOT NULL, postcode TEXT NOT NULL, country TEXT,
   lat_lng TEXT NOT NULL, latitude REAL, longitude REAL,
   place_id TEXT, plus_code_global TEXT, plus_code_compound TEXT,
-  is_closed INTEGER NOT NULL, in_store_only INTEGER NOT NULL,
+  in_store_only INTEGER NOT NULL,
   phone_number TEXT, url TEXT, opening_hours TEXT,
   wheelchair_accessible INTEGER,
   company TEXT, company_slug TEXT, store_id TEXT, notes TEXT,
@@ -166,8 +166,8 @@ function rows(): { id: number; foodbank_id: number; name: string; address: strin
 function seed(foodbankId: number, name: string, slug: string, latLng: string) {
   db.prepare(
     `INSERT INTO foodbankdonationpoint
-       (uuid, foodbank_id, name, slug, address, postcode, lat_lng, is_closed, in_store_only, modified)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?)`,
+       (uuid, foodbank_id, name, slug, address, postcode, lat_lng, in_store_only, modified)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`,
   ).run("seeduuid" + slug, foodbankId, name, slug, "1 Old Road", "SW2 1AA", latLng, "2026-01-01T00:00:00");
 }
 

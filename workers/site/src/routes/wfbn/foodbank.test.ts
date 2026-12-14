@@ -23,11 +23,10 @@ import type { AppEnv } from "../../types";
 //     falls through the gate as the empty string and prints "is currently
 //     requesting the following items to be donated:" above nothing;
 //   * has_service_area is short-circuited on `no_locations` (since 0028 a
-//     live count of OPEN locations), so a boundary on a closed location is
-//     not a service area;
+//     live count of the food bank's locations);
 //   * map_config is a JSON STRING handed to the map JS. Its `bounds` key is
-//     the box around the pins that have coordinates, closed locations left
-//     out, and a zero coordinate must survive;
+//     the box around the pins that have coordinates, and a zero coordinate
+//     must survive;
 //   * schema_org_str is JSON-LD nobody looks at until a search engine does;
 //   * ?turnstilefail= and ?email= are the only two pieces of user input this
 //     page takes, and they are echoed back into an HTML attribute.
@@ -68,7 +67,8 @@ import type { AppEnv } from "../../types";
 //   - latt and long swapped -- 1
 //   - the service-area count losing its NULL predicate, or its `!= ''` one --
 //     1 and 2
-//   - getFoodbankBySlug gaining `published = 1`, or `is_closed = 0` -- 2 each
+//   - getFoodbankBySlug gaining `published = 1`, or a since-removed row
+//     filter -- 2 each
 //   - the translation lookup issued in English too -- 2
 //   - `email` no longer echoed, i.e. the DJANGO behaviour -- 2 (which is what
 //     makes the SUSPECT test below a real record of a divergence)
@@ -214,7 +214,6 @@ interface FoodbankSeed {
   constituencyName?: string | null;
   deliveryAddress?: string | null;
   deliveryLatLng?: string | null;
-  isClosed?: 0 | 1;
   isSchool?: 0 | 1 | null;
   latestNeedId?: number | null;
   // Writes latitude/longitude from latLng. Off by default so most pages have
@@ -238,11 +237,11 @@ function seedFoodbank(s: FoodbankSeed): void {
        charity_just_foodbank, charity_name, facebook_page, bankuet_slug, fsa_id, contact_email,
        phone_number, secondary_phone_number, url, shopping_list_url, rss_url, news_url,
        place_id, plus_code_global, place_has_photo, district, parliamentary_constituency_id,
-       address_is_administrative, is_closed, is_school,
+       address_is_administrative, is_school,
        days_between_needs, latest_need_id,
        created, modified)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-       ?, ?, ?, ?, ?, ?, ?, ?, 14, ?,
+       ?, ?, ?, ?, ?, ?, ?, 14, ?,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
@@ -277,7 +276,6 @@ function seedFoodbank(s: FoodbankSeed): void {
     s.district ?? null,
     s.constituencyName ? constituencyId(s.constituencyName) : null,
     s.addressIsAdministrative ?? 0,
-    s.isClosed ?? 0,
     s.isSchool ?? null,
     s.latestNeedId ?? null,
   );
@@ -307,25 +305,23 @@ function seedLocation(o: {
   name: string;
   slug: string;
   boundary?: string | null;
-  isClosed?: 0 | 1;
   lat?: number | null;
   lng?: number | null;
 }): void {
   db.prepare(
     `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country,
-       lat_lng, latitude, longitude, is_closed, boundary_geojson, modified)
-     VALUES (?, ?, ?, ?, ?, '1 Side Street', 'SP1 1AA', 'England', '51.07,-1.79', ?, ?, ?, ?,
+       lat_lng, latitude, longitude, boundary_geojson, modified)
+     VALUES (?, ?, ?, ?, ?, '1 Side Street', 'SP1 1AA', 'England', '51.07,-1.79', ?, ?, ?,
        '2020-01-01 00:00:00.000000')`,
-  ).run(o.id, String(o.id).padStart(32, "e"), o.foodbankId, o.name, o.slug, o.lat ?? null, o.lng ?? null, o.isClosed ?? 0, o.boundary ?? null);
+  ).run(o.id, String(o.id).padStart(32, "e"), o.foodbankId, o.name, o.slug, o.lat ?? null, o.lng ?? null, o.boundary ?? null);
 }
 
 // The menu's Donation points tab is gated on foodbank_full's live count of
-// open donation points (0028), so a food bank "has" them only by owning rows.
+// donation points (0028), so a food bank "has" them only by owning rows.
 function seedDonationPoint(o: { id: number; foodbankId: number; name: string; slug: string }): void {
   db.prepare(
-    `INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode, lat_lng,
-       is_closed, in_store_only, modified)
-     VALUES (?, ?, ?, ?, ?, '1 Market Place', 'SP1 1AA', '51.07,-1.79', 0, 0, '2020-01-01 00:00:00.000000')`,
+    `INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode, lat_lng, in_store_only, modified)
+     VALUES (?, ?, ?, ?, ?, '1 Market Place', 'SP1 1AA', '51.07,-1.79', 0, '2020-01-01 00:00:00.000000')`,
   ).run(o.id, String(o.id).padStart(32, "d"), o.foodbankId, o.name, o.slug);
 }
 
@@ -338,19 +334,18 @@ function seedDonationPoint(o: { id: number; foodbankId: number; name: string; sl
 //                     Facebook page, two phone numbers, a photo, a service
 //                     area, and a url that already has a querystring
 //   2  bath           change_text "Unknown" -- the sentinel branch. ALSO
-//                     its only location is CLOSED but carries a boundary,
-//                     which is the has_service_area short circuit
+//                     no locations at all, which is the has_service_area
+//                     short circuit
 //   3  truro          change_text "Nothing", country "Jersey" (outside
 //                     CHARITY_DETAIL_COUNTRIES), network "Independent"
 //   4  fb-town        change_text "Facebook" -- the embed branch
 //   5  caerdydd       alt_name set, for full_name()'s Welsh branch
-//   6  closed-town    is_closed = 1
 //   7  salvation-army a DONT_APPEND_FOOD_BANK name, and charitynetwork.njk's
 //                     own Salvation Army branch
-//   8  bounded        a pin and an open location with coordinates, so the
+//   8  bounded        a pin and a location with coordinates, so the
 //                     map gets a bounds box around the two
-//   9  half-bounded   a pin with coordinates and only a CLOSED location
-//                     elsewhere: the box is the pin alone
+//   9  half-bounded   a pin with coordinates and only a location with none:
+//                     the box is the pin alone
 //  10  no-need-town   latest_need_id NULL -- no need row exists at all
 //  11  school-town    is_school = 1, with a real need list
 function seed(): void {
@@ -385,10 +380,6 @@ function seed(): void {
 
   seedFoodbank({ id: 2, slug: "bath", name: "Bath", network: "IFAN", charityNumber: "1170875", latestNeedId: 102 });
   seedNeed({ id: 102, foodbankId: 2, changeText: "Unknown" });
-  // Closed, so no_locations (open locations) is zero even though this row has
-  // a boundary. has_service_area() short-circuits on that count, so the
-  // boundary must not reach the map legend.
-  seedLocation({ id: 21, foodbankId: 2, name: "Twerton Centre", slug: "twerton", boundary: '{"type":"Polygon","coordinates":[]}', isClosed: 1 });
 
   seedFoodbank({
     id: 3,
@@ -413,9 +404,6 @@ function seed(): void {
   seedFoodbank({ id: 5, slug: "caerdydd", name: "Caerdydd", altName: "Pantri Bwyd Bae Caerdydd", country: "Wales", latestNeedId: 105 });
   seedNeed({ id: 105, foodbankId: 5, changeText: "Ffa pob\nPasta" });
 
-  seedFoodbank({ id: 6, slug: "closed-town", name: "Closed Town", isClosed: 1, latestNeedId: 106 });
-  seedNeed({ id: 106, foodbankId: 6, changeText: "Rice" });
-
   seedFoodbank({
     id: 7,
     slug: "salvation-army",
@@ -432,7 +420,7 @@ function seed(): void {
 
   seedFoodbank({ id: 9, slug: "half-bounded", name: "Half Bounded", latLng: "51.5,-1.5", pinned: true, latestNeedId: 109 });
   seedNeed({ id: 109, foodbankId: 9, changeText: "Soup tins" });
-  seedLocation({ id: 91, foodbankId: 9, name: "Old Hall", slug: "old-hall", lat: 53.5, lng: -3.5, isClosed: 1 });
+  seedLocation({ id: 91, foodbankId: 9, name: "Old Hall", slug: "old-hall" });
 
   seedFoodbank({ id: 10, slug: "no-need-town", name: "No Need Town", latestNeedId: null });
 
@@ -871,20 +859,6 @@ describe("wfbnFoodbank -- the need list, and the gate that decides which page yo
     );
     expect(await body("/needs/at/salisbury/")).not.toContain("located at a school");
   });
-
-  // is_closed drives two independent things: the visible banner and the
-  // robots meta. Losing the meta alone leaves a closed food bank's page in
-  // the index indefinitely, with no visible symptom at all.
-  it("marks a closed food bank noindex and says so on the page", async () => {
-    const html = await body("/needs/at/closed-town/");
-
-    expect(html).toContain('<meta name="robots" content="noindex">');
-    expect(html).toContain("This food bank is closed");
-
-    const open = await body("/needs/at/salisbury/");
-    expect(open).not.toContain('content="noindex"');
-    expect(open).not.toContain("This food bank is closed");
-  });
 });
 
 describe("wfbnFoodbank -- the Facebook branch", () => {
@@ -1059,9 +1033,10 @@ describe("wfbnFoodbank -- has_service_area, and the counter that can hide it", (
   //             return False
   //         locations = FoodbankLocation.objects.filter(foodbank = self)...count()
   //
-  // Since 0028 no_locations is foodbank_full's live count of OPEN locations.
-  // Bath's only location is closed but still carries a boundary, so the
-  // count is zero and the service area must stay hidden.
+  // Since 0028 no_locations is foodbank_full's live count of locations, so it
+  // is zero only for a food bank with no location rows at all -- bath here --
+  // and the guard and the boundary count can no longer disagree. The page
+  // must still come out bare.
   //
   // WHAT github #52 ITEM 3 CHANGED HERE, AND WHAT IT DID NOT. Before, the
   // counter also skipped the QUERY -- the guard was a `?:` in the handler. It
@@ -1071,7 +1046,7 @@ describe("wfbnFoodbank -- has_service_area, and the counter that can hide it", (
   // of the observable behaviour. Both halves are asserted: the count really is
   // sent (this test would otherwise still pass against the old code and prove
   // nothing about the new), and the page is still bare.
-  it("shows no service area when the only boundary is on a closed location, with the count in flight", async () => {
+  it("shows no service area for a food bank with no locations, with the count in flight", async () => {
     const html = await body("/needs/at/bath/");
 
     expect(prepared.map((p) => p.sql)).toContain(
@@ -1086,12 +1061,12 @@ describe("wfbnFoodbank -- has_service_area, and the counter that can hide it", (
   // has no map disclaimer even when the legend entry is there. Django's
   // index.html does the same, in the same {% if %}.
   //
-  // It doubles as the non-vacuity half of the guard test above: it reopens
-  // bath's location and nothing else -- same rows, same boundary, same
+  // It doubles as the non-vacuity half of the guard test above: it gives
+  // bath one boundaried location and nothing else -- same page, same
   // statement -- and the legend entry appears. So "shows nothing" up there is
-  // the count's doing, not a `false` hardcoded somewhere in the batched path.
+  // the data's doing, not a `false` hardcoded somewhere in the batched path.
   it("keeps the legend entry but drops the disclaimer on a sentinel page", async () => {
-    db.prepare("UPDATE foodbanklocation SET is_closed = 0 WHERE id = 21").run();
+    seedLocation({ id: 21, foodbankId: 2, name: "Twerton Centre", slug: "twerton", boundary: '{"type":"Polygon","coordinates":[]}' });
 
     const html = await body("/needs/at/bath/");
     expect(html).toContain("Service area");
@@ -1116,7 +1091,7 @@ describe("wfbnFoodbank -- map_config, the string the map JS parses", () => {
     expect(mapConfigOf(await body("/gd/needs/at/salisbury/"))).toBe('{"geojson":"/gd/needs/at/salisbury/geo.json","max_zoom":14}');
   });
 
-  // The box around the food bank's pin and its open locations and donation
+  // The box around the food bank's pin and its locations and donation
   // points, in the key order the handler writes them. It is what stops the
   // map opening on the whole of Great Britain.
   it("adds the bounds of the food bank's pins when they have coordinates", async () => {
@@ -1125,10 +1100,9 @@ describe("wfbnFoodbank -- map_config, the string the map JS parses", () => {
     );
   });
 
-  // A closed location is not on the map, so it does not stretch the box:
-  // half-bounded's box is its own pin, a zero-size box, not one reaching to
-  // the closed location at 53.5,-3.5.
-  it("leaves closed locations out of the bounds", async () => {
+  // A location with no coordinates is not on the map, so it does not stretch
+  // the box: half-bounded's box is its own pin, a zero-size box.
+  it("leaves locations without coordinates out of the bounds", async () => {
     expect(mapConfigOf(await body("/needs/at/half-bounded/"))).toBe(
       '{"geojson":"/needs/at/half-bounded/geo.json","max_zoom":14,"bounds":{"north":51.5,"south":51.5,"east":-1.5,"west":-1.5}}',
     );
@@ -1483,7 +1457,7 @@ describe("wfbnFoodbank -- the menu, the locale switcher and the alternates", () 
     expect(salisbury).toContain('href="/needs/at/salisbury/nearby/">Nearby</a>');
     expect(salisbury).toContain('<a class="is-active" href="/needs/at/salisbury/">Details</a>');
 
-    // bath: no open locations, no donation points, no feeds.
+    // bath: no locations, no donation points, no feeds.
     const bath = await body("/needs/at/bath/");
     expect(bath).not.toContain("/locations/");
     expect(bath).not.toContain(">News</a>");

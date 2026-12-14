@@ -8,8 +8,7 @@ import type { Session } from "./types";
 //
 // get_all_foodbanks() / get_all_locations() (givefood/utils/cache.py:37,:59)
 // are the UNFILTERED querysets -- `Foodbank.objects.all()` and
-// `FoodbankLocation.objects.all()`, not their get_all_open_* siblings -- so
-// CLOSED rows are included here too, matching Django exactly.
+// `FoodbankLocation.objects.all()`, not their get_all_open_* siblings.
 // FoodbankDonationPoint is NOT consulted: the Django view never looks at it
 // and including it would change the answer.
 //
@@ -33,7 +32,6 @@ export interface DupePostcodePlace {
   foodbank_name: string;
   foodbank_slug: string;
   loc_slug: string | null;
-  is_closed: number;
 }
 
 export interface DupePostcodeGroup {
@@ -87,12 +85,12 @@ export async function getDuplicatePostcodes(
   const sql = `
     WITH places AS (
       SELECT postcode, 'foodbank' AS kind, name, name AS foodbank_name,
-             slug AS foodbank_slug, NULL AS loc_slug, is_closed
+             slug AS foodbank_slug, NULL AS loc_slug
         FROM foodbank
        WHERE postcode IS NOT NULL AND TRIM(postcode) <> ''
       UNION ALL
       SELECT postcode, 'location' AS kind, name, foodbank_name,
-             foodbank_slug, slug AS loc_slug, is_closed
+             foodbank_slug, slug AS loc_slug
         FROM foodbanklocation_full
        WHERE postcode IS NOT NULL AND TRIM(postcode) <> ''
     ),
@@ -100,7 +98,7 @@ export async function getDuplicatePostcodes(
       SELECT postcode FROM places GROUP BY postcode HAVING COUNT(*) > 1
        ORDER BY postcode LIMIT ?
     )
-    SELECT p.postcode, p.kind, p.name, p.foodbank_name, p.foodbank_slug, p.loc_slug, p.is_closed
+    SELECT p.postcode, p.kind, p.name, p.foodbank_name, p.foodbank_slug, p.loc_slug
       FROM places p JOIN dupes d ON d.postcode = p.postcode
      ORDER BY p.postcode, p.kind, p.name
   `;

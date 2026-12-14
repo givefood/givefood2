@@ -47,8 +47,7 @@ import { accessEnv, adminAccessHeaders, signAccessJwt, ACCESS_JWT_HEADER } from 
 // rows they return. This file does not repeat that; it asserts what the ROUTE
 // does with them -- which `?sort=` reaches the query, what a cell reads as,
 // which response comes back, and what a POST changes. Where the two overlap
-// (the closed-foodbank exclusion, the confirmed-subscriber filter) it is
-// deliberate: those are exclusions, and an exclusion tested only through the
+// (the confirmed-subscriber filter) it is deliberate: those are exclusions, and an exclusion tested only through the
 // layer that implements it is untested from the layer that could stop asking
 // for it.
 
@@ -118,7 +117,7 @@ CREATE TABLE foodbank (
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
-  is_closed INTEGER NOT NULL, is_school INTEGER,
+  is_school INTEGER,
   days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT, last_need TEXT, last_rfi TEXT, last_crawl TEXT,
@@ -135,9 +134,9 @@ CREATE VIEW foodbank_full AS
          p.mp_party   AS mp_party,
          p.mp_parl_id AS mp_parl_id,
          (SELECT COUNT(*) FROM foodbanklocation l
-           WHERE l.foodbank_id = f.id AND l.is_closed = 0)      AS no_locations,
+           WHERE l.foodbank_id = f.id)      AS no_locations,
          (SELECT COUNT(*) FROM foodbankdonationpoint d
-           WHERE d.foodbank_id = f.id AND d.is_closed = 0)      AS no_donation_points
+           WHERE d.foodbank_id = f.id)      AS no_donation_points
     FROM foodbank f
     LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
 CREATE UNIQUE INDEX foodbank_name_uniq ON foodbank(name);
@@ -152,7 +151,6 @@ CREATE TABLE foodbanklocation (
   place_id TEXT, plus_code_compound TEXT, plus_code_global TEXT, place_has_photo INTEGER,
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
-  is_closed INTEGER NOT NULL,
   is_donation_point INTEGER, is_mobile INTEGER,
   boundary_geojson TEXT,
   phone_number TEXT, email TEXT,
@@ -169,7 +167,7 @@ CREATE TABLE foodbankdonationpoint (
   place_id TEXT, plus_code_compound TEXT, plus_code_global TEXT, place_has_photo INTEGER,
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
-  is_closed INTEGER NOT NULL, in_store_only INTEGER NOT NULL,
+  in_store_only INTEGER NOT NULL,
   phone_number TEXT, url TEXT, opening_hours TEXT,
   wheelchair_accessible INTEGER,
   company TEXT, company_slug TEXT, store_id TEXT, notes TEXT,
@@ -362,7 +360,6 @@ const FOODBANK_DEFAULTS: Record<string, Bindable> = {
   shopping_list_url: "https://example.org/list/",
   network: "Trussell",
   address_is_administrative: 0,
-  is_closed: 0,
   days_between_needs: 7,
   last_order: null,
   last_need: null,
@@ -390,7 +387,6 @@ function seedLocation(over: Record<string, Bindable> = {}): void {
     postcode: "SW1A 2AA",
     country: "England",
     lat_lng: "51.5,-0.1",
-    is_closed: 0,
     parliamentary_constituency_name: null,
     mp: null,
     mp_parl_id: null,
@@ -410,7 +406,6 @@ function seedDonationPoint(over: Record<string, Bindable> = {}): void {
     postcode: "SW1A 3AA",
     country: "England",
     lat_lng: "51.5,-0.1",
-    is_closed: 0,
     in_store_only: 0,
     company: null,
     company_slug: null,
@@ -684,43 +679,6 @@ describe("the admin auth gate", () => {
 // /admin/foodbanks/
 // ===========================================================================
 describe("adminFoodbanksList", () => {
-  // The exclusion Django's view makes (gfadmin/views.py:234-314,
-  // `.exclude(is_closed=True)`), seeded so that a query which stopped
-  // excluding has a row to show. A test that only seeds open food banks passes
-  // whether or not the filter exists.
-  it("hides closed food banks, and counts only the open ones", async () => {
-    seedFoodbank({ id: 1, name: "Open Bank", slug: "open-bank" });
-    seedFoodbank({ id: 2, name: "Closed Bank", slug: "closed-bank", is_closed: 1 });
-
-    const { ctx } = await getList("/admin/foodbanks/");
-
-    expect(ctx.rows).toHaveLength(1);
-    expect(cells(ctx, 0)[0]).toBe('<a href="/admin/foodbank/open-bank/">Open Bank</a>');
-    // `total` drives the "Foodbanks (N)" heading and the paginator; a count
-    // that forgot the filter would say 2 above a list of 1.
-    expect(ctx.total).toBe(1);
-  });
-
-  // The "Closed" column therefore has nothing to show, ever. It is here
-  // because Django's foodbanks.html has it (over the same excluded queryset),
-  // so it is parity, not an oversight -- pinned so that removing it reads as a
-  // deliberate divergence rather than a tidy-up.
-  //
-  // A MUTANT SURVIVES HERE AND CANNOT BE KILLED FROM THIS ROUTE, stated
-  // rather than papered over: replacing the cell's whole
-  // `fb.is_closed ? "<span style=color:red>X</span>" : ""` with a bare "" is
-  // undetectable, because the query above guarantees no row reaching the cell
-  // has is_closed set. The truthy half of that ternary is unreachable code on
-  // this page by construction; the only test that could exercise it would
-  // have to break the exclusion this suite exists to protect.
-  it("renders an always-empty Closed column, as Django's template does", async () => {
-    seedFoodbank({ id: 1 });
-    const { ctx } = await getList("/admin/foodbanks/");
-
-    expect(ctx.columns[3]).toEqual({ label: "Closed" });
-    expect(cells(ctx, 0)[3]).toBe("");
-  });
-
   // views.py:258 `request.GET.get("sort", "edited")` applied raw at :303, so
   // the default is edited ASCENDING: this page is the triage queue, opened
   // least-recently-edited first. Sorting it newest-first would bury exactly
@@ -803,7 +761,7 @@ describe("adminFoodbanksList", () => {
     // MUTANT KILLED (run, not imagined): `const desc = active && direction
     // === "desc"` -> `const desc = direction === "desc"`. Every inactive
     // header then inherits the active column's direction, so a list sorted
-    // Name (Desc) draws a down-arrow on all fourteen columns and the admin
+    // Name (Desc) draws a down-arrow on all thirteen columns and the admin
     // can no longer see which one the rows are actually ordered by. The
     // ascending half of this test cannot catch it -- with direction "asc" the
     // mutant and the original agree -- so the inactive column has to be
@@ -846,14 +804,14 @@ describe("adminFoodbanksList", () => {
 
     const { ctx } = await getList("/admin/foodbanks/");
 
-    expect(cells(ctx, 0)[7]).toBe("12");
+    expect(cells(ctx, 0)[6]).toBe("12");
   });
 
   it("shows a food bank with no recent hits as 0, not blank", async () => {
     seedFoodbank({ id: 1 });
     const { ctx } = await getList("/admin/foodbanks/");
 
-    expect(cells(ctx, 0)[7]).toBe("0");
+    expect(cells(ctx, 0)[6]).toBe("0");
   });
 
   // foodbanks.html:56 `{{ foodbank.hits_last_28_days|intcomma }}`.
@@ -861,7 +819,7 @@ describe("adminFoodbanksList", () => {
     seedFoodbank({ id: 1 });
     insert("foodbankhit", { foodbank_id: 1, day: "2026-09-01", hits: 1234567 });
 
-    expect(cells((await getList("/admin/foodbanks/")).ctx, 0)[7]).toBe("1,234,567");
+    expect(cells((await getList("/admin/foodbanks/")).ctx, 0)[6]).toBe("1,234,567");
   });
 
   // dateCell: Django's default DATETIME_FORMAT on the first line, a timesince
@@ -871,7 +829,7 @@ describe("adminFoodbanksList", () => {
   it("renders a date cell as Django's DATETIME_FORMAT plus a timesince line", async () => {
     seedFoodbank({ id: 1, last_need: "2026-09-02 15:34:00" });
 
-    expect(cells((await getList("/admin/foodbanks/")).ctx, 0)[9]).toBe(
+    expect(cells((await getList("/admin/foodbanks/")).ctx, 0)[8]).toBe(
       'Sept. 2, 2026, 3:34 p.m.<br><span class="is-size-7">2 days, 20 hours ago</span>',
     );
   });
@@ -879,7 +837,7 @@ describe("adminFoodbanksList", () => {
   it("leaves a null date cell completely empty, not '' ago", async () => {
     seedFoodbank({ id: 1, last_order: null });
 
-    expect(cells((await getList("/admin/foodbanks/")).ctx, 0)[8]).toBe("");
+    expect(cells((await getList("/admin/foodbanks/")).ctx, 0)[7]).toBe("");
   });
 
   // Cells go through the template as `| safe` (admin/list.njk's `{{ cell |
@@ -906,17 +864,15 @@ describe("adminFoodbanksList", () => {
     expect(cells((await getList("/admin/foodbanks/")).ctx, 0)[0]).toBe('<a href="/admin/foodbank/x" onmouseover="alert(1)/">Odd</a>');
   });
 
-  // Live counts of OPEN rows from foodbank_full (0028): the closed location
-  // is not counted, and no donation points reads 0.
-  it("counts the food bank's open locations and donation points", async () => {
+  // Live counts from foodbank_full (0028), and no donation points reads 0.
+  it("counts the food bank's locations and donation points", async () => {
     seedFoodbank({ id: 1 });
     seedLocation({ id: 1, slug: "a", name: "A" });
     seedLocation({ id: 2, slug: "b", name: "B" });
-    seedLocation({ id: 3, slug: "c", name: "C", is_closed: 1 });
 
     const rendered = cells((await getList("/admin/foodbanks/")).ctx, 0);
-    expect(rendered[4]).toBe("2");
-    expect(rendered[5]).toBe("0");
+    expect(rendered[3]).toBe("2");
+    expect(rendered[4]).toBe("0");
   });
 
   it("names the New button and points at the CSV export", async () => {
@@ -934,7 +890,7 @@ describe("adminFoodbanksList", () => {
   });
 
   describe("pagination", () => {
-    // 101 open rows over a PAGE_SIZE of 100, so page 2 is a real page with a
+    // 101 rows over a PAGE_SIZE of 100, so page 2 is a real page with a
     // real row on it. Page 1 must NOT contain that row: a LIMIT without its
     // OFFSET renders the first 100 rows on every page, and every "page 2
     // works" test that only checks the status code passes anyway.
@@ -943,7 +899,6 @@ describe("adminFoodbanksList", () => {
         const n = String(i).padStart(3, "0");
         seedFoodbank({ id: i, name: `FB ${n}`, slug: `fb-${n}`, edited: `2026-01-01 00:00:${n.slice(1)}` });
       }
-      seedFoodbank({ id: 999, name: "Closed Bank", slug: "closed-bank", is_closed: 1 });
     });
 
     it("fills page one and reports that there is more", async () => {
@@ -1002,25 +957,23 @@ describe("adminFoodbanksList", () => {
 // /admin/foodbanks/csv/
 // ===========================================================================
 describe("adminFoodbanksCsv", () => {
-  // THE divergence from the list page above, and the one an export is most
-  // likely to lose in a refactor that "shares the query": views.py:326-337
-  // exports ALL food banks, closed included.
-  it("exports closed food banks too, unlike the list page", async () => {
-    seedFoodbank({ id: 1, name: "Open Bank", slug: "open-bank", created: "2026-01-02 00:00:00" });
-    seedFoodbank({ id: 2, name: "Closed Bank", slug: "closed-bank", is_closed: 1, created: "2026-01-03 00:00:00" });
+  // views.py:326-337 exports every food bank, ordered created DESC (:329).
+  it("exports every food bank, newest first", async () => {
+    seedFoodbank({ id: 1, name: "Older Bank", slug: "older-bank", created: "2026-01-02 00:00:00" });
+    seedFoodbank({ id: 2, name: "Newer Bank", slug: "newer-bank", created: "2026-01-03 00:00:00" });
 
     const body = await (await fetchPath("/admin/foodbanks/csv/")).text();
     const lines = csvLines(body);
 
     expect(lines).toHaveLength(3);
-    // Ordered created DESC (views.py:329), so the newer row is first.
-    expect(lines[1]).toContain("Closed Bank");
-    expect(lines[2]).toContain("Open Bank");
+    expect(lines[1]).toContain("Newer Bank");
+    expect(lines[2]).toContain("Older Bank");
   });
 
-  // A frozen column contract: real people paste this into spreadsheets, so a
-  // reordering is a silent break in someone else's workbook.
-  it("writes Django's twelve columns in Django's order", async () => {
+  // A column contract: real people paste this into spreadsheets, so a
+  // reordering is a silent break in someone else's workbook. Django's twelve
+  // columns, less `closed` (food banks are deleted rather than closed now).
+  it("writes Django's columns in Django's order, without closed", async () => {
     seedFoodbank({
       id: 1,
       name: "Open Bank",
@@ -1040,21 +993,11 @@ describe("adminFoodbanksCsv", () => {
     const lines = csvLines(await (await fetchPath("/admin/foodbanks/csv/")).text());
 
     expect(lines[0]).toBe(
-      "name,postcode,charity_number,country,last_order,last_need,no_locations,network,closed,url,created,modified",
+      "name,postcode,charity_number,country,last_order,last_need,no_locations,network,url,created,modified",
     );
     expect(lines[1]).toBe(
-      "Open Bank,SW1A 1AA,1188404,England,2026-08-01 00:00:00,2026-08-02 00:00:00,3,Trussell,False,https://example.org/,2026-01-02 00:00:00,2026-01-04 00:00:00",
+      "Open Bank,SW1A 1AA,1188404,England,2026-08-01 00:00:00,2026-08-02 00:00:00,3,Trussell,https://example.org/,2026-01-02 00:00:00,2026-01-04 00:00:00",
     );
-  });
-
-  // mapFoodbankRow coerces is_closed to a JS boolean and formatCsvRow writes a
-  // boolean as "True"/"False" -- which is what Python's csv writer produced
-  // for a Django BooleanField. Losing the coercion would write 1/0 instead and
-  // silently change the export's meaning.
-  it("writes the closed flag as Python's True/False", async () => {
-    seedFoodbank({ id: 1, name: "Closed Bank", slug: "closed-bank", is_closed: 1 });
-
-    expect(csvLines(await (await fetchPath("/admin/foodbanks/csv/")).text())[1]).toContain(",True,");
   });
 
   it("quotes a value containing a comma", async () => {
@@ -1084,7 +1027,7 @@ describe("adminFoodbanksCsv", () => {
 // /admin/foodbanks/next/ -- the check page's "Next" button.
 // ===========================================================================
 describe("adminFoodbanksNext", () => {
-  it("sends the admin to the open food bank edited longest ago", async () => {
+  it("sends the admin to the food bank edited longest ago", async () => {
     seedFoodbank({ id: 1, name: "Recent", slug: "recent", edited: "2026-09-01 00:00:00" });
     seedFoodbank({ id: 2, name: "Stale", slug: "stale", edited: "2024-01-01 00:00:00" });
 
@@ -1092,16 +1035,6 @@ describe("adminFoodbanksNext", () => {
 
     expect(res.status).toBe(302);
     expect(res.headers.get("Location")).toBe("/admin/foodbank/stale/");
-  });
-
-  // The queue is a queue of work to do, and a closed food bank has none. Its
-  // `edited` is usually ancient, so a missing filter would park the Next
-  // button on the same dead row forever.
-  it("skips closed food banks however stale they are", async () => {
-    seedFoodbank({ id: 1, name: "Ancient Closed", slug: "ancient-closed", is_closed: 1, edited: "2019-01-01 00:00:00" });
-    seedFoodbank({ id: 2, name: "Open", slug: "open", edited: "2026-01-01 00:00:00" });
-
-    expect((await fetchPath("/admin/foodbanks/next/")).headers.get("Location")).toBe("/admin/foodbank/open/");
   });
 
   // views.py:361-366's own fallback. Only reachable with an empty table, which
@@ -1172,24 +1105,6 @@ describe("adminLocationsList", () => {
     });
   });
 
-  // locations.html:51's bare `{{ location.is_closed }}` on a BooleanField:
-  // Django stringifies the Python bool, so this column genuinely reads
-  // True/False rather than a tick. Both branches asserted, because a cell that
-  // always says "False" passes a test that only seeds open locations.
-  it("prints the closed flag as Django's stringified bool, both ways", async () => {
-    seedFoodbank({ id: 1, name: "FB", slug: "fb" });
-    seedLocation({ id: 1, name: "Open Loc", slug: "open-loc", is_closed: 0 });
-    seedLocation({ id: 2, name: "Shut Loc", slug: "shut-loc", is_closed: 1 });
-
-    const { ctx } = await getList("/admin/locations/?sort=name");
-
-    expect(column(ctx, 8)).toEqual(["False", "True"]); // "Open Loc" < "Shut Loc", so the closed one is second
-    expect(column(ctx, 1)).toEqual([
-      '<a href="/admin/foodbank/fb/location/open-loc/edit/">Open Loc</a>',
-      '<a href="/admin/foodbank/fb/location/shut-loc/edit/">Shut Loc</a>',
-    ]);
-  });
-
   it("joins address and postcode into one cell, dropping whichever is missing", async () => {
     seedFoodbank({ id: 1, name: "FB", slug: "fb" });
     seedLocation({ id: 1, name: "Both", slug: "both", address: "1 High St", postcode: "SP1 1AA" });
@@ -1246,9 +1161,9 @@ describe("adminLocationsList", () => {
     seedLocation({ id: 1, modified: "2026-09-02 15:34:00", edited: null });
 
     const rendered = cells((await getList("/admin/locations/")).ctx, 0);
-    expect(rendered[9]).toBe("Sept. 2, 2026, 3:34 p.m.");
-    expect(rendered[9]).not.toContain("ago");
-    expect(rendered[10]).toBe("");
+    expect(rendered[8]).toBe("Sept. 2, 2026, 3:34 p.m.");
+    expect(rendered[8]).not.toContain("ago");
+    expect(rendered[9]).toBe("");
   });
 
   it("lists no New button and no CSV export", async () => {
@@ -1338,15 +1253,6 @@ describe("adminDonationPointsList", () => {
     expect(column(ctx, 4)).toEqual(["STORE-1", ""]);
   });
 
-  it("prints the closed flag as Django's stringified bool", async () => {
-    seedFoodbank({ id: 1, name: "FB", slug: "fb" });
-    seedDonationPoint({ id: 1, name: "Open DP", slug: "open-dp", is_closed: 0 });
-    seedDonationPoint({ id: 2, name: "Shut DP", slug: "shut-dp", is_closed: 1 });
-
-    // "Open DP" sorts before "Shut DP", so the closed one is the second row.
-    expect(column((await getList("/admin/donationpoints/?sort=name")).ctx, 7)).toEqual(["False", "True"]);
-  });
-
   it("offers donationpoints.html's three sort keys in both directions", async () => {
     seedFoodbank({ id: 1, name: "FB", slug: "fb" });
     seedDonationPoint({ id: 1 });
@@ -1356,19 +1262,6 @@ describe("adminDonationPointsList", () => {
     expect(ctx.section).toBe("donationpoints");
     expect(ctx.sort_options?.map((o) => o.value)).toEqual(["name", "-name", "foodbank_name", "-foodbank_name", "edited", "-edited"]);
     expect(ctx.sort_options?.[0]).toEqual({ value: "name", label: "Name", selected: true });
-  });
-
-  // The page is unfiltered: a closed donation point still appears (Django's
-  // donationpoints() has no exclude()). Seeded so that adding a filter here
-  // "for tidiness" fails rather than quietly hiding rows an admin needs to
-  // find in order to reopen them.
-  it("includes closed donation points", async () => {
-    seedFoodbank({ id: 1, name: "FB", slug: "fb" });
-    seedDonationPoint({ id: 1, name: "Shut DP", slug: "shut-dp", is_closed: 1 });
-
-    const { ctx } = await getList("/admin/donationpoints/");
-    expect(ctx.total).toBe(1);
-    expect(ctx.rows).toHaveLength(1);
   });
 });
 
@@ -2344,14 +2237,6 @@ describe("adminFoodbanksWithoutNeedList", () => {
     expect(cells((await getList("/admin/foodbanks/without_need/")).ctx, 0)[1]).toContain("abcdef0");
   });
 
-  it("includes closed food banks, unlike /admin/foodbanks/", async () => {
-    seedFoodbank({ id: 1, name: "Closed Bank", slug: "closed-bank", is_closed: 1 });
-
-    const { ctx } = await getList("/admin/foodbanks/without_need/");
-    expect(ctx.total).toBe(1);
-    expect(ctx.rows).toHaveLength(1);
-  });
-
   it("is a two-column page with no buttons of its own", async () => {
     seedFoodbank({ id: 1 });
     const { ctx } = await getList("/admin/foodbanks/without_need/");
@@ -2512,12 +2397,11 @@ describe("adminNeedsList", () => {
 // ===========================================================================
 describe("every list page pages and counts its own table", () => {
   function seedEveryTable(): void {
-    // 2 open + 1 closed: /admin/foodbanks/ excludes the closed one and
-    // /admin/foodbanks/without_need/ does not, so the two pages must disagree
-    // (2 vs 3) over the same table.
+    // /admin/foodbanks/ and /admin/foodbanks/without_need/ both list every
+    // food bank, so they agree (3) over the same table.
     seedFoodbank({ id: 1, name: "FB One", slug: "fb-one" });
     seedFoodbank({ id: 2, name: "FB Two", slug: "fb-two" });
-    seedFoodbank({ id: 3, name: "FB Closed", slug: "fb-closed", is_closed: 1 });
+    seedFoodbank({ id: 3, name: "FB Three", slug: "fb-three" });
     for (let i = 1; i <= 4; i++) seedLocation({ id: i, foodbank_id: 1, name: `Loc ${i}`, slug: `loc-${i}` });
     for (let i = 1; i <= 5; i++) seedDonationPoint({ id: i, foodbank_id: 1, name: `DP ${i}`, slug: `dp-${i}` });
     for (let i = 1; i <= 6; i++) {
@@ -2555,7 +2439,7 @@ describe("every list page pages and counts its own table", () => {
   }
 
   it.each([
-    ["/admin/foodbanks/", 2],
+    ["/admin/foodbanks/", 3],
     ["/admin/locations/", 4],
     ["/admin/donationpoints/", 5],
     ["/admin/needs/", 6],

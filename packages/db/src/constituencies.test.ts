@@ -20,8 +20,8 @@ import type { Session } from "./types";
 // `constituency` endpoints.
 //
 // WHY A REAL DATABASE, AND NOT A MOCK. This module is nothing but SQL. Every
-// way it can be wrong is silent: a dropped `is_closed = 0` returns closed food
-// banks to the constituency page, a lost `ORDER BY name` shuffles the index
+// way it can be wrong is silent: a dropped constituency predicate returns the
+// whole country's food banks to the constituency page, a lost `ORDER BY name` shuffles the index
 // page, an INNER JOIN in place of the view's LEFT JOIN loses orphaned
 // locations, a widened SELECT drags 650 boundary_geojson blobs across the wire.
 // None of those raise, none of them log, and every one of them renders a page
@@ -62,9 +62,7 @@ import type { Session } from "./types";
 // `mp_parl_id` dropped from getConstituencyBySlugNarrow's select list and from
 // LOCATION_COLUMNS_NARROW, `mp_display_name` aliased off `mp`, `id` aliased off
 // `mp_parl_id`, `latitude`/`longitude` transposed, `boundary_geojson` added to
-// both narrow lists; `AND is_closed = 0` deleted from the food-bank statement
-// and from the location statement one at a time, and inverted to `= 1`;
-// `foodbanklocation_full` reverted to the base table and its LEFT JOIN turned
+// both narrow lists; `foodbanklocation_full` reverted to the base table and its LEFT JOIN turned
 // INNER in 0019 itself; the location statement re-scoped through its parent's
 // constituency, and its bound id replaced with a literal; the two batch results
 // swapped; an `ORDER BY name` added to the food-bank statement, the location
@@ -82,11 +80,12 @@ import type { Session } from "./types";
 // `ORDER BY name` widened to `ORDER BY country, name` (no fixture held a
 // country whose grouping disagreed with the name order).
 //
-// Two mutants survive and are EQUIVALENT, not holes: `is_closed = 0` rewritten
-// to `is_closed != 1`, and `slug = ?` to `slug IS ?` -- `is_closed` and `slug`
-// are both NOT NULL (0001_core.sql:37, :70, :131), so neither rewrite can
-// change a row's fate. Writing a case for either would pin the schema, not the
-// query.
+// One mutant survives and is EQUIVALENT, not a hole: `slug = ?` rewritten to
+// `slug IS ?` -- `slug` is NOT NULL (0001_core.sql:131), so the rewrite cannot
+// change a row's fate. Writing a case for it would pin the schema, not the
+// query. (The run above was made while food banks and locations still had an
+// is_closed column; the `is_closed = 0` mutants it killed went with the
+// column in 0030.)
 
 
 // ===========================================================================
@@ -218,27 +217,26 @@ interface FoodbankSeed {
   name: string;
   slug: string;
   constituencyId: number | null;
-  isClosed?: number;
   isSchool?: number | null;
   charityJustFoodbank?: number;
 }
 
 // Fills in the sixteen NOT NULL columns nothing in this module filters on, so
-// each call site can say only what it is actually about. The three that DO
-// matter -- parliamentary_constituency_id, is_closed and the boolean columns
+// each call site can say only what it is actually about. The ones that DO
+// matter -- parliamentary_constituency_id and the boolean columns
 // coerceBooleans touches -- are always explicit.
 function seedFoodbank(f: FoodbankSeed): void {
   db.prepare(
     `INSERT INTO foodbank
        (id, uuid, name, slug, address, postcode, country, lat_lng, latitude, longitude,
         charity_just_foodbank, contact_email, url, shopping_list_url, facebook_page,
-        phone_number, latest_need_id, address_is_administrative, is_closed, is_school,
+        phone_number, latest_need_id, address_is_administrative, is_school,
         place_has_photo, days_between_needs,
         parliamentary_constituency_id,
         created, modified, edited)
      VALUES (?, ?, ?, ?, 'Unit 1\r\nSomewhere', 'SP2 9DY', 'England', '51.0688,-1.7945', 51.0688, -1.7945,
         ?, ?, ?, ?, 'https://www.facebook.com/example',
-        '01722 349556', 12345, 0, ?, ?,
+        '01722 349556', 12345, 0, ?,
         NULL, 7,
         ?,
         '2024-07-04 12:00:00.000000', '2026-09-05 19:28:08.853000', '2026-09-05 19:28:08.853000')`,
@@ -251,7 +249,6 @@ function seedFoodbank(f: FoodbankSeed): void {
     `info@${f.slug}.foodbank.org.uk`,
     `https://${f.slug}.foodbank.org.uk/`,
     `https://${f.slug}.foodbank.org.uk/give-help/donate-food/`,
-    f.isClosed ?? 0,
     f.isSchool === undefined ? null : f.isSchool,
     f.constituencyId,
   );
@@ -263,7 +260,6 @@ interface LocationSeed {
   name: string;
   slug: string;
   constituencyId: number | null;
-  isClosed?: number;
   isDonationPoint?: number | null;
   isMobile?: number | null;
   placeHasPhoto?: number | null;
@@ -274,11 +270,10 @@ function seedLocation(l: LocationSeed): void {
   db.prepare(
     `INSERT INTO foodbanklocation
        (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng, latitude, longitude,
-        place_id, place_has_photo, parliamentary_constituency_id, is_closed, is_donation_point, is_mobile, boundary_geojson,
+        place_id, place_has_photo, parliamentary_constituency_id, is_donation_point, is_mobile, boundary_geojson,
         phone_number, email, modified, edited)
      VALUES (?, ?, ?, ?, ?, 'Pembroke Road', 'SP2 9DY', 'England', '51.0812,-1.8231', 51.0812, -1.8231,
-        'ChIJVXealLU_xkcRja_At0z9AGY', ?, ?,
-        ?, ?, ?, ?,
+        'ChIJVXealLU_xkcRja_At0z9AGY', ?, ?, ?, ?, ?,
         NULL, NULL, '2026-09-05 19:28:08.853000', NULL)`,
   ).run(
     l.id,
@@ -288,7 +283,6 @@ function seedLocation(l: LocationSeed): void {
     l.slug,
     l.placeHasPhoto === undefined ? null : l.placeHasPhoto,
     l.constituencyId,
-    l.isClosed ?? 0,
     l.isDonationPoint === undefined ? null : l.isDonationPoint,
     l.isMobile === undefined ? null : l.isMobile,
     l.boundaryGeojson === undefined ? null : l.boundaryGeojson,
@@ -422,7 +416,7 @@ describe("getAllConstituencySlugs", () => {
     expect(log.executed[0]!.sql).not.toContain("boundary_geojson");
   });
 
-  // Both sitemaps list every constituency, open or closed, named or not --
+  // Both sitemaps list every constituency, named or not --
   // there is no filter here and a row with a NULL name still has a URL.
   it("includes a constituency whose name is NULL", async () => {
     seedConstituency({ id: 1, name: null, slug: "unnamed" });
@@ -812,8 +806,9 @@ describe("getConstituencyBySlugNarrow", () => {
 // getFoodbanksForConstituency
 // ===========================================================================
 // `ParliamentaryConstituency.foodbanks()` (givefood/models/political.py:100-137)
-// via foodbank_obj() / location_obj(), both of which filter
-// `parliamentary_constituency = self, is_closed = False`. Two independent
+// via foodbank_obj() / location_obj(), both of which filtered
+// `parliamentary_constituency = self, is_closed = False`; the closed half went
+// with the column in 0030, leaving the constituency predicate. Two independent
 // SELECTs against two tables, returned as two raw lists -- frozen bug B3
 // (PLAN.md §7.3) lives in the CALLER, which does not check which list an entry
 // came from, so this function must keep them separable and must not sort or
@@ -844,34 +839,30 @@ describe("getFoodbanksForConstituency", () => {
 
   // The filter, seeded so that a predicate which did nothing would still fail.
   // Every excluded row here is one a broken WHERE would put on a live page:
-  // a closed food bank the public would be sent to, and another
-  // constituency's food banks appearing under this MP's name.
-  it("returns open food banks in this constituency and excludes closed, foreign and unassigned ones", async () => {
-    seedFoodbank({ id: 10, name: "Bedford Foodbank", slug: "bedford", constituencyId: MID_BEDS_ID, isClosed: 0 });
-    seedFoodbank({ id: 11, name: "Ampthill Foodbank", slug: "ampthill", constituencyId: MID_BEDS_ID, isClosed: 1 });
-    seedFoodbank({ id: 12, name: "Northwich Foodbank", slug: "northwich", constituencyId: OTHER_ID, isClosed: 0 });
-    seedFoodbank({ id: 13, name: "Unplaced Foodbank", slug: "unplaced", constituencyId: null, isClosed: 0 });
+  // another constituency's food banks appearing under this MP's name, or an
+  // unassigned one appearing under every MP's.
+  it("returns food banks in this constituency and excludes foreign and unassigned ones", async () => {
+    seedFoodbank({ id: 10, name: "Bedford Foodbank", slug: "bedford", constituencyId: MID_BEDS_ID });
+    seedFoodbank({ id: 11, name: "Ampthill Foodbank", slug: "ampthill", constituencyId: MID_BEDS_ID });
+    seedFoodbank({ id: 12, name: "Northwich Foodbank", slug: "northwich", constituencyId: OTHER_ID });
+    seedFoodbank({ id: 13, name: "Unplaced Foodbank", slug: "unplaced", constituencyId: null });
 
     const { foodbanks } = await getFoodbanksForConstituency(session, MID_BEDS_ID);
 
-    expect(foodbanks.map((f) => f.slug)).toEqual(["bedford"]);
+    expect(foodbanks.map((f) => f.slug)).toEqual(["bedford", "ampthill"]);
   });
 
-  // The location half of the same filter. `is_closed` is the one cached
-  // Foodbank field 0019 deliberately KEPT on the child table, so this
-  // predicate reads the LOCATION's own column -- a closed location under an
-  // open food bank is excluded, matching Django's
-  // `FoodbankLocation.objects.filter(..., is_closed = False)`.
-  it("returns open locations in this constituency and excludes closed and foreign ones", async () => {
+  // The location half of the same filter.
+  it("returns locations in this constituency and excludes foreign and unassigned ones", async () => {
     seedFoodbank({ id: 10, name: "Bedford Foodbank", slug: "bedford", constituencyId: MID_BEDS_ID });
-    seedLocation({ id: 20, foodbankId: 10, name: "Ampthill Centre", slug: "ampthill-centre", constituencyId: MID_BEDS_ID, isClosed: 0 });
-    seedLocation({ id: 21, foodbankId: 10, name: "Flitwick Centre", slug: "flitwick-centre", constituencyId: MID_BEDS_ID, isClosed: 1 });
-    seedLocation({ id: 22, foodbankId: 10, name: "Northwich Centre", slug: "northwich-centre", constituencyId: OTHER_ID, isClosed: 0 });
-    seedLocation({ id: 23, foodbankId: 10, name: "Unplaced Centre", slug: "unplaced-centre", constituencyId: null, isClosed: 0 });
+    seedLocation({ id: 20, foodbankId: 10, name: "Ampthill Centre", slug: "ampthill-centre", constituencyId: MID_BEDS_ID });
+    seedLocation({ id: 21, foodbankId: 10, name: "Flitwick Centre", slug: "flitwick-centre", constituencyId: MID_BEDS_ID });
+    seedLocation({ id: 22, foodbankId: 10, name: "Northwich Centre", slug: "northwich-centre", constituencyId: OTHER_ID });
+    seedLocation({ id: 23, foodbankId: 10, name: "Unplaced Centre", slug: "unplaced-centre", constituencyId: null });
 
     const { locations } = await getFoodbanksForConstituency(session, MID_BEDS_ID);
 
-    expect(locations.map((l) => l.slug)).toEqual(["ampthill-centre"]);
+    expect(locations.map((l) => l.slug)).toEqual(["ampthill-centre", "flitwick-centre"]);
   });
 
   // THE JOIN-DIRECTION CASE. A location's constituency is its OWN column, not
@@ -995,7 +986,7 @@ describe("getFoodbanksForConstituency", () => {
   // production despite the model declaring them NOT NULL (0001_core.sql:73),
   // and NULL must survive as null rather than collapsing to false: "we do not
   // know" is not "no".
-  it("coerces the four location boolean columns and preserves their NULLs", async () => {
+  it("coerces the three location boolean columns and preserves their NULLs", async () => {
     seedFoodbank({ id: 10, name: "Bedford Foodbank", slug: "bedford", constituencyId: MID_BEDS_ID });
     seedLocation({
       id: 20,
@@ -1003,7 +994,6 @@ describe("getFoodbanksForConstituency", () => {
       name: "Ampthill Centre",
       slug: "ampthill-centre",
       constituencyId: MID_BEDS_ID,
-      isClosed: 0,
       isDonationPoint: 1,
       isMobile: null,
       placeHasPhoto: null,
@@ -1011,7 +1001,6 @@ describe("getFoodbanksForConstituency", () => {
 
     const { locations } = await getFoodbanksForConstituency(session, MID_BEDS_ID);
 
-    expect(locations[0]!.is_closed).toBe(false);
     expect(locations[0]!.is_donation_point).toBe(true);
     expect(locations[0]!.is_mobile).toBeNull();
     expect(locations[0]!.place_has_photo).toBeNull();
@@ -1024,7 +1013,6 @@ describe("getFoodbanksForConstituency", () => {
 
     const { foodbanks } = await getFoodbanksForConstituency(session, MID_BEDS_ID);
 
-    expect(foodbanks[0]!.is_closed).toBe(false);
     expect(foodbanks[0]!.charity_just_foodbank).toBe(true);
     expect(foodbanks[0]!.address_is_administrative).toBe(false);
     expect(foodbanks[0]!.is_school).toBeNull();

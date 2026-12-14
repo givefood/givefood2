@@ -124,7 +124,7 @@ CREATE TABLE foodbank (
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
-  is_closed INTEGER NOT NULL, is_school INTEGER,
+  is_school INTEGER,
   days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT, last_need TEXT, last_rfi TEXT, last_crawl TEXT,
@@ -341,7 +341,6 @@ function seed(overrides: Record<string, string | number | null> = {}): void {
     contact_email: "info@salisburyfoodbank.org.uk",
     phone_number: "01722349556",
     address_is_administrative: 0,
-    is_closed: 0,
     days_between_needs: 14,
     parliamentary_constituency_slug: "salisbury",
     // latest_need_id stays NULL: this route never reads the need, and NULL is
@@ -513,7 +512,7 @@ describe("GET", () => {
     const { html } = await request("GET");
 
     for (const field of URL_FIELDS) expect(html).toContain(`id="id_${field}"`);
-    for (const other of ["name", "address", "postcode", "notes", "place_id", "contact_email", "phone_number", "is_closed"]) {
+    for (const other of ["name", "address", "postcode", "notes", "place_id", "contact_email", "phone_number", "is_school"]) {
       expect(html).not.toContain(`id="id_${other}"`);
     }
   });

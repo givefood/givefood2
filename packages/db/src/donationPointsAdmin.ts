@@ -127,10 +127,10 @@ export async function upsertDonationPoint(session: Session, params: UpsertDonati
         `INSERT INTO foodbankdonationpoint
            (uuid, foodbank_id,
             name, slug, address, postcode, country, lat_lng, latitude, longitude,
-            is_closed, in_store_only, phone_number, url, opening_hours, wheelchair_accessible,
+            in_store_only, phone_number, url, opening_hours, wheelchair_accessible,
             company, company_slug, store_id, notes, place_id, plus_code_global, plus_code_compound,
             parliamentary_constituency_id, modified, edited)
-         VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         crypto.randomUUID().replace(/-/g, ""),

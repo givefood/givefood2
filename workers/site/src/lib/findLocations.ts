@@ -46,11 +46,11 @@ export interface LocationSearchResult {
   contact_email: string;
   facebook_page: string | null;
   latest_need_change_text: string;
-  // NULLABLE (github #13). An open food bank with no published need is an
+  // NULLABLE (github #13). A food bank with no published need is an
   // ordinary state the admin creates -- adding a food bank before its first
   // need, or unpublishing its only one -- and it is a candidate for these
-  // searches like any other, because getOpenFoodbankCoordinates filters on
-  // is_closed alone.
+  // searches like any other, because getOpenFoodbankCoordinates does not
+  // filter on needs.
   latest_need_id: number | null;
 }
 

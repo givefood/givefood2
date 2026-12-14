@@ -213,16 +213,16 @@ beforeEach(() => {
 // UNIQUE indexes, so name and slug have to differ per row.
 function seedFoodbank(
   id: number,
-  fields: { uuid: string; name: string; slug: string; isClosed?: number; altName?: string | null },
+  fields: { uuid: string; name: string; slug: string; altName?: string | null },
 ): void {
   db.prepare(
     "INSERT INTO foodbank (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng, " +
       "charity_just_foodbank, contact_email, url, shopping_list_url, address_is_administrative, " +
-      "is_closed, days_between_needs, created, modified) " +
+      "days_between_needs, created, modified) " +
       "VALUES (?, ?, ?, ?, ?, '1 High St', 'SP1 1AA', 'England', '51.0688,-1.7945', " +
       "0, 'info@example.org', 'https://example.org/', 'https://example.org/list/', 0, " +
-      "?, 14, '2020-01-01 00:00:00.000000', '2026-09-05 19:28:08.853000')",
-  ).run(id, fields.uuid, fields.name, fields.altName ?? null, fields.slug, fields.isClosed ?? 0);
+      "14, '2020-01-01 00:00:00.000000', '2026-09-05 19:28:08.853000')",
+  ).run(id, fields.uuid, fields.name, fields.altName ?? null, fields.slug);
 }
 
 function seedWebPush(row: {
@@ -365,19 +365,6 @@ describe("getFoodbankNotifyTarget", () => {
     // unreachable: deleting it is an equivalent mutation, and the harness
     // below models D1's null rather than node:sqlite's undefined precisely so
     // this file does not pretend otherwise.
-  });
-
-  it("returns a CLOSED food bank as readily as an open one", async () => {
-    // There is no `is_closed = 0` predicate, and there must not be. Django
-    // reaches this row by dereferencing `need.foodbank` -- a plain FK, filtered
-    // by nothing -- so a closed food bank that still publishes a need still
-    // notifies its subscribers. Adding the filter that most other queries in
-    // this package carry would make this return null, and the consumers treat
-    // null as "abandon the page": the notification would vanish with an error
-    // line and no other trace.
-    seedFoodbank(CLOSED_FB, { uuid: "99998888777766665555444433332222", name: "Closed Place", slug: "closed-place", isClosed: 1 });
-
-    expect(plain(await getFoodbankNotifyTarget(session, CLOSED_FB))).toMatchObject({ name: "Closed Place" });
   });
 
   it("returns the raw `name` column, not full_name() and not alt_name", async () => {

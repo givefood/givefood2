@@ -419,8 +419,8 @@ export async function adminNeedTranslations(c: Context<AppEnv>): Promise<Respons
 // published -- see needAdmin.ts's updateNeedRawFields. `foodbank` is a
 // slug text input here rather than Django's 1000+-row `<select>` (its
 // ModelChoiceField has no scoping at all, `Foodbank.objects.filter()` --
-// every food bank, open or closed) -- the same substitution needNew.ts's
-// create half already made, now backed by the same datalist of open food
+// every food bank) -- the same substitution needNew.ts's
+// create half already made, now backed by the same datalist of food
 // banks (needNew.ts:34-42's reasoning applies verbatim here).
 //
 // Re-render helper, mirroring needNew.ts's renderForm: an invalid submit

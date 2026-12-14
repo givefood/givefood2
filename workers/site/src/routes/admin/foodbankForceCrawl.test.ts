@@ -72,7 +72,7 @@ import { accessEnv, adminAccessHeaders, ACCESS_JWT_HEADER, signAccessJwt } from 
 // The foodbank table is the subset of migrations/0001_core.sql:10-46 these
 // handlers read (plus the columns getFoodbankBySlug's `SELECT *` maps),
 // rather than all 80: an unused column here would be noise, and the ones that
-// matter -- rss_url, charity_number, country, is_closed -- are the guards
+// matter -- rss_url, charity_number, country -- are the guards
 // every silent no-op below turns on. latest_need_id is present but always
 // NULL: nothing here reads the need. That no longer spares the fixture the
 // foodbankchange table -- since github #51 getFoodbankBySlug batches that
@@ -89,7 +89,7 @@ CREATE TABLE foodbank (
   rss_url TEXT, news_url TEXT,
   facebook_page TEXT,
   charity_number TEXT,
-  is_closed INTEGER NOT NULL,
+  
   latest_need_id INTEGER
 );
 
@@ -188,7 +188,6 @@ interface FoodbankFixture {
   news_url: string | null;
   facebook_page: string | null;
   charity_number: string | null;
-  is_closed: number;
 }
 
 const SALISBURY: FoodbankFixture = {
@@ -202,7 +201,6 @@ const SALISBURY: FoodbankFixture = {
   news_url: null,
   facebook_page: "salisburyfoodbank",
   charity_number: "1130190",
-  is_closed: 0,
 };
 
 // News page but no feed. The template renders the Force Article Crawl button
@@ -229,7 +227,6 @@ const CARDIFF: FoodbankFixture = { ...SALISBURY, id: 5, name: "Cardiff", slug: "
 // page DOES render this row's Force Charity Crawl button.
 const ISLE_OF_MAN: FoodbankFixture = { ...SALISBURY, id: 6, name: "Isle of Man", slug: "isle-of-man", country: "Isle of Man", charity_number: "1234" };
 const UNREGISTERED: FoodbankFixture = { ...SALISBURY, id: 7, name: "Unregistered", slug: "unregistered", charity_number: null };
-const CLOSED: FoodbankFixture = { ...SALISBURY, id: 8, name: "Closed Down", slug: "closed-down", is_closed: 1 };
 
 const QUEUE_NAMES = ["RENDER_Q", "ARTICLES_Q", "CHARITY_EW_Q", "CHARITY_SCOTLAND_Q", "CHARITY_NI_Q"] as const;
 type QueueName = (typeof QUEUE_NAMES)[number];
@@ -264,8 +261,8 @@ function crawlSets(): CrawlSetRow[] {
 
 function seed(fb: FoodbankFixture): void {
   db.prepare(
-    `INSERT INTO foodbank (id, uuid, name, slug, country, url, shopping_list_url, rss_url, news_url, facebook_page, charity_number, is_closed, latest_need_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+    `INSERT INTO foodbank (id, uuid, name, slug, country, url, shopping_list_url, rss_url, news_url, facebook_page, charity_number, latest_need_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
   ).run(
     fb.id,
     `uuid-${fb.slug}`,
@@ -278,14 +275,13 @@ function seed(fb: FoodbankFixture): void {
     fb.news_url,
     fb.facebook_page,
     fb.charity_number,
-    fb.is_closed,
   );
 }
 
 beforeEach(() => {
   db = new DatabaseSync(":memory:");
   db.exec(SCHEMA);
-  for (const fb of [SALISBURY, SID_VALLEY, EDINBURGH, BELFAST, CARDIFF, ISLE_OF_MAN, UNREGISTERED, CLOSED]) seed(fb);
+  for (const fb of [SALISBURY, SID_VALLEY, EDINBURGH, BELFAST, CARDIFF, ISLE_OF_MAN, UNREGISTERED]) seed(fb);
 
   sent = [];
   queues = Object.fromEntries(
@@ -487,18 +483,6 @@ describe("adminFoodbankForceCheck -- the dashboard's Force Check button", () => 
       [null, 1, 1],
     ]);
     expect(sent.map((m) => (m.body as { crawlSetId: number }).crawlSetId)).toEqual([sets[0]!.id, sets[1]!.id]);
-  });
-
-  // The nightly fan-out reads getOpenFoodbanksForNeedCheck, which is
-  // `WHERE is_closed = 0`; getFoodbankBySlug has no such filter and neither
-  // does this handler (nor did Django's view). A closed food bank is still
-  // checkable by hand, which is what an admin re-opening one would want.
-  it("still fires for a closed food bank, which the nightly cron skips", async () => {
-    const res = await call("/admin/foodbank/closed-down/needcheck/");
-
-    expect(res.status).toBe(302);
-    expect(crawlSets()).toHaveLength(1);
-    expect(sent).toHaveLength(1);
   });
 
   it("404s an unknown slug without opening a crawl set", async () => {

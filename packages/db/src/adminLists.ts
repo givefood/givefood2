@@ -31,8 +31,7 @@ function totalPages(total: number, pageSize: number): number {
   return Math.max(1, Math.ceil(total / pageSize));
 }
 
-// gfadmin/views.py:234-314 foodbanks() -- `exclude(is_closed=True)`
-// matches Django's default view exactly.
+// gfadmin/views.py:234-314 foodbanks().
 //
 // Django's own sort_options (views.py:236-257) is 20 entries: 10 fields,
 // each in BOTH directions ("name" and "-name"), applied raw by
@@ -82,7 +81,7 @@ export async function getFoodbanksPage(
   const offset = (page - 1) * pageSize;
   const cutoff = new Date(Date.now() - 28 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const [countRow, result] = await Promise.all([
-    session.prepare("SELECT COUNT(*) AS n FROM foodbank WHERE is_closed = 0").first<{ n: number }>(),
+    session.prepare("SELECT COUNT(*) AS n FROM foodbank").first<{ n: number }>(),
     session
       .prepare(
         // Unqualified ORDER BY: `sort` may be a real foodbank column or the
@@ -91,7 +90,7 @@ export async function getFoodbanksPage(
         // the source table -- a `f.` prefix would work for the former but
         // is invalid SQL for the latter (it isn't a column on `f`).
         `SELECT f.*, COALESCE((SELECT SUM(hits) FROM foodbankhit WHERE foodbank_id = f.id AND day >= ?1), 0) AS hits_last_28_days
-         FROM foodbank_full f WHERE f.is_closed = 0 ORDER BY ${sort} ${direction === "desc" ? "DESC" : "ASC"} LIMIT ?2 OFFSET ?3`,
+         FROM foodbank_full f ORDER BY ${sort} ${direction === "desc" ? "DESC" : "ASC"} LIMIT ?2 OFFSET ?3`,
       )
       .bind(cutoff, pageSize, offset)
       .all(),
@@ -106,10 +105,9 @@ export async function getFoodbanksPage(
   };
 }
 
-// gfadmin/views.py:326-337 foodbanks_csv() -- ALL foodbanks (closed
-// included, unlike the list view above), sorted -created. Frozen column
-// order: name, postcode, charity_number, country, last_order, last_need,
-// no_locations, network, closed, url, created, modified.
+// gfadmin/views.py:326-337 foodbanks_csv() -- all food banks, sorted
+// -created. Column order: name, postcode, charity_number, country,
+// last_order, last_need, no_locations, network, url, created, modified.
 export async function getAllFoodbanksForCsv(session: Session): Promise<FoodbankRow[]> {
   const result = await session.prepare("SELECT * FROM foodbank_full ORDER BY created DESC").all();
   return result.results.map((r) => mapFoodbankRow(r as Record<string, unknown>));
@@ -480,8 +478,8 @@ export async function deleteSubscription(session: Session, type: "email" | "mobi
 // latest published need per food bank name, rather than a .latest() per
 // food bank"). D1/SQLite has no DISTINCT ON; ROW_NUMBER() OVER (PARTITION
 // BY ...) is the named-in-this-WP portable equivalent -- one query, same
-// result shape. `Foodbank.objects.all()` is also unbounded in Django (open
-// and closed); paginated here like every other list this phase has built.
+// result shape. `Foodbank.objects.all()` is also unbounded in Django;
+// paginated here like every other list this phase has built.
 //
 // JOINED BY foodbank_id, NOT BY NAME. The first version of this query
 // partitioned and joined on foodbankchange.foodbank_name to match Django's

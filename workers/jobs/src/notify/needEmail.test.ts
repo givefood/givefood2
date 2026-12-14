@@ -243,15 +243,15 @@ const WEST_NORFOLK = 88;
 const SALISBURY_NEED = 4211;
 const WEST_NORFOLK_NEED = 91;
 
-// `donationPoints` open donation point rows (default 3): since 0028 the
+// `donationPoints` donation point rows (default 3): since 0028 the
 // food bank's no_donation_points is a live count of them in foodbank_full.
 function seedFoodbank(seed: { id: number; slug: string; name: string; altName?: string | null; donationPoints?: number }): void {
   db.prepare(
     "INSERT INTO foodbank (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng, " +
       "charity_just_foodbank, contact_email, url, shopping_list_url, address_is_administrative, " +
-      "is_closed, days_between_needs, created, modified) " +
+      "days_between_needs, created, modified) " +
       "VALUES (?, ?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', '51.0688,-1.7945', 0, " +
-      "'info@example.org', 'https://example.org/', 'https://example.org/list/', 0, 0, 14, ?, ?)",
+      "'info@example.org', 'https://example.org/', 'https://example.org/list/', 0, 14, ?, ?)",
   ).run(
     seed.id,
     `uuid-${seed.slug}`,
@@ -263,8 +263,8 @@ function seedFoodbank(seed: { id: number; slug: string; name: string; altName?: 
   );
   for (let i = 1; i <= (seed.donationPoints ?? 3); i++) {
     db.prepare(
-      "INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode, lat_lng, is_closed, in_store_only, modified) " +
-        "VALUES (?, ?, ?, ?, ?, '2 Market Place', 'SP1 2BB', '51.06,-1.79', 0, 0, ?)",
+      "INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode, lat_lng, in_store_only, modified) " +
+        "VALUES (?, ?, ?, ?, ?, '2 Market Place', 'SP1 2BB', '51.06,-1.79', 0, ?)",
     ).run(seed.id * 100 + i, `uuid-dp-${seed.id}-${i}`, seed.id, `DP ${i}`, `dp-${i}`, DJANGO_NOW);
   }
 }

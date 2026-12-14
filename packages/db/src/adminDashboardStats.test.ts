@@ -23,14 +23,12 @@ import type { Session } from "./types";
 // MUTATION-TESTED TWICE (TESTING.md's convention: the evidence that a test is
 // load-bearing rather than decoration). The module was transpiled into a
 // scratchpad, broken 89 ways, and this file re-run against each. 74 died on
-// the first pass, including: `is_closed = 0` deleted from each of the five
-// queries that carry it, one at a time; ASC/DESC flipped on each of the four
+// the first pass, including: ASC/DESC flipped on each of the four
 // ordered queries, and each ORDER BY deleted outright; pyDatetime() reverted
 // to toISOString(); `>=` narrowed to `>` on both thresholds; crawlitem's
 // `finish` swapped for `start`; the crawl set query ordered by id instead of
 // start, and its crawl_type filter dropped; the Facebook pattern loosened to
-// '%facebook%'; the parentheses dropped from the Facebook OR-group (AND binds
-// tighter than OR, so closed food banks leak straight back in); the crawl
+// '%facebook%'; the crawl
 // counts re-grouped Django-style through an INNER JOIN to crawlset;
 // Math.floor swapped for Math.round; and articleCheck24h reading the need
 // bucket.
@@ -57,9 +55,8 @@ import type { Session } from "./types";
 // needCount24h block's last test.
 //
 // Ten survivors are equivalent BY CONSTRUCTION, recorded here so the next
-// reader does not re-derive them: `IS NULL` -> `= NULL` and `is_closed = 0`
-// -> `!= 1` (both columns are NOT NULL -- see the last test in the
-// oldestNeedCheck block); every LIMIT change, because `.first()` takes row
+// reader does not re-derive them: `IS NULL` -> `= NULL` (the column is NOT
+// NULL -- see the last test in the oldestNeedCheck block); every LIMIT change, because `.first()` takes row
 // one whatever the LIMIT says, so it is the ORDER BY tests and not any LIMIT
 // test that hold those five queries; `?? 0` on needCount24h, because
 // `SELECT COUNT(*)` always returns a row and the fallback is unreachable;
@@ -123,23 +120,21 @@ interface FoodbankSeed {
   edited?: string | null;
   last_need_check?: string | null;
   shopping_list_url?: string;
-  is_closed?: number;
 }
 
-// Fills in the fifteen NOT NULL columns nothing in this module reads, so a
-// test can say what it is actually about. The four that DO matter -- edited,
-// last_need_check, shopping_list_url, is_closed -- are always explicit at the
-// call site.
+// Fills in the NOT NULL columns nothing in this module reads, so a test can
+// say what it is actually about. The three that DO matter -- edited,
+// last_need_check, shopping_list_url -- are always explicit at the call site.
 function seedFoodbank(db: DatabaseSync, fb: FoodbankSeed): void {
   db.prepare(
     `INSERT INTO foodbank (
        id, uuid, name, slug, address, postcode, country, lat_lng,
        charity_just_foodbank, contact_email, url, shopping_list_url,
-       address_is_administrative, is_closed, days_between_needs,
+       address_is_administrative, days_between_needs,
        created, modified, edited, last_need_check
      ) VALUES (?, ?, ?, ?, 'Address', 'SP2 9DY', 'England', '51.06,-1.79',
        0, 'info@example.org', 'https://example.org/', ?,
-       0, ?, 7,
+       0, 7,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000', ?, ?)`,
   ).run(
     fb.id,
@@ -147,7 +142,6 @@ function seedFoodbank(db: DatabaseSync, fb: FoodbankSeed): void {
     fb.name,
     fb.slug,
     fb.shopping_list_url ?? "https://example.org/shopping-list/",
-    fb.is_closed ?? 0,
     fb.edited === undefined ? null : fb.edited,
     fb.last_need_check === undefined ? null : fb.last_need_check,
   );
@@ -187,19 +181,16 @@ const THRESHOLD = "2026-09-04 12:00:00.000000";
 
 describe("getAdminDashboardStats: oldest and latest edit", () => {
   // The panel's headline pair. Django is
-  // `Foodbank.objects.exclude(is_closed=True).order_by("edited").first()` and
-  // its `-edited` twin (views.py:62, :85). Three open rows, so a reversed
-  // ORDER BY cannot pass by picking the same row twice, and a closed row at
-  // each end so a dropped `is_closed = 0` shows up on both queries at once.
+  // `Foodbank.objects.order_by("edited").first()` and its `-edited` twin
+  // (views.py:62, :85). Three rows, so a reversed ORDER BY cannot pass by
+  // picking the same row twice.
   function seedEdits(db: DatabaseSync): void {
     seedFoodbank(db, { id: 1, name: "Salisbury", slug: "salisbury", edited: "2026-08-01 09:00:00.000000" });
     seedFoodbank(db, { id: 2, name: "Bath", slug: "bath", edited: "2026-09-01 09:00:00.000000" });
     seedFoodbank(db, { id: 3, name: "Wilton", slug: "wilton", edited: "2026-09-04 23:00:00.000000" });
-    seedFoodbank(db, { id: 4, name: "Closed Oldest", slug: "closed-oldest", edited: "2019-01-01 09:00:00.000000", is_closed: 1 });
-    seedFoodbank(db, { id: 5, name: "Closed Newest", slug: "closed-newest", edited: "2030-01-01 09:00:00.000000", is_closed: 1 });
   }
 
-  it("returns the open food bank edited longest ago, whole row", async () => {
+  it("returns the food bank edited longest ago, whole row", async () => {
     const db = freshDb();
     seedEdits(db);
 
@@ -210,25 +201,12 @@ describe("getAdminDashboardStats: oldest and latest edit", () => {
     expect(stats.oldestEdit).toEqual({ name: "Salisbury", slug: "salisbury", edited: "2026-08-01 09:00:00.000000" });
   });
 
-  it("returns the open food bank edited most recently", async () => {
+  it("returns the food bank edited most recently", async () => {
     const db = freshDb();
     seedEdits(db);
 
     const stats = await getAdminDashboardStats(d1Session(db), NOW);
     expect(stats.latestEdit).toEqual({ name: "Wilton", slug: "wilton", edited: "2026-09-04 23:00:00.000000" });
-  });
-
-  // Closed food banks are not part of the review queue -- they are never
-  // edited again, so leaving them in means the dashboard's "oldest edit"
-  // permanently reads 2019 and the whole metric stops moving. Both ends are
-  // asserted because the two statements carry the filter independently.
-  it("excludes closed food banks from BOTH ends", async () => {
-    const db = freshDb();
-    seedEdits(db);
-
-    const stats = await getAdminDashboardStats(d1Session(db), NOW);
-    expect(stats.oldestEdit?.slug).not.toBe("closed-oldest");
-    expect(stats.latestEdit?.slug).not.toBe("closed-newest");
   });
 
   // Timestamps are TEXT and SQLite compares TEXT byte by byte, so the whole
@@ -455,14 +433,12 @@ describe("getAdminDashboardStats: needCount24h", () => {
 
   // Django is `FoodbankChangeLine.objects.filter(created__gte=yesterday)
   // .count()` (views.py:86) -- every line in the window, with no join to the
-  // food bank and no type/category predicate. A future "improvement" that
-  // scoped this to open food banks or to type='need' would change a number
-  // nobody double-checks, so the closed food bank's line is here to fail it.
-  it("counts every line in the window, including a closed food bank's", async () => {
+  // food bank and no type/category predicate.
+  it("counts every line in the window", async () => {
     const db = freshDb();
-    seedFoodbank(db, { id: 9, name: "Closed", slug: "closed", is_closed: 1 });
+    seedFoodbank(db, { id: 9, name: "Salisbury", slug: "salisbury" });
     db.prepare(
-      "INSERT INTO foodbankchange (id, need_id, foodbank_id, change_text, input_method, created, modified) VALUES (90, 'closed-need', 9, 'Beans', 'typed', ?1, ?1)",
+      "INSERT INTO foodbankchange (id, need_id, foodbank_id, change_text, input_method, created, modified) VALUES (90, 'salisbury-need', 9, 'Beans', 'typed', ?1, ?1)",
     ).run("2026-09-05 09:00:00.000000");
     seedChangeLine(db, 1, "2026-09-05 09:00:00.000000", 90);
     seedChangeLine(db, 2, "2026-09-05 09:00:01.000000", 90);
@@ -662,15 +638,6 @@ describe("getAdminDashboardStats: oldestNeedCheck", () => {
     expect(stats.oldestNeedCheck?.last_need_check).toBeNull();
   });
 
-  it("excludes closed food banks", async () => {
-    const db = freshDb();
-    seedFoodbank(db, { id: 1, name: "Closed", slug: "closed", last_need_check: "2010-01-01 09:00:00.000000", is_closed: 1 });
-    seedFoodbank(db, { id: 2, name: "Salisbury", slug: "salisbury", last_need_check: "2026-09-01 09:00:00.000000" });
-
-    const stats = await getAdminDashboardStats(d1Session(db), NOW);
-    expect(stats.oldestNeedCheck?.slug).toBe("salisbury");
-  });
-
   // SUSPECTED DIVERGENCE, pinned as-is. SQLite's LIKE is case-insensitive for
   // ASCII by default; Django's `__contains` compiles to a case-SENSITIVE LIKE
   // on Postgres (`icontains` is the insensitive one). So a URL stored as
@@ -730,10 +697,10 @@ describe("getAdminDashboardStats: oldestNeedCheck", () => {
         .prepare(
           `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng,
              charity_just_foodbank, contact_email, url, shopping_list_url,
-             address_is_administrative, is_closed, days_between_needs, created, modified)
+             address_is_administrative, days_between_needs, created, modified)
            VALUES (1, 'u', 'No List', 'no-list', 'Address', 'SP2 9DY', 'England', '51.06,-1.79',
              0, 'info@example.org', 'https://example.org/', NULL,
-             0, 0, 7, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
+             0, 7, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
         )
         .run();
     expect(insert).toThrow(/NOT NULL constraint failed: foodbank\.shopping_list_url/);
@@ -741,7 +708,7 @@ describe("getAdminDashboardStats: oldestNeedCheck", () => {
 });
 
 describe("getAdminDashboardStats: latestNeedCheck", () => {
-  it("returns the most recently checked open food bank", async () => {
+  it("returns the most recently checked food bank", async () => {
     const db = freshDb();
     seedFoodbank(db, { id: 1, name: "Salisbury", slug: "salisbury", last_need_check: "2026-09-05 09:00:00.000000" });
     seedFoodbank(db, { id: 2, name: "Bath", slug: "bath", last_need_check: "2026-09-05 11:00:00.000000" });
@@ -749,15 +716,6 @@ describe("getAdminDashboardStats: latestNeedCheck", () => {
 
     const stats = await getAdminDashboardStats(d1Session(db), NOW);
     expect(stats.latestNeedCheck).toEqual({ name: "Bath", slug: "bath", last_need_check: "2026-09-05 11:00:00.000000" });
-  });
-
-  it("excludes closed food banks even when theirs is the newest check", async () => {
-    const db = freshDb();
-    seedFoodbank(db, { id: 1, name: "Closed", slug: "closed", last_need_check: "2030-01-01 09:00:00.000000", is_closed: 1 });
-    seedFoodbank(db, { id: 2, name: "Salisbury", slug: "salisbury", last_need_check: "2026-09-05 09:00:00.000000" });
-
-    const stats = await getAdminDashboardStats(d1Session(db), NOW);
-    expect(stats.latestNeedCheck?.slug).toBe("salisbury");
   });
 
   // The `last_need_check IS NOT NULL` predicate is belt and braces on this
@@ -892,7 +850,6 @@ describe("getOldestEditedFoodbankSlug", () => {
     const db = freshDb();
     seedFoodbank(db, { id: 1, name: "Salisbury", slug: "salisbury", edited: "2026-08-01 09:00:00.000000" });
     seedFoodbank(db, { id: 2, name: "Bath", slug: "bath", edited: "2026-09-01 09:00:00.000000" });
-    seedFoodbank(db, { id: 3, name: "Closed Oldest", slug: "closed-oldest", edited: "2019-01-01 09:00:00.000000", is_closed: 1 });
 
     const stats = await getAdminDashboardStats(d1Session(db), NOW);
     const slug = await getOldestEditedFoodbankSlug(d1Session(db));
@@ -914,24 +871,14 @@ describe("getOldestEditedFoodbankSlug", () => {
     expect(await getOldestEditedFoodbankSlug(d1Session(db))).toBe("never-edited");
   });
 
-  it("skips closed food banks", async () => {
-    const db = freshDb();
-    seedFoodbank(db, { id: 1, name: "Closed", slug: "closed", edited: "2010-01-01 09:00:00.000000", is_closed: 1 });
-    seedFoodbank(db, { id: 2, name: "Salisbury", slug: "salisbury", edited: "2026-08-01 09:00:00.000000" });
-
-    expect(await getOldestEditedFoodbankSlug(d1Session(db))).toBe("salisbury");
-  });
-
   // The caller redirects to /admin/foodbanks/ instead of a food bank page
-  // when this is null (workers/site/src/routes/admin/lists.ts:275-278), so
-  // null has to actually come back rather than `undefined` reaching a
-  // template literal and producing /admin/foodbank/undefined/.
-  it("returns null, not undefined, when there is no open food bank at all", async () => {
-    const db = freshDb();
-    seedFoodbank(db, { id: 1, name: "Closed", slug: "closed", edited: "2026-08-01 09:00:00.000000", is_closed: 1 });
-
-    const slug = await getOldestEditedFoodbankSlug(d1Session(db));
+  // when this is null (workers/site/src/routes/admin/lists.ts), so null has
+  // to actually come back rather than `undefined` reaching a template literal
+  // and producing /admin/foodbank/undefined/.
+  it("returns null, not undefined, when there is no food bank at all", async () => {
+    const slug = await getOldestEditedFoodbankSlug(d1Session(freshDb()));
     expect(slug).toBeNull();
     expect(slug).not.toBeUndefined();
   });
+
 });
