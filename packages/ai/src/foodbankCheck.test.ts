@@ -6,7 +6,7 @@ import { MIGRATIONS_SQL } from "@givefood/db/src/schema.testkit";
 // the function takes a Session and a key, not an Env.
 interface Env {
   DB: { withSession(mode: string): Session };
-  GEMINI_API_KEY: string;
+  OPENROUTER_KEY: string;
 }
 import type { Session } from "@givefood/db";
 import { finderActionCandidates, resetDonationPointFinderAction, runFoodbankCheck, type FoodbankCheckResult } from "./foodbankCheck";
@@ -46,10 +46,10 @@ import { DatabaseSync } from "node:sqlite";
 // fixture that cannot develop the github #51 gap where a shared query starts
 // reading one more object); the real getFoodbankBySlug / getLocationsByFoodbankId
 // / getDonationPointsByFoodbankId / markAdminJob* ; the real buildCheckPrompt
-// and the real geminiJsonCall.
+// and the real openRouterJsonCall.
 //
 // MOCKED, and only this:
-//   * `fetch` -- the food banks' own sites and Google's Gemini endpoint, the
+//   * `fetch` -- the food banks' own sites and OpenRouter's endpoint, the
 //     only two things that leave the machine.
 //   * `HTMLRewriter`, a workerd primitive with no node equivalent. See the
 //     stand-in's own comment for exactly what it does and does not prove; the
@@ -317,7 +317,7 @@ class FakeHTMLRewriter {
 // The network
 // ---------------------------------------------------------------------------
 
-const GEMINI_URL_PREFIX = "https://generativelanguage.googleapis.com/v1beta/models/";
+const MODEL_URL = "https://openrouter.ai/api/v1/chat/completions";
 
 interface FetchCall {
   url: string;
@@ -333,7 +333,7 @@ type Reply = { status: number; body: string } | Error;
 let calls: FetchCall[];
 /** Per-URL reply queues, consumed in order -- so a retry can be given a DIFFERENT answer. */
 let pageReplies: Map<string, Reply[]>;
-let geminiReplies: Reply[];
+let modelReplies: Reply[];
 /** Snapshot hook: run on every page fetch, used to observe the row mid-flight. */
 let onPageFetch: ((url: string) => void) | null;
 // The completion half of onPageFetch -- see the concurrency test.
@@ -344,9 +344,9 @@ function html(bodyInner: string): string {
   return `<html><head><title>Never in the prompt</title></head><body>${bodyInner}</body></html>`;
 }
 
-/** Gemini's real success envelope: the JSON payload arrives as TEXT inside a part. */
-function geminiOk(ai: unknown): Reply {
-  return { status: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(ai) }] } }] }) };
+/** OpenRouter's real success envelope: the JSON payload arrives as TEXT in the first choice's message. */
+function modelOk(ai: unknown): Reply {
+  return { status: 200, body: JSON.stringify({ choices: [{ finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(ai) } }] }) };
 }
 
 function stubFetch(): void {
@@ -358,8 +358,8 @@ function stubFetch(): void {
       body: typeof init.body === "string" ? init.body : undefined,
       signal: init.signal,
     });
-    const queue = url.startsWith(GEMINI_URL_PREFIX) ? geminiReplies : pageReplies.get(url);
-    if (!url.startsWith(GEMINI_URL_PREFIX)) onPageFetch?.(url);
+    const queue = url.startsWith(MODEL_URL) ? modelReplies : pageReplies.get(url);
+    if (!url.startsWith(MODEL_URL)) onPageFetch?.(url);
     // An unmodelled URL is a test bug, never a silent default: a fetch this
     // handler grows later must fail loudly here rather than be absorbed.
     if (!queue || queue.length === 0) throw new Error(`unmodelled fetch: ${url}`);
@@ -368,7 +368,7 @@ function stubFetch(): void {
     // A real microtask before answering, so "issued" and "done" cannot
     // collapse into the same turn and a sequential loop is distinguishable
     // from a concurrent one.
-    if (!url.startsWith(GEMINI_URL_PREFIX)) {
+    if (!url.startsWith(MODEL_URL)) {
       await Promise.resolve();
       onPageDone?.(url);
     }
@@ -381,13 +381,13 @@ function stubFetch(): void {
   });
 }
 
-/** Every page URL asked for, in order, Gemini excluded. */
+/** Every page URL asked for, in order, the model call excluded. */
 function pageCalls(): FetchCall[] {
-  return calls.filter((call) => !call.url.startsWith(GEMINI_URL_PREFIX));
+  return calls.filter((call) => !call.url.startsWith(MODEL_URL));
 }
 
-function geminiCalls(): FetchCall[] {
-  return calls.filter((call) => call.url.startsWith(GEMINI_URL_PREFIX));
+function modelCalls(): FetchCall[] {
+  return calls.filter((call) => call.url.startsWith(MODEL_URL));
 }
 
 // ===========================================================================
@@ -560,7 +560,7 @@ function testEnv(hooks: { failOn?: RegExp; failWith?: unknown } = {}): Env {
         return d1Session(hooks);
       },
     },
-    GEMINI_API_KEY: "test-gemini-key",
+    OPENROUTER_KEY: "test-openrouter-key",
   } as unknown as Env;
 }
 
@@ -569,8 +569,8 @@ const tick = (): Promise<void> => new Promise<void>((resolve) => setImmediate(re
 /**
  * Run the handler to completion, advancing the fake clock ONLY while it is
  * genuinely parked on a timer. Two sleeps live on this path -- the 750ms
- * anti-bot backoff in fetchPageBodyText and geminiJsonCall's 60s ServerError
- * retry -- and waiting out the second for real would cost a minute per test.
+ * anti-bot backoff in fetchPageBodyText and openRouterJsonCall's 2s 5xx
+ * retry -- and waiting either out for real would slow every test.
  * The conditional advance keeps every timestamp in the happy-path tests frozen
  * at NOW, which is what makes the exact `created`/`finished` assertions possible.
  */
@@ -585,7 +585,7 @@ async function runJob(_jobId: string = JOB, slug = "salisbury"): Promise<void> {
   // row, no queue. The outcome that used to be written onto admin_job is
   // captured here instead, so every assertion below still reads the same two
   // things it always did: what the check produced, or why it could not.
-  const promise = runFoodbankCheck(env.DB.withSession("first-unconstrained"), slug, env.GEMINI_API_KEY)
+  const promise = runFoodbankCheck(env.DB.withSession("first-unconstrained"), slug, env.OPENROUTER_KEY)
     .then((r) => {
       lastResult = r;
     })
@@ -664,7 +664,7 @@ beforeEach(() => {
 
   calls = [];
   pageReplies = new Map();
-  geminiReplies = [];
+  modelReplies = [];
   resetDonationPointFinderAction();
   onPageFetch = null;
   onPageDone = null;
@@ -696,7 +696,7 @@ describe("the admin_job row", () => {
     seedFoodbank();
     seedJob();
     stubAllPages();
-    geminiReplies = [geminiOk(aiResponse())];
+    modelReplies = [modelOk(aiResponse())];
   });
 
   // The three writes this handler makes to its own row, in the order the
@@ -805,7 +805,7 @@ describe("the admin_job row", () => {
   // appends five MORE crawlitem rows. Pinned as it stands and reported: an
   // idempotent consumer would short-circuit on a job already "done".
   it("is idempotent on the job row but NOT on crawlitem or on spend when redelivered", async () => {
-    geminiReplies = [geminiOk(aiResponse())];
+    modelReplies = [modelOk(aiResponse())];
     await runJob();
     const firstResult = jobRow()!.result;
 
@@ -814,7 +814,7 @@ describe("the admin_job row", () => {
     expect(jobRow()!.status).toBe("done");
     expect(jobRow()!.result).toBe(firstResult);
     expect(crawlItems()).toHaveLength(10);
-    expect(geminiCalls()).toHaveLength(2);
+    expect(modelCalls()).toHaveLength(2);
   });
 });
 
@@ -826,7 +826,7 @@ describe("the five candidate pages", () => {
     seedFoodbank();
     seedJob();
     stubAllPages();
-    geminiReplies = [geminiOk(aiResponse())];
+    modelReplies = [modelOk(aiResponse())];
   });
 
   // views.py:933-993's order, which is also the order the prompt lists them in
@@ -955,7 +955,7 @@ describe("fetching one page", () => {
     // never ambiguous. The other four columns are null.
     seedFoodbank({ shopping_list_url: "", locations_url: null, contacts_url: null, donation_points_url: null });
     seedJob();
-    geminiReplies = [geminiOk(aiResponse())];
+    modelReplies = [modelOk(aiResponse())];
   });
 
   const HOME = `${SITE}/`;
@@ -1191,20 +1191,20 @@ describe("fetching one page", () => {
   // setTimeout this suite fakes, so a real 20s wall-clock wait is the only
   // other way to observe it.
   //
-  // 25s FOR GEMINI, NOT ai.py's 120 (github #38). This call used to run on a
+  // 25s FOR THE MODEL, NOT ai.py's 120 (github #38). This call used to run on a
   // queue, where 120s cost nobody anything; it now runs inside the admin's
   // request, and Cloudflare's edge gives up on a response at around 100s --
   // so a 120s per-attempt budget could spend the whole allowance and still
   // hand back nothing. runFoodbankCheck passes 25s, which leaves room for the
   // retry (2s sleep, second attempt) inside the edge's limit. geminiJsonCall
   // still DEFAULTS to 120s for the queue caller that can afford it.
-  it("bounds each page fetch at 20s and the request-scoped Gemini call at 25s", async () => {
+  it("bounds each page fetch at 20s and the request-scoped model call at 25s", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
     pageReplies.set(HOME, [{ status: 403, body: "" }, { status: 200, body: html("x") }]);
 
     await runJob();
 
-    // Two page attempts (the 403 and its retry) plus the one Gemini call.
+    // Two page attempts (the 403 and its retry) plus the one model call.
     expect(timeout.mock.calls.map((call) => call[0])).toEqual([20_000, 20_000, 25_000]);
     expect(pageCalls()[0]).toHaveProperty("signal");
     expect(pageCalls()[0]!.signal).toBeInstanceOf(AbortSignal);
@@ -1219,7 +1219,7 @@ describe("crawl bookkeeping", () => {
     seedFoodbank();
     seedJob();
     stubAllPages();
-    geminiReplies = [geminiOk(aiResponse())];
+    modelReplies = [modelOk(aiResponse())];
   });
 
   // views.py:918-929's CrawlItem, with the port's stated choices: crawl_type
@@ -1318,7 +1318,7 @@ describe("the prompt", () => {
     seedDonationPoint({ id: 5, name: "Tesco Southampton Road", slug: "tesco", postcode: "SP1 2LB" });
     seedJob();
     stubAllPages();
-    geminiReplies = [geminiOk(aiResponse())];
+    modelReplies = [modelOk(aiResponse())];
   });
 
   /** The JSON block buildCheckPrompt embeds, parsed back out of the prompt. */
@@ -1423,87 +1423,102 @@ describe("the prompt", () => {
     expect(storedResult().prompt).toContain("charity number, locations and donation points for Salisbury Foodbank.");
   });
 
-  // The prompt handed to Gemini and the prompt stored on the row must be ONE
+  // The prompt handed to the model and the prompt stored on the row must be ONE
   // string. `?debug=prompt` on the check page prints the stored copy, and a
   // reviewer debugging a bad answer against a prompt that was not the one sent
   // is looking at the wrong evidence.
   it("stores exactly the prompt it sent", async () => {
     await runJob();
 
-    const sent = JSON.parse(geminiCalls()[0]!.body!) as { contents: { parts: { text: string }[] }[] };
-    expect(sent.contents[0]!.parts[0]!.text).toBe(storedResult().prompt);
+    const sent = JSON.parse(modelCalls()[0]!.body!) as { messages: { content: string }[] };
+    expect(sent.messages[0]!.content).toBe(storedResult().prompt);
   });
 });
 
 // ===========================================================================
-// THE GEMINI CALL
+// THE MODEL CALL
 // ===========================================================================
-describe("the Gemini call", () => {
+describe("the model call", () => {
   beforeEach(() => {
     seedFoodbank();
     seedJob();
     stubAllPages();
   });
 
-  // ai.py's gemini() call at views.py:1143-1149: gemini-2.5-flash, temperature
-  // 0, JSON mime type, and FOODBANK_CHECK_RESPONSE_SCHEMA. Temperature 0 is not
-  // cosmetic -- this is a data-entry comparison, and a non-zero temperature
-  // makes two runs of the same unchanged page disagree, which reads to the
-  // admin as a change that is not there.
-  it("asks gemini-2.5-flash at temperature 0 with the transcribed response schema", async () => {
-    geminiReplies = [geminiOk(aiResponse())];
+  // Dec 2026: openai/gpt-5.6-luna through OpenRouter, reasoning off, the
+  // transcribed FOODBANK_CHECK_RESPONSE_SCHEMA as a non-strict json_schema,
+  // and only providers that honour it. No temperature: Luna takes none, and
+  // with require_parameters one would leave no provider to route to. Was
+  // Gemini direct as gemini-2.5-flash at temperature 0 until Google shut it.
+  it("asks gpt-5.6-luna through OpenRouter, reasoning off, with the transcribed response schema", async () => {
+    modelReplies = [modelOk(aiResponse())];
 
     await runJob();
 
-    expect(geminiCalls()).toHaveLength(1);
-    expect(geminiCalls()[0]!.url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=test-gemini-key");
-    const body = JSON.parse(geminiCalls()[0]!.body!) as { generationConfig: { temperature: number; responseMimeType: string; responseSchema: unknown } };
-    expect(body.generationConfig.temperature).toBe(0);
-    expect(body.generationConfig.responseMimeType).toBe("application/json");
-    expect(body.generationConfig.responseSchema).toEqual(FOODBANK_CHECK_RESPONSE_SCHEMA);
+    expect(modelCalls()).toHaveLength(1);
+    expect(modelCalls()[0]!.url).toBe("https://openrouter.ai/api/v1/chat/completions");
+    expect(modelCalls()[0]!.method).toBe("POST");
+    expect(modelCalls()[0]!.headers).toStrictEqual({ Authorization: "Bearer test-openrouter-key", "Content-Type": "application/json" });
+    expect(JSON.parse(modelCalls()[0]!.body!)).toStrictEqual({
+      model: "openai/gpt-5.6-luna",
+      messages: [{ role: "user", content: storedResult().prompt }],
+      response_format: { type: "json_schema", json_schema: { name: "response", strict: false, schema: FOODBANK_CHECK_RESPONSE_SCHEMA } },
+      provider: { require_parameters: true },
+      reasoning: { effort: "none" },
+    });
   });
 
   // THE FOUNDING INCIDENT'S SHAPE FOR THIS HANDLER. A missing or revoked
-  // GEMINI_API_KEY is a 4xx from Google, which geminiJsonCall turns into a
-  // throw, which this handler records as a failed job. Nothing else anywhere
-  // says so -- so this test is the claim that the failure at least reaches the
-  // one row an admin can look at, with Google's own message intact.
+  // OPENROUTER_KEY is a 401 from OpenRouter, which openRouterJsonCall turns
+  // into a throw, which this handler records as a failed check. Nothing else
+  // anywhere says so -- so this test is the claim that the failure at least
+  // reaches the one place an admin can look at, with OpenRouter's own message
+  // intact.
   it("records the API's own message on the row when the key is rejected", async () => {
-    geminiReplies = [{ status: 400, body: '{"error":{"message":"API key not valid"}}' }];
+    modelReplies = [{ status: 401, body: '{"error":{"message":"User not found.","code":401}}' }];
 
     await runJob();
 
     const row = jobRow()!;
     expect(row.status).toBe("failed");
-    expect(row.error).toBe('Gemini API error: 400 {"error":{"message":"API key not valid"}}');
+    expect(row.error).toBe('OpenRouter API error: 401 {"error":{"message":"User not found.","code":401}}');
     expect(row.result).toBeNull();
     // The scrape still happened and is still on the record: a re-run does not
     // need to guess which pages were reachable.
     expect(crawlItems()).toHaveLength(5);
   });
 
-  // ai.py:59-65's ServerError retry, exercised through this handler because the
-  // 60s sleep is the reason it lives on a queue at all. Two calls, then the
-  // second answer is used -- so a transient 503 from Google costs a minute, not
-  // a failed check the admin has to notice and re-run.
-  it("survives one 5xx from Google by retrying, and uses the second answer", async () => {
-    geminiReplies = [{ status: 503, body: "unavailable" }, geminiOk(aiResponse({ details: { charity_number: "9999999" } as never }))];
+  // One retry after a 5xx, 2 s later. Two calls, then the second answer is
+  // used -- so a transient 503 costs a couple of seconds, not a failed check
+  // the admin has to notice and re-run.
+  it("survives one 5xx by retrying, and uses the second answer", async () => {
+    modelReplies = [{ status: 503, body: "unavailable" }, modelOk(aiResponse({ details: { charity_number: "9999999" } as never }))];
 
     await runJob();
 
-    expect(geminiCalls()).toHaveLength(2);
+    expect(modelCalls()).toHaveLength(2);
     expect(jobRow()!.status).toBe("done");
     expect(storedResult().aiResponse.details.charity_number).toBe("9999999");
   });
 
-  it("fails the job when both Gemini attempts 5xx", async () => {
-    geminiReplies = [{ status: 500, body: "boom" }, { status: 500, body: "boom" }];
+  it("fails the check when both attempts 5xx", async () => {
+    modelReplies = [{ status: 500, body: "boom" }, { status: 500, body: "boom" }];
 
     await runJob();
 
-    expect(geminiCalls()).toHaveLength(2);
+    expect(modelCalls()).toHaveLength(2);
     expect(jobRow()!.status).toBe("failed");
-    expect(jobRow()!.error).toBe("Gemini server error: 500 boom");
+    expect(jobRow()!.error).toBe("OpenRouter server error: 500 boom");
+  });
+
+  it("fails the check, naming OpenRouter, when a 200 carries no content", async () => {
+    modelReplies = [{ status: 200, body: JSON.stringify({ choices: [{ finish_reason: "stop", message: { role: "assistant", content: null } }] }) }];
+
+    await runJob();
+
+    expect(modelCalls()).toHaveLength(2);
+    expect(jobRow()!.status).toBe("failed");
+    expect(jobRow()!.error).toBe("OpenRouter response had no content");
   });
 
   // A 200 whose JSON is not the shape the handler destructures. `details` is
@@ -1518,7 +1533,7 @@ describe("the Gemini call", () => {
   // failure banner on the check page has no way to tell that from a database
   // problem. Pinned exactly as it reads today.
   it("fails the job, without throwing, when the model omits `details`", async () => {
-    geminiReplies = [geminiOk({ locations: [], donation_points: [] })];
+    modelReplies = [modelOk({ locations: [], donation_points: [] })];
 
     await expect(runJob()).resolves.toBeUndefined();
 
@@ -1527,7 +1542,7 @@ describe("the Gemini call", () => {
   });
 
   it("fails the job, without throwing, when the model omits `locations`", async () => {
-    geminiReplies = [geminiOk({ details: aiResponse().details, donation_points: [] })];
+    modelReplies = [modelOk({ details: aiResponse().details, donation_points: [] })];
 
     await expect(runJob()).resolves.toBeUndefined();
 
@@ -1554,7 +1569,7 @@ describe("textual nulls from the model", () => {
   // the column. So the assertion is on the STORED aiResponse, which is what the
   // template reads -- not on some intermediate.
   it.each(["none", "None", "NULL", "null", "Nothing", "  nothing  "])("blanks %o in the stored response", async (value) => {
-    geminiReplies = [geminiOk(aiResponse({ details: { ...aiResponse().details, charity_number: value } }))];
+    modelReplies = [modelOk(aiResponse({ details: { ...aiResponse().details, charity_number: value } }))];
 
     await runJob();
 
@@ -1565,7 +1580,7 @@ describe("textual nulls from the model", () => {
   // "Nonesuch Trust" or a page saying "nothing to declare" must survive, or the
   // check would silently erase real answers.
   it.each(["Nonesuch", "nothing to declare", "no", "n/a", "none of the above"])("leaves %o alone", async (value) => {
-    geminiReplies = [geminiOk(aiResponse({ details: { ...aiResponse().details, charity_number: value } }))];
+    modelReplies = [modelOk(aiResponse({ details: { ...aiResponse().details, charity_number: value } }))];
 
     await runJob();
 
@@ -1578,7 +1593,7 @@ describe("textual nulls from the model", () => {
   // is stored trimmed here and untrimmed in Django. This is the safer of the
   // two, but it is a difference and it is measured.
   it("trims every value, not only the nullish ones -- Django trims none of them", async () => {
-    geminiReplies = [geminiOk(aiResponse({ details: { ...aiResponse().details, news_url: `  ${SITE}/news/  ` } }))];
+    modelReplies = [modelOk(aiResponse({ details: { ...aiResponse().details, news_url: `  ${SITE}/news/  ` } }))];
 
     await runJob();
 
@@ -1592,7 +1607,7 @@ describe("textual nulls from the model", () => {
   // postcode too -- which are not use-ai fields but ARE half of the address
   // comparison below.
   it("normalises address and postcode as well, since they feed the address comparison", async () => {
-    geminiReplies = [geminiOk(aiResponse({ details: { ...aiResponse().details, address: "none", postcode: "none" } }))];
+    modelReplies = [modelOk(aiResponse({ details: { ...aiResponse().details, address: "none", postcode: "none" } }))];
 
     await runJob();
 
@@ -1614,7 +1629,7 @@ describe("detailChanges", () => {
   });
 
   async function changes(details: Partial<FoodbankCheckAiResponse["details"]> = {}): Promise<Record<string, boolean>> {
-    geminiReplies = [geminiOk(aiResponse({ details: { ...aiResponse().details, ...details } }))];
+    modelReplies = [modelOk(aiResponse({ details: { ...aiResponse().details, ...details } }))];
     await runJob();
     return storedResult().detailChanges;
   }
@@ -1664,7 +1679,7 @@ describe("detailChanges", () => {
   // silently skip a field the model omitted from its JSON, and the check page
   // would report no change on a field nobody looked at.
   it("still reports a change for a field the model omitted entirely", async () => {
-    geminiReplies = [geminiOk({ details: { name: "Salisbury Foodbank" }, locations: [], donation_points: [] })];
+    modelReplies = [modelOk({ details: { name: "Salisbury Foodbank" }, locations: [], donation_points: [] })];
 
     await runJob();
 
@@ -1728,7 +1743,7 @@ describe("detailChanges", () => {
   it("treats our NULL and the model's blank as agreeing", async () => {
     db.exec("DELETE FROM foodbank");
     seedFoodbank({ phone_number: null, charity_number: null, rss_url: null });
-    geminiReplies = [geminiOk(aiResponse({ details: { ...aiResponse().details, phone_number: "", charity_number: "", rss_url: "" } }))];
+    modelReplies = [modelOk(aiResponse({ details: { ...aiResponse().details, phone_number: "", charity_number: "", rss_url: "" } }))];
 
     await runJob();
 
@@ -1745,7 +1760,7 @@ describe("detailChanges", () => {
   it("trims our stored value before comparing, which Django does not", async () => {
     db.exec("DELETE FROM foodbank");
     seedFoodbank({ charity_number: "  1122447  " });
-    geminiReplies = [geminiOk(aiResponse())];
+    modelReplies = [modelOk(aiResponse())];
 
     await runJob();
 
@@ -1770,7 +1785,7 @@ describe("location and donation-point discrepancies", () => {
   it("flags one of our locations the model did not find, and only that one", async () => {
     seedLocation({ id: 1, name: "Amesbury", slug: "amesbury", postcode: "SP4 7DL" });
     seedLocation({ id: 2, name: "Wilton", slug: "wilton", postcode: "SP2 0HR" });
-    geminiReplies = [geminiOk(aiResponse({ locations: [{ name: "Wilton", address: "The Hollows", postcode: "SP2 0HR" }] }))];
+    modelReplies = [modelOk(aiResponse({ locations: [{ name: "Wilton", address: "The Hollows", postcode: "SP2 0HR" }] }))];
 
     await runJob();
 
@@ -1794,7 +1809,7 @@ describe("location and donation-point discrepancies", () => {
   // otherwise inspects, and every other test would stay green.
   it("reads its locations with a named column list, never SELECT * and never the boundary blob", async () => {
     seedLocation({ id: 1, name: "Amesbury", slug: "amesbury", postcode: "SP4 7DL" });
-    geminiReplies = [geminiOk(aiResponse())];
+    modelReplies = [modelOk(aiResponse())];
 
     await runJob();
 
@@ -1821,7 +1836,7 @@ describe("location and donation-point discrepancies", () => {
     // The fixture really does hold a boundary, so "the blob is absent" below is
     // a projection result and not an empty column.
     expect(db.prepare("SELECT boundary_geojson FROM foodbanklocation WHERE id = 1").get()).toEqual({ boundary_geojson: '{"type":"Polygon"}' });
-    geminiReplies = [geminiOk(aiResponse({ locations: [{ name: "Amesbury", address: "The Hollows", postcode: "SP4 7DL" }] }))];
+    modelReplies = [modelOk(aiResponse({ locations: [{ name: "Amesbury", address: "The Hollows", postcode: "SP4 7DL" }] }))];
 
     await runJob();
 
@@ -1834,7 +1849,7 @@ describe("location and donation-point discrepancies", () => {
   it("flags one of our donation points the model did not find", async () => {
     seedDonationPoint({ id: 5, name: "Co-op Bemerton", slug: "coop", postcode: "SP2 9RB" });
     seedDonationPoint({ id: 6, name: "Tesco Southampton Road", slug: "tesco", postcode: "SP1 2LB" });
-    geminiReplies = [geminiOk(aiResponse({ donation_points: [{ name: "Tesco Southampton Road", address: "Southampton Road", postcode: "SP1 2LB" }] }))];
+    modelReplies = [modelOk(aiResponse({ donation_points: [{ name: "Tesco Southampton Road", address: "Southampton Road", postcode: "SP1 2LB" }] }))];
 
     await runJob();
 
@@ -1850,7 +1865,7 @@ describe("location and donation-point discrepancies", () => {
   // mislistings.
   it("does not let a found donation point clear one of our locations", async () => {
     seedLocation({ id: 1, name: "Wilton", slug: "wilton", postcode: "SP2 0HR" });
-    geminiReplies = [geminiOk(aiResponse({ donation_points: [{ name: "Wilton", address: "The Hollows", postcode: "SP2 0HR" }] }))];
+    modelReplies = [modelOk(aiResponse({ donation_points: [{ name: "Wilton", address: "The Hollows", postcode: "SP2 0HR" }] }))];
 
     await runJob();
 
@@ -1864,8 +1879,8 @@ describe("location and donation-point discrepancies", () => {
   // itself.
   it("does not badge a found location that sits at the food bank's own address", async () => {
     seedLocation({ id: 1, name: "Wilton", slug: "wilton", postcode: "SP2 0HR" });
-    geminiReplies = [
-      geminiOk(
+    modelReplies = [
+      modelOk(
         aiResponse({
           locations: [
             { name: "Bemerton Heath", address: "1 Bemerton Heath", postcode: "SP2 9DY" },
@@ -1894,8 +1909,8 @@ describe("location and donation-point discrepancies", () => {
   // because a symmetrical implementation gets one of them right either way.
   it("excludes a found donation point at one of OUR LOCATIONS, but not one at the food bank's own postcode", async () => {
     seedLocation({ id: 1, name: "Wilton", slug: "wilton", postcode: "SP2 0HR" });
-    geminiReplies = [
-      geminiOk(
+    modelReplies = [
+      modelOk(
         aiResponse({
           donation_points: [
             { name: "Wilton drop-off", address: "The Hollows", postcode: "SP2 0HR" },
@@ -1917,7 +1932,7 @@ describe("location and donation-point discrepancies", () => {
   // NOT clear a found LOCATION. Only our locations and our own address do.
   it("does not let one of our donation points clear a found location", async () => {
     seedDonationPoint({ id: 5, name: "Tesco", slug: "tesco", postcode: "SP1 2LB" });
-    geminiReplies = [geminiOk(aiResponse({ locations: [{ name: "Tesco", address: "Southampton Road", postcode: "SP1 2LB" }] }))];
+    modelReplies = [modelOk(aiResponse({ locations: [{ name: "Tesco", address: "Southampton Road", postcode: "SP1 2LB" }] }))];
 
     await runJob();
 
@@ -1932,7 +1947,7 @@ describe("location and donation-point discrepancies", () => {
   // spacing.
   it("matches postcodes case- and space-insensitively, unlike Django's raw compare", async () => {
     seedLocation({ id: 1, name: "Wilton", slug: "wilton", postcode: "SP2 0HR" });
-    geminiReplies = [geminiOk(aiResponse({ locations: [{ name: "Wilton", address: "The Hollows", postcode: " sp2  0hr " }] }))];
+    modelReplies = [modelOk(aiResponse({ locations: [{ name: "Wilton", address: "The Hollows", postcode: " sp2  0hr " }] }))];
 
     await runJob();
 
@@ -1947,7 +1962,7 @@ describe("location and donation-point discrepancies", () => {
   // page. Pinned as it stands.
   it("treats a NULL postcode and a blank found postcode as the same place", async () => {
     seedLocation({ id: 1, name: "Mobile unit", slug: "mobile", postcode: null });
-    geminiReplies = [geminiOk(aiResponse({ locations: [{ name: "Somewhere else entirely", address: "unknown", postcode: "" }] }))];
+    modelReplies = [modelOk(aiResponse({ locations: [{ name: "Somewhere else entirely", address: "unknown", postcode: "" }] }))];
 
     await runJob();
 
@@ -1963,7 +1978,7 @@ describe("location and donation-point discrepancies", () => {
   it("badges a found location at the delivery address, which Django would have excluded", async () => {
     db.exec("DELETE FROM foodbank");
     seedFoodbank({ delivery_address: "The Warehouse, Churchfields, Salisbury SP2 7NP" });
-    geminiReplies = [geminiOk(aiResponse({ locations: [{ name: "Warehouse", address: "Churchfields", postcode: "SP2 7NP" }] }))];
+    modelReplies = [modelOk(aiResponse({ locations: [{ name: "Warehouse", address: "Churchfields", postcode: "SP2 7NP" }] }))];
 
     await runJob();
 
@@ -1977,7 +1992,7 @@ describe("location and donation-point discrepancies", () => {
   // undefined array's `.length` is undefined, so a missing key deletes the
   // whole section from the page silently instead of raising.
   it("hands back four empty arrays when there is nothing on either side", async () => {
-    geminiReplies = [geminiOk(aiResponse())];
+    modelReplies = [modelOk(aiResponse())];
 
     await runJob();
 
@@ -2000,7 +2015,7 @@ describe("location and donation-point discrepancies", () => {
   // a food bank that has stopped taking donations at its own door shows up.
   it("still flags one of our locations at the food bank's own postcode when the model did not find it", async () => {
     seedLocation({ id: 1, name: "Head office collection", slug: "head-office", address: "1 Bemerton Heath", postcode: "SP2 9DY" });
-    geminiReplies = [geminiOk(aiResponse({ locations: [{ name: "Wilton", address: "The Hollows", postcode: "SP2 0HR" }] }))];
+    modelReplies = [modelOk(aiResponse({ locations: [{ name: "Wilton", address: "The Hollows", postcode: "SP2 0HR" }] }))];
 
     await runJob();
 
@@ -2019,8 +2034,8 @@ describe("location and donation-point discrepancies", () => {
   // got the address wrong, which is exactly the run where a reviewer is least
   // able to tell.
   it("excludes a found location at OUR postcode, not at the postcode the model reported", async () => {
-    geminiReplies = [
-      geminiOk(
+    modelReplies = [
+      modelOk(
         aiResponse({
           details: { ...aiResponse().details, postcode: "SP1 1AA" },
           locations: [
@@ -2057,7 +2072,7 @@ describe("location and donation-point discrepancies", () => {
     seedDonationPoint({ id: 6, name: "Summertown Co-op", slug: "summertown", address: "South Parade", postcode: "OX2 7JN", foodbankId: 91 });
     pageReplies.set("https://oxford.example/", [{ status: 200, body: html("OXFORD") }]);
     db.prepare("INSERT INTO admin_job (id, kind, target, status, created) VALUES ('oxford-job', 'check', 'oxford', 'queued', ?)").run(DJANGO_NOW);
-    geminiReplies = [geminiOk(aiResponse({ locations: [{ name: "Cowley", address: "Cowley Road", postcode: "OX4 1HZ" }] }))];
+    modelReplies = [modelOk(aiResponse({ locations: [{ name: "Cowley", address: "Cowley Road", postcode: "OX4 1HZ" }] }))];
 
     await runJob("oxford-job", "oxford");
 
@@ -2082,8 +2097,8 @@ describe("location and donation-point discrepancies", () => {
     seedFoodbank({ id: 91, slug: "oxford", name: "Oxford Foodbank" });
     seedLocation({ id: 9, name: "Oxford North", slug: "oxford-north", postcode: "SP5 3LX", foodbankId: 91 });
     seedDonationPoint({ id: 9, name: "Oxford Tesco", slug: "oxford-tesco", postcode: "SP5 3LX", foodbankId: 91 });
-    geminiReplies = [
-      geminiOk(
+    modelReplies = [
+      modelOk(
         aiResponse({
           locations: [{ name: "Downton", address: "The Borough", postcode: "SP5 3LX" }],
           donation_points: [{ name: "Downton Co-op", address: "The Borough", postcode: "SP5 3LX" }],
@@ -2163,7 +2178,7 @@ describe("the foodbank.org.uk donation point finder", () => {
     stubAllPages();
     pageReplies.delete(`${SITE}/donate-food/`);
     pageReplies.set(DONATE_FOOD, [{ status: 200, body: html("Find your nearest donation point below. Enter your postcode") }]);
-    geminiReplies = [geminiOk(aiResponse({ details: { ...aiResponse().details, donation_points_url: DONATE_FOOD } }))];
+    modelReplies = [modelOk(aiResponse({ details: { ...aiResponse().details, donation_points_url: DONATE_FOOD } }))];
   }
 
   function finderCalls(): FetchCall[] {
@@ -2570,11 +2585,11 @@ describe("the foodbank.org.uk donation point finder", () => {
     seedFoodbank();
     seedJob();
     stubAllPages();
-    geminiReplies = [geminiOk(aiResponse())];
+    modelReplies = [modelOk(aiResponse())];
 
     await runJob();
 
-    expect(calls.filter((call) => call.method === "POST" && !call.url.startsWith(GEMINI_URL_PREFIX))).toHaveLength(0);
+    expect(calls.filter((call) => call.method === "POST" && !call.url.startsWith(MODEL_URL))).toHaveLength(0);
     expect(storedResult().donationPointFinder).toBeNull();
   });
 });
@@ -2593,8 +2608,8 @@ describe("the stored FoodbankCheckResult", () => {
     seedDonationPoint({ id: 5, name: "Tesco", slug: "tesco", postcode: "SP1 2LB" });
     seedJob();
     stubAllPages();
-    geminiReplies = [
-      geminiOk(
+    modelReplies = [
+      modelOk(
         aiResponse({
           locations: [{ name: "Downton", address: "The Borough", postcode: "SP5 3LX" }],
           donation_points: [{ name: "Co-op", address: "The Borough", postcode: "SP5 3LX" }],
@@ -2626,8 +2641,8 @@ describe("the stored FoodbankCheckResult", () => {
     seedFoodbank();
     seedJob();
     stubAllPages();
-    geminiReplies = [
-      geminiOk(
+    modelReplies = [
+      modelOk(
         aiResponse({
           details: { ...aiResponse().details, name: 'The "Big" Café — Ynys Môn' },
           locations: [{ name: "Line\nbreak", address: 'He said "hi"', postcode: "SP2 0HR" }],
@@ -2650,7 +2665,7 @@ describe("the stored FoodbankCheckResult", () => {
     seedFoodbank();
     seedJob();
     stubAllPages();
-    geminiReplies = [geminiOk(aiResponse({ locations: [{ name: "Downton", address: "The Borough\nDownton", postcode: "SP5 3LX" }] }))];
+    modelReplies = [modelOk(aiResponse({ locations: [{ name: "Downton", address: "The Borough\nDownton", postcode: "SP5 3LX" }] }))];
 
     await runJob();
 

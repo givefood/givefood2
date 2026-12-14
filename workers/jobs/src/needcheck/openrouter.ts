@@ -36,6 +36,16 @@ export type OpenRouterOutcome =
 // without re-benchmarking against the same prompt/schema. Model moved from
 // openai/gpt-oss-120b in Oct 2026 after a 78-page benchmark: about half the
 // false-positive needs at ~$23/month vs ~$9, and far less run-to-run drift.
+//
+// Reasoning is OFF, on every call, since Dec 2026. Left on, DeepSeek V4.1
+// Flash spent ~2,350 reasoning tokens a call to write ~85 tokens of JSON:
+// 66M of the 69M completion tokens billed in a month, most of a ~$56 bill.
+// On the same 78-page benchmark, rerun in Dec 2026, reasoning off made
+// slightly FEWER false-positive needs (24% of unchanged pages vs 25%),
+// answered in ~1 s instead of ~19 s, and cost about a tenth as much. It also
+// can't run away: with reasoning on, 9 of 234 benchmark calls and every
+// check of Jubilee Market Harborough's page ran past the 65 s budget below
+// (25-30K reasoning tokens, 69-125 s); with it off, that page answers in 3 s.
 export async function extractNeed(env: Env, prompt: string): Promise<OpenRouterOutcome> {
   const body = {
     model: "deepseek/deepseek-v4.1-flash",
@@ -47,29 +57,19 @@ export async function extractNeed(env: Env, prompt: string): Promise<OpenRouterO
     // provider that ignores response_format and answers in prose -- a 200
     // with unparseable content, measured at roughly 1 call in 10.
     provider: { require_parameters: true },
+    reasoning: { enabled: false },
   };
 
-  // DeepSeek V4.1 Flash reasons before it answers, and on a few pages that
-  // reasoning never stops: in the Oct 2026 benchmark one Burngreave call ran
-  // to the 131,072 token cap in 299s, and in Dec 2026 every check of Jubilee
-  // Market Harborough's page ran past the 65 second budget. When the first
-  // attempt runs out of time or tokens like that, the second goes without
-  // reasoning, which can't run away. Every other failure retries as it was.
-  let noReasoning = false;
-
   for (let attempt = 0; attempt < 2; attempt++) {
-    const sent = noReasoning ? { ...body, reasoning: { enabled: false } } : body;
-    noReasoning = false;
     let res: Response;
     try {
       res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
         headers: { Authorization: `Bearer ${env.OPENROUTER_KEY}`, "Content-Type": "application/json" },
-        body: JSON.stringify(sent),
+        body: JSON.stringify(body),
         signal: AbortSignal.timeout(65_000),
       });
-    } catch (err) {
-      noReasoning = isTimeout(err);
+    } catch {
       if (attempt + 1 < 2) continue;
       return { kind: "retryable" };
     }
@@ -103,12 +103,10 @@ export async function extractNeed(env: Env, prompt: string): Promise<OpenRouterO
     } catch (err) {
       const e = err instanceof Error ? err : new Error(String(err));
       console.error(`needcheck: OpenRouter reply body unreadable on attempt ${attempt + 1}: ${e.name}: ${e.message}`);
-      noReasoning = isTimeout(err);
       continue;
     }
     if (json?.choices?.[0]?.finish_reason === "length") {
       console.error(`needcheck: OpenRouter reply hit the token limit on attempt ${attempt + 1}`);
-      noReasoning = true;
     }
     const content = json?.choices?.[0]?.message?.content;
     let parsed: unknown;
@@ -125,10 +123,6 @@ export async function extractNeed(env: Env, prompt: string): Promise<OpenRouterO
   // An unparseable reply is a FAILURE, not an empty shopping list (S5) --
   // never returned as { needed: [], excess: [] }.
   return { kind: "retryable" };
-}
-
-function isTimeout(err: unknown): boolean {
-  return typeof err === "object" && err !== null && (err as { name?: unknown }).name === "TimeoutError";
 }
 
 function isNeedExtraction(value: unknown): value is NeedExtraction {

@@ -320,7 +320,7 @@ let env: AppEnv["Bindings"];
 let queueSend: ReturnType<typeof vi.fn>;
 
 // github #38: the check runs inside the request now, so this suite has to
-// stand in for five food bank websites and for Gemini. Everything else stays
+// stand in for five food bank websites and for the model on OpenRouter. Everything else stays
 // real -- the prompt is really built, the comparison really runs, and the
 // crawlitem rows are really written.
 //
@@ -347,11 +347,11 @@ const AI_REPLY = {
   donation_points: [],
 };
 
-let geminiCalls: string[];
+let modelCalls: string[];
 let pageFetches: string[];
-let geminiStatus: number;
+let modelStatus: number;
 
-const GEMINI_HOST = "generativelanguage.googleapis.com";
+const MODEL_HOST = "openrouter.ai";
 
 // HTMLRewriter is a workerd global and this suite runs in node
 // (vitest.config.mts pins `environment: "node"` and explains why).
@@ -389,10 +389,10 @@ class CrudeHTMLRewriter {
 function stubFetch(): void {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (url.includes(GEMINI_HOST)) {
-      geminiCalls.push(String((init as { body?: string } | undefined)?.body ?? ""));
-      if (geminiStatus !== 200) return new Response("upstream said no", { status: geminiStatus });
-      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(AI_REPLY) }] } }] }), { status: 200 });
+    if (url.includes(MODEL_HOST)) {
+      modelCalls.push(String((init as { body?: string } | undefined)?.body ?? ""));
+      if (modelStatus !== 200) return new Response("upstream said no", { status: modelStatus });
+      return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: JSON.stringify(AI_REPLY) } }] }), { status: 200 });
     }
     pageFetches.push(url);
     // Real HTML, because fetchPageBodyText runs a real HTMLRewriter over it --
@@ -570,9 +570,9 @@ beforeEach(() => {
   seedFoodbank({ id: 2, name: "Oxford Foodbank", slug: "oxford", edited: null });
 
   queueSend = vi.fn(async (_message: unknown) => {});
-  geminiCalls = [];
+  modelCalls = [];
   pageFetches = [];
-  geminiStatus = 200;
+  modelStatus = 200;
   stubFetch();
   vi.stubGlobal("HTMLRewriter", CrudeHTMLRewriter);
   env = {
@@ -584,7 +584,7 @@ beforeEach(() => {
     CSRF_SECRET,
     GMAP_STATIC_KEY: "",
     GMAP_GEOCODE_KEY: "",
-    GEMINI_API_KEY: "test-gemini-key-not-a-real-one",
+    OPENROUTER_KEY: "test-openrouter-key-not-a-real-one",
   } as unknown as AppEnv["Bindings"];
 
   app = buildApp();
@@ -604,7 +604,7 @@ describe("GET /admin/foodbank/:slug/check/ -- running the check inline", () => {
 
     expect(res.status).toBe(200);
     // The whole point of #38: landing on the page IS the check.
-    expect(geminiCalls).toHaveLength(1);
+    expect(modelCalls).toHaveLength(1);
     // And it is a real check, not a stub -- the five candidate pages were
     // fetched and the prompt was built out of what came back.
     expect(pageFetches.sort()).toEqual(["https://salisbury.invalid/", "https://salisbury.invalid/contacts/", "https://salisbury.invalid/donate/", "https://salisbury.invalid/list/", "https://salisbury.invalid/where/"]);
@@ -646,18 +646,18 @@ describe("GET /admin/foodbank/:slug/check/ -- running the check inline", () => {
   });
 
   it("still renders a usable page when the check fails, rather than 500ing", async () => {
-    // A food bank whose site is down, or a Gemini outage. Inline work means
+    // A food bank whose site is down, or an OpenRouter outage. Inline work means
     // the exception reaches the response, and the header block this page
     // renders above the result -- Edit, Touch, Last edit -- is exactly what a
     // reviewer can still act on when the check itself cannot run.
-    geminiStatus = 400;
+    modelStatus = 400;
 
     const res = await get("/admin/foodbank/salisbury/check/");
 
     expect(res.status).toBe(200);
     const ctx = lastRender().context;
     expect(ctx.result).toBeNull();
-    expect(ctx.check_error).toContain("Gemini API error: 400");
+    expect(ctx.check_error).toContain("OpenRouter API error: 400");
     // The header context is still there, so the template's own branches can
     // render Edit/Touch beside the error.
     expect((ctx.foodbank as { slug: string }).slug).toBe("salisbury");
@@ -667,13 +667,13 @@ describe("GET /admin/foodbank/:slug/check/ -- running the check inline", () => {
     expect(ctx.foodbank_edited_timesince).toBeTruthy();
   });
 
-  it("404s an unknown food bank without calling Gemini", async () => {
+  it("404s an unknown food bank without calling the model", async () => {
     // The lookup is first for a reason now: a typo in the URL must not cost
     // a paid AI call.
     const res = await get("/admin/foodbank/nope/check/");
 
     expect(res.status).toBe(404);
-    expect(geminiCalls).toHaveLength(0);
+    expect(modelCalls).toHaveLength(0);
     expect(pageFetches).toHaveLength(0);
   });
 
@@ -685,7 +685,7 @@ describe("GET /admin/foodbank/:slug/check/ -- running the check inline", () => {
     const res = await app.fetch(new Request("https://example.invalid/admin/foodbank/salisbury/check/", { method: "POST" }), env, ctx());
 
     expect(res.status).toBe(404);
-    expect(geminiCalls).toHaveLength(0);
+    expect(modelCalls).toHaveLength(0);
   });
 });
 
@@ -730,13 +730,13 @@ describe("GET ?debug=", () => {
   it("renders the error page, not a debug dump, when the check failed", async () => {
     // There is no result to dump. Falling through to the render is what keeps
     // ?debug=prompt from 500ing on a null.
-    geminiStatus = 400;
+    modelStatus = 400;
 
     const res = await get("/admin/foodbank/salisbury/check/?debug=prompt");
 
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/html");
-    expect(lastRender().context.check_error).toContain("Gemini API error: 400");
+    expect(lastRender().context.check_error).toContain("OpenRouter API error: 400");
   });
 });
 
@@ -902,7 +902,7 @@ describe("GET /admin/job/:id/", () => {
 
     expect(followed.status).toBe(200);
     // A fresh check, not the stored one: the page computed its own answer.
-    expect(geminiCalls).toHaveLength(1);
+    expect(modelCalls).toHaveLength(1);
     expect(lastRender().context.result).not.toBeNull();
   });
 

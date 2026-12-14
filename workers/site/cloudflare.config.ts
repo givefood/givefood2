@@ -43,6 +43,7 @@ export default defineConfig({
 			TURNSTILE_SITEKEY: bindings.text("0x4AAAAAAABxtIRWlPcEGwhj"),
 			CF_ACCOUNT_ID: bindings.text("211195b9bf606f797a6d2dbc0bf41791"),
 			GEMINI_API_KEY: bindings.secret(),
+			OPENROUTER_KEY: bindings.secret(),
 			GMAP_GEOCODE_KEY: bindings.secret(),
 			VAPID_PUBLIC_KEY: bindings.secret(),
 			TURNSTILE_SECRET: bindings.secret(),

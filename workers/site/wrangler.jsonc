@@ -287,7 +287,9 @@
     // secret list`. Until they were set the handler degraded to a KV-only
     // purge with a warning banner; that branch stays, since it is also what
     // a revoked token should do.
-    // GEMINI_API_KEY: routes/admin/foodbankCheck.ts, since github #38 moved
+    // GEMINI_API_KEY: routes/admin/orderForm.ts's inline order-lines parse.
+    // It was also the food bank check's until Dec 2026, when that moved to
+    // OpenRouter (OPENROUTER_KEY, below). History: github #38 moved
     // the food bank check inline (it used to run in workers/jobs, which is
     // where this key also lives and stays -- order-lines still uses it
     // there, so this is a second copy of the same secret in a second Worker,
@@ -296,6 +298,13 @@
     // the order the note above insists on: listing a name in "required"
     // that has not been set fails Workers Builds and blocks every deploy
     // from main.
+    //
+    // OPENROUTER_KEY: routes/admin/foodbankCheck.ts and the admin MCP's
+    // run_site_check (packages/ai runFoodbankCheck), Dec 2026. The same kind
+    // of key as workers/jobs' OPENROUTER_KEY for needcheck; a separate key
+    // keeps the two spends apart on OpenRouter's activity page. NOT LISTED in
+    // "required" until it has been set and confirmed with `wrangler secret
+    // list`, per the note above; unset, the check page shows OpenRouter's 401.
     //
     // FIVEBAR_TOKEN: lib/fivebar.ts, counting the MCP server's tool calls on
     // fivebar. DELIBERATELY NOT LISTED in "required": it is optional (with

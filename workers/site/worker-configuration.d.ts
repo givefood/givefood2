@@ -38,6 +38,8 @@ export interface Env {
   CF_VERSION_METADATA: { id: string; tag: string; timestamp: string };
 
   GEMINI_API_KEY: string;
+  // The admin food bank check (packages/ai runFoodbankCheck), Dec 2026.
+  OPENROUTER_KEY: string;
   SUBSCRIBER_SALT: string;
   TURNSTILE_SECRET: string;
   POSTMARK_TOKEN: string;

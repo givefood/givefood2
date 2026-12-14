@@ -89,7 +89,7 @@ const CHECK_PAGE_LABELS: Record<string, string> = {
 // information then move on to the next one" is the ticket's own description
 // of the loop, and a button between the reviewer and the answer is the part
 // that broke it. The cost is real and was accepted explicitly: every load,
-// refresh and back-button is a paid Gemini call. Pressing Use or Delete is
+// refresh and back-button is a paid model call. Pressing Use or Delete is
 // NOT -- those are hx-post and answer with a fragment (useAi.ts's
 // `HX-Request` branch), so the common review loop still pays for exactly one
 // check per food bank.
@@ -116,7 +116,7 @@ export async function adminFoodbankCheck(c: Context<AppEnv>): Promise<Response> 
   let result: FoodbankCheckResult | null = null;
   let error: string | null = null;
   try {
-    result = await runFoodbankCheck(db, slug, c.env.GEMINI_API_KEY);
+    result = await runFoodbankCheck(db, slug, c.env.OPENROUTER_KEY);
   } catch (err) {
     error = err instanceof Error ? err.message : String(err);
   }
