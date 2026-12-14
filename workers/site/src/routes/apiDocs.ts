@@ -4,6 +4,8 @@ import { buildPageContext, render } from "@givefood/templates";
 import type { AppEnv } from "../types";
 import { dbSession } from "../lib/session";
 import { elapsedMs } from "../middleware/serverTiming";
+import { descriptionHtml, OpenApiFields } from "../lib/openapiFields";
+import { API2_OPENAPI } from "./api2/openapi";
 
 // The three HTML doc pages PLAN.md calls out as WP 2.7 (see index.ts's old
 // notPortedYet mount for this group): gfapi1's deprecated-API page, and
@@ -27,8 +29,51 @@ export async function api2Index(c: Context<AppEnv>): Promise<Response> {
   return c.html(await render("api2/index.njk", pageContext(c)));
 }
 
+// Each method on the docs page, keyed by the name its pane and sidebar link
+// use, and the spec path whose response it documents. The field tables and
+// format options come from openapi.ts, so the page can't drift from the spec.
+// /items/ is left off the page on purpose (Jason, Nov 2026): it is in the
+// spec only.
+const DOC_METHODS: Record<string, string> = {
+  foodbanks: "/foodbanks/",
+  foodbank: "/foodbank/{slug}/",
+  "foodbank-charity": "/foodbank/{slug}/charity/",
+  "foodbanks-search": "/foodbanks/search/",
+  locations: "/locations/",
+  "locations-search": "/locations/search/",
+  donationpoints: "/donationpoints/",
+  "donationpoints-search": "/donationpoints/search/",
+  needs: "/needs/",
+  need: "/need/{id}/",
+  constituencies: "/constituencies/",
+  constituency: "/constituency/{slug}/",
+};
+
+const FORMAT_LABELS: Record<string, string> = { json: "JSON", xml: "XML", yaml: "YAML", geojson: "GeoJSON" };
+
+// Built once per isolate: the spec is a constant.
+function buildDocTables() {
+  const spec = new OpenApiFields(API2_OPENAPI as unknown as Record<string, unknown>);
+  const fields: Record<string, { rows: unknown[]; geojson_properties: boolean }> = {};
+  const formats: Record<string, { value: string; label: string }[]> = {};
+  for (const [method, path] of Object.entries(DOC_METHODS)) {
+    const table = spec.table(path);
+    fields[method] = {
+      geojson_properties: table.geojsonProperties,
+      rows: table.rows.map((row) => ({ ...row, description_html: descriptionHtml(row.description) })),
+    };
+    formats[method] = spec.formats(path).map((value) => ({ value, label: FORMAT_LABELS[value] ?? value }));
+  }
+  return { fields, formats };
+}
+
+let docTables: ReturnType<typeof buildDocTables> | undefined;
+export function api2DocTables(): ReturnType<typeof buildDocTables> {
+  docTables ??= buildDocTables();
+  return docTables;
+}
+
 // gfapi2/views.py:33-40 -- static, verbatim from the Python source.
-const API_FORMATS = ["JSON", "XML", "YAML"];
 const EG_FOODBANKS = ["Sid Valley", "Kingsbridge", "Meon Valley", "Black Country"];
 const EG_SEARCHES = [
   { type: "address", query: "12 Millbank, Westminster, London SW1P 4QE" },
@@ -60,7 +105,7 @@ export async function api2Docs(c: Context<AppEnv>): Promise<Response> {
   return c.html(
     await render("api2/docs.njk", {
       ...pageContext(c),
-      api_formats: API_FORMATS,
+      ...api2DocTables(),
       eg_foodbanks: EG_FOODBANKS,
       eg_searches: EG_SEARCHES,
       eg_needs: recentNeeds.map((need) => toDashedUuid(need.need_id)),

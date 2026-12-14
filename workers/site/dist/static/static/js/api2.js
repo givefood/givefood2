@@ -1,4 +1,6 @@
-const default_method = "foodbanks"
+const default_method = "foodbank"
+const preview_limit = 100000
+const preview_items = 3
 const default_format = "json"
 const api_domain = "https://www.givefood.org.uk"
 
@@ -106,7 +108,7 @@ function get_api_result() {
     }
 
     console.log("Calling API with " + url);
-    method_pane_results = document.querySelector(".api_method.active code");
+    method_pane_results = document.querySelector(".api_method.active pre code");
     method_pane_results.innerHTML = "Loading...";
     var api_request = new XMLHttpRequest();
     api_request.addEventListener("load", populate_api_result);
@@ -116,15 +118,40 @@ function get_api_result() {
 }
 
 
+function preview_text(text, format) {
+    if (text.length <= preview_limit) {
+        return text;
+    }
+    const open_note = "Open the URL above to see all of it.";
+    if (format == "json") {
+        try {
+            const data = JSON.parse(text);
+            if (Array.isArray(data) && data.length > preview_items) {
+                const more = data.length - preview_items;
+                return JSON.stringify(data.slice(0, preview_items), null, 2) + "\n\n// ...and " + more.toLocaleString() + " more. " + open_note;
+            }
+            if (data && Array.isArray(data.features) && data.features.length > preview_items) {
+                const more = data.features.length - preview_items;
+                data.features = data.features.slice(0, preview_items);
+                return JSON.stringify(data, null, 2) + "\n\n// ...and " + more.toLocaleString() + " more features. " + open_note;
+            }
+        } catch {
+        }
+    }
+    const cut = text.lastIndexOf("\n", preview_limit / 5);
+    return text.slice(0, cut > 0 ? cut : preview_limit / 5) + "\n\n...cut short. " + open_note;
+}
+
+
 function populate_api_result() {
     format = document.querySelector(".api_method.active .api_format").value;
     if (format == "geojson") {
         format = "json";
     }
-    method_pane_results = document.querySelector(".api_method.active code");
+    method_pane_results = document.querySelector(".api_method.active pre code");
     method_pane_results.setAttribute("class","");
     method_pane_results.setAttribute("class","language-" + format);
-    method_pane_results.innerHTML = escaper(this.responseText);
+    method_pane_results.innerHTML = escaper(preview_text(this.responseText, format));
     delete method_pane_results.dataset.highlighted;
     hljs.highlightElement(method_pane_results);
 }

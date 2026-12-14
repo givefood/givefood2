@@ -118,6 +118,7 @@ Access any language via: ${domain}/{language-code}/
 
 - [API Overview](${domain}/api/): Introduction to the public API for accessing food bank data
 - [API v2 Documentation](${domain}/api/2/docs/): Interactive documentation with all endpoints and examples
+- [API v2 OpenAPI Spec](${domain}/api/2/openapi.json): OpenAPI 3.1 description of every v2 endpoint, its parameters and its response fields
 - [API v2 Source](https://github.com/givefood/givefood2/tree/main/workers/site/src/routes/api2): The handlers behind every v2 endpoint
 
 ## API Endpoints (v2)

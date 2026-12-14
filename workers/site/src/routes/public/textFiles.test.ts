@@ -349,6 +349,7 @@ Access any language via: ${domain}/{language-code}/
 
 - [API Overview](${domain}/api/): Introduction to the public API for accessing food bank data
 - [API v2 Documentation](${domain}/api/2/docs/): Interactive documentation with all endpoints and examples
+- [API v2 OpenAPI Spec](${domain}/api/2/openapi.json): OpenAPI 3.1 description of every v2 endpoint, its parameters and its response fields
 - [API Technical Guide](https://github.com/givefood/givefood/blob/main/gfapi2/README.md): Comprehensive technical documentation
 
 ## API Endpoints (v2)
@@ -734,10 +735,10 @@ describe("every internal URL comes from the SITE_DOMAIN binding", () => {
 
     expect(text).toContain("- [About Give Food](undefined/about-us/)");
     expect(text).toContain("- Website: undefined\n");
-    // All 48 of them, not just the first: the count is asserted so that a
+    // All 49 of them, not just the first: the count is asserted so that a
     // future edit which adds a link built some other way (a hardcoded domain,
     // say) is visible here rather than only in the byte comparison.
-    expect(text.split("undefined")).toHaveLength(49);
+    expect(text.split("undefined")).toHaveLength(50);
   });
 });
 
@@ -933,6 +934,7 @@ const ADVERTISED = [
   "/api/2/foodbanks/",
   "/api/2/locations/",
   "/api/2/needs/",
+  "/api/2/openapi.json",
   "/bot/",
   "/dashboard/",
   "/dashboard/bean-pasta-index/",
@@ -960,8 +962,8 @@ const ADVERTISED = [
 ];
 
 describe("the URLs llms.txt advertises", () => {
-  it("advertises exactly the 34 on-site URLs listed above", async () => {
-    expect(ADVERTISED).toHaveLength(34);
+  it("advertises exactly the 35 on-site URLs listed above", async () => {
+    expect(ADVERTISED).toHaveLength(35);
     expect(advertisedPaths(await body("/llms.txt"))).toEqual(ADVERTISED);
   });
 

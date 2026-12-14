@@ -1,18 +1,9 @@
-{# Django's docs.html passes extra context into these two partials via
-   `{% include "x.html" with hasgeojson=True %}` -- Nunjucks's {% include %}
-   has no `with` clause, so these became macros (explicit parameters do the
-   same job, without the outer-scope {% set %} fragility a plain include
-   would need instead). #}
-
-{% macro api_formats(formats, has_geojson=false) %}
+{% macro api_formats(formats) %}
 <span class="select">
     <select class="control api_format" name="api_format">
         {% for format in formats %}
-            <option value="{{ format|lower }}">{{ format }}</option>
+            <option value="{{ format.value }}">{{ format.label }}</option>
         {% endfor %}
-        {% if has_geojson %}
-        <option value="geojson">GeoJSON</option>
-        {% endif %}
     </select>
 </span>
 {% endmacro %}
@@ -32,5 +23,33 @@
         <img src="/static/img/newwindow.svg" alt="New window icon" title="Open API URL in a new window" width="16">
       </a>
     </p>
+</div>
+{% endmacro %}
+
+{# Rows come from routes/api2/openapi.ts, via apiDocs.ts. description_html is
+   escaped there, with only <code> added. #}
+{% macro field_table(table) %}
+{% if table.geojson_properties %}
+<p>A GeoJSON FeatureCollection of Points. Each feature's <code>properties</code> are:</p>
+{% endif %}
+<div class="table-container">
+<table class="table is-narrow field_table">
+    <thead>
+    <tr>
+        <th>Field</th>
+        <th>Type</th>
+        <th>Description</th>
+    </tr>
+    </thead>
+    <tbody>
+    {% for row in table.rows %}
+    <tr class="depth-{{ row.depth }}">
+        <td class="field_name">{{ row.name }}</td>
+        <td>{{ row.type }}</td>
+        <td>{% if row.deprecated %}<strong>Deprecated.</strong> {% endif %}{{ row.description_html | safe }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
 </div>
 {% endmacro %}

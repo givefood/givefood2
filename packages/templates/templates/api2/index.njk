@@ -4,6 +4,7 @@
 
 {% block head %}
   <meta name="description" content="We're a UK charity that aims to help local organisations address the immediate and critical need created by food insecurity">
+  <link rel="service-desc" href="/api/2/openapi.json" type="application/openapi+json">
   <script src="/static/js/copy.js?v={{ version }}" defer></script>
 {% endblock %}
 
@@ -25,7 +26,10 @@
         <p>This service allows to to get access to this data over HTTPS in JSON, GeoJSON, XML or YAML.</p>
         <p>Our data is used by governments, councils, universities, supermarkets, political parties, the NHS, food manufacturers, hundreds of national &amp; local news websites, and apps.</p>
 
-        <a href="{{ url('api2:docs') }}" class="button is-light is-info">View documentation</a>
+        <div class="buttons">
+          <a href="{{ url('api2:docs') }}" class="button is-light is-info">View documentation</a>
+          <a href="/api/2/openapi.json" class="button is-light">OpenAPI spec</a>
+        </div>
 
         <h2 id="mcp">MCP server</h2>
         <p>AI assistants can use the same data through our remote MCP server. Add this address to your assistant as a custom connector or remote MCP server. It needs no sign-in or key.</p>
@@ -56,7 +60,7 @@
           </ul>
         </nav>
 
-        <h2>Rules</h2>
+        <h2 id="rules">Rules</h2>
         <p><em>Do good</em> with the data, and credit us with a link when you use it.</p>
 
         <h3>Displaying data</h3>
