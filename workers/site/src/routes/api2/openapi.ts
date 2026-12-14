@@ -8,10 +8,9 @@ import { ITEM_CATEGORIES } from "../../lib/itemCategories";
 // never published one, so there is no parity to keep here, only accuracy.
 //
 // WRITTEN FROM THE HANDLERS, CHECKED AGAINST PRODUCTION. Every schema below
-// was written by reading the route file it describes, not the HTML docs page
-// (packages/templates/templates/api2/method_table/*.njk), which is wrong in
-// places -- it documents `mp`/`photo`/`parliament` fields on constituencies
-// that no handler has ever emitted. Nullability follows packages/db's row
+// was written by reading the route file it describes. The HTML docs page's
+// field tables are generated from this file (lib/openapiFields.ts), so a
+// description here is also what /api/2/docs/ shows. Nullability follows packages/db's row
 // types, which are wider than any one day's data: a column that happens to
 // hold no NULLs in production today is still typed nullable here if the
 // schema allows it, because the spec is a promise about tomorrow's data too.

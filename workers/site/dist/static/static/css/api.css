@@ -22,22 +22,32 @@ pre {
 }
 .field_name {
     font-family:monospace;
+    white-space:nowrap;
 }
-td[colspan] {
-    background: #f5f5f5;
-}
-.indented, .double-indented {
+.field_table tr[class^="depth-"]:not(.depth-0) {
     background:#f5f5f5;
 }
-.indented .field_name {
-    padding-left:15px !important;
+.field_table .depth-1 .field_name {
+    padding-left:1.25rem !important;
 }
-.double-indented .field_name {
-    padding-left:30px !important;
+.field_table .depth-2 .field_name {
+    padding-left:2.25rem !important;
 }
-.eg {
-    max-width: 100px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+.field_table .depth-3 .field_name {
+    padding-left:3.25rem !important;
+}
+.field_table .depth-4 .field_name {
+    padding-left:4.25rem !important;
+}
+.api_links {
+    margin-bottom:1.5rem;
+}
+.api_method .column {
+    min-width:0;
+}
+.field_table td:nth-child(2) {
+    white-space:nowrap;
+}
+.field_table td:nth-child(3) {
+    overflow-wrap:anywhere;
 }

@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { schemaFor } from "@givefood/db/src/schema.testkit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../index";
+import { API2_OPENAPI } from "./api2/openapi";
 import type { AppEnv } from "../types";
 
 // routes/apiDocs.ts -- the three HTML pages of the API: gfapi1's deprecated
@@ -189,6 +190,38 @@ const body = async (path: string): Promise<string> => (await get(path)).text();
 // the parsed pairs rather than a slab of markup keeps the claim on the DATA --
 // which is what the handler supplies and what a reader copies out of the page
 // -- while still pinning the order and the exact strings.
+// The docs page's panes, by id, and the spec path each documents.
+const PANES: Record<string, string> = {
+  foodbanks: "/foodbanks/",
+  foodbank: "/foodbank/{slug}/",
+  "foodbank-charity": "/foodbank/{slug}/charity/",
+  "foodbanks-search": "/foodbanks/search/",
+  locations: "/locations/",
+  "locations-search": "/locations/search/",
+  donationpoints: "/donationpoints/",
+  "donationpoints-search": "/donationpoints/search/",
+  needs: "/needs/",
+  need: "/need/{id}/",
+  constituencies: "/constituencies/",
+  constituency: "/constituency/{slug}/",
+};
+
+// One method's pane, from its opening <div> to the next pane's.
+function paneHtml(html: string, id: string): string {
+  const start = html.indexOf(`<div id="${id}" class="api_method`);
+  if (start < 0) throw new Error(`no pane ${id}`);
+  const next = html.indexOf('class="api_method', html.indexOf(">", start));
+  return html.slice(start, next < 0 ? undefined : next);
+}
+
+function fieldNames(pane: string): string[] {
+  return [...pane.matchAll(/<td class="field_name">([^<]+)<\/td>/g)].map((m) => m[1]!);
+}
+
+function topLevelFieldNames(pane: string): string[] {
+  return [...pane.matchAll(/<tr class="depth-0">\s*<td class="field_name">([^<]+)<\/td>/g)].map((m) => m[1]!);
+}
+
 function options(html: string, selectAttr: string): string[] {
   const select = new RegExp(`<select[^>]*${selectAttr}[^>]*>([\\s\\S]*?)</select>`).exec(html);
   if (!select) throw new Error(`no <select> matching ${selectAttr} in the rendered page`);
@@ -449,21 +482,69 @@ describe("api2Docs -- GET /api/2/docs/", () => {
     ]);
   });
 
-  // api_formats is one list, ["JSON","XML","YAML"], rendered through
-  // api2/_macros.njk's api_formats() macro at nine call sites -- four of which
-  // pass has_geojson=true. In Django those four were
-  // `{% include ... with hasgeojson=True %}`; Nunjucks has no `with` on
-  // include, so the port turned the partial into a macro with an explicit
-  // parameter. The count is the assertion: pass `true` at a tenth site and the
-  // docs offer GeoJSON for an endpoint that has no such format, and pass it at
-  // three and a real format disappears from the docs for one endpoint. Nothing
-  // about either failure is visible in a rendered page you are not diffing.
-  it("documents JSON/XML/YAML at all nine methods and GeoJSON at exactly four", async () => {
+  // The format options and field tables come from routes/api2/openapi.ts, so
+  // each pane offers exactly the formats its endpoint accepts: GeoJSON at four,
+  // and only GeoJSON at /donationpoints/. A hand-written list here is what let
+  // the old page drift from the API.
+  it("offers each method exactly the formats the OpenAPI spec gives it", async () => {
+    const html = await body("/api/2/docs/");
+    const formatsIn = (pane: string) => options(paneHtml(html, pane), 'class="control api_format"').map((o) => o.split("|")[0]);
+
+    expect(html.match(/<select class="control api_format" name="api_format">/g)).toHaveLength(12);
+    for (const [pane, path] of Object.entries(PANES)) {
+      const param = (API2_OPENAPI.paths as Record<string, any>)[path].get.parameters.find((p: { name?: string }) => p.name === "format");
+      expect(formatsIn(pane), pane).toEqual(param.schema.enum);
+    }
+    expect(formatsIn("donationpoints")).toEqual(["geojson"]);
+    expect(html.match(/<option value="geojson">GeoJSON<\/option>/g)).toHaveLength(5);
+  });
+
+  // Every endpoint in the spec has a pane and a sidebar link, apart from
+  // /items/, which is documented in openapi.json only (Jason, Nov 2026).
+  it("has a pane for every endpoint in the spec except /items/", async () => {
+    const html = await body("/api/2/docs/");
+    const panes = [...html.matchAll(/<div id="([^"]+)" class="api_method[^"]*" data-method-url="([^"]+)"/g)].map((m) => m[1]);
+
+    expect(panes).toEqual(Object.keys(PANES));
+    expect(Object.values(PANES).sort()).toEqual(Object.keys(API2_OPENAPI.paths).filter((p) => p !== "/items/").sort());
+    for (const pane of panes) expect(html).toContain(`<a href="#${pane!.replace("-", "/")}">`);
+  });
+
+  it("documents the fields the food bank endpoint really returns, not the old hand-written list", async () => {
+    const fields = fieldNames(paneHtml(await body("/api/2/docs/"), "foodbank"));
+
+    expect(fields).toEqual(expect.arrayContaining(["locations", "donationpoints", "need", "facebook_page", "full_name"]));
+    expect(topLevelFieldNames(paneHtml(await body("/api/2/docs/"), "foodbank"))).not.toContain("needs");
+  });
+
+  it("no longer documents an MP object on constituencies", async () => {
     const html = await body("/api/2/docs/");
 
-    expect(options(html, 'class="control api_format"')).toEqual(["json|JSON", "xml|XML", "yaml|YAML", "geojson|GeoJSON"]);
-    expect(html.match(/<select class="control api_format" name="api_format">/g)).toHaveLength(9);
-    expect(html.match(/<option value="geojson">GeoJSON<\/option>/g)).toHaveLength(4);
+    expect(fieldNames(paneHtml(html, "constituency"))).not.toContain("mp");
+    expect(fieldNames(paneHtml(html, "constituencies"))).toEqual(["name", "slug", "country", "urls", "self", "html"]);
+  });
+
+  it("escapes spec descriptions, keeping only the <code> it adds", async () => {
+    const pane = paneHtml(await body("/api/2/docs/"), "foodbank");
+
+    expect(pane).toContain("Whether <code>address</code> is an office");
+    expect(pane).not.toMatch(/<(?!\/?(code|strong|div|table|thead|tbody|tr|th|td|p|h2|span|select|option|input|a|img|pre)\b)[a-z]/);
+  });
+
+  it("links to the OpenAPI spec, the rules and the MCP server", async () => {
+    const html = await body("/api/2/docs/");
+
+    expect(html).toContain('<a href="/api/2/openapi.json">OpenAPI spec</a>');
+    expect(html).toContain('<a href="/api/2/#rules">');
+    expect(html).toContain('<a href="/api/2/#mcp">');
+    expect(html).toContain('<link rel="service-desc" href="/api/2/openapi.json" type="application/openapi+json">');
+  });
+
+  it("opens on a single food bank rather than the full list", async () => {
+    const html = await body("/api/2/docs/");
+
+    expect(html.match(/class="api_method active"/g)).toHaveLength(1);
+    expect(html).toContain('<div id="foodbank" class="api_method active"');
   });
 
   // The /api/ alias again (index.ts:253), this time on the page that queries.
