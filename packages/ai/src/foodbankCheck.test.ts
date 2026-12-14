@@ -1728,6 +1728,15 @@ describe("detailChanges", () => {
     expect((await changes({ address: "1 Bemerton Heath", postcode: "SP2 9DY" })).address).toBe(false);
   });
 
+  // Dec 2026: ours is stored with "\r\n" line breaks and GPT-5.6 Luna answers
+  // with "\n", which lit up every unchanged address on the check page.
+  it("ignores line-ending style, stray spaces round a line and blank lines in the address", async () => {
+    db.exec("DELETE FROM foodbank");
+    seedFoodbank({ address: "Peniel Pentecostal Church\r\nNew Street \r\n\r\nGlynneath" });
+    expect((await changes({ address: "Peniel Pentecostal Church\nNew Street\nGlynneath" })).address).toBe(false);
+    expect((await changes({ address: "Peniel Pentecostal Church\nNew St\nGlynneath" })).address).toBe(true);
+  });
+
   // Neither half is space-normalised, so "SP29DY" against "SP2 9DY" IS a
   // change here even though the postcode-set comparison further down treats
   // them as the same place. Both behaviours are Django's; pinned because they
