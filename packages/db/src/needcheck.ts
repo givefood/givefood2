@@ -3,7 +3,7 @@ import { mapNeedRow, type FoodbankChangeRow } from "./needs";
 import { pyNow } from "@givefood/models";
 
 // WP 5.2 (PLAN.md §8.5): the needcheck pipeline's own D1 access -- the
-// cron handler (enqueueing one message per open food bank) and the
+// cron handler (enqueueing one message per food bank) and the
 // RENDER_Q consumer (crawlset/crawlitem bookkeeping, the change-detection
 // reads, the foodbankchange/foodbankdiscrepancy writes). Kept separate
 // from needs.ts, which is the public-API read path.
@@ -17,13 +17,13 @@ export interface OpenFoodbankRow {
   facebook_page: string | null;
 }
 
-// needcheck.py:20's `Foodbank.objects.exclude(is_closed = True).order_by("?")`.
+// needcheck.py:20's `Foodbank.objects.order_by("?")`.
 // Ordered by slug, not randomised (PLAN.md §8.5.2's own deliberate change --
 // a Queue makes enqueue order irrelevant, and a deterministic order makes a
 // partial run easy to reason about).
 export async function getOpenFoodbanksForNeedCheck(session: Session): Promise<OpenFoodbankRow[]> {
   const result = await session
-    .prepare("SELECT id, slug, name, url, shopping_list_url, facebook_page FROM foodbank WHERE is_closed = 0 ORDER BY slug")
+    .prepare("SELECT id, slug, name, url, shopping_list_url, facebook_page FROM foodbank ORDER BY slug")
     .all<OpenFoodbankRow>();
   return result.results;
 }

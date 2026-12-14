@@ -49,7 +49,9 @@ import { ACCESS_JWT_HEADER, accessEnv, adminAccessHeaders, signAccessJwt } from 
 // MUTATION-TESTED, per TESTING.md's convention -- the module was copied to a
 // scratchpad, broken fifteen ways, and the suite re-run against each. The
 // counts below are what actually failed, run rather than estimated, and they
-// are the evidence these assertions are load-bearing rather than decorative:
+// are the evidence these assertions are load-bearing rather than decorative.
+// Two of the fifteen tested closed food bank handling, which has since been
+// removed along with the closed flag, and are left out of the list:
 //
 //   drop the setOrderId call on a new unassigned order   2
 //   never write actual_cost                              5
@@ -57,14 +59,12 @@ import { ACCESS_JWT_HEADER, accessEnv, adminAccessHeaders, signAccessJwt } from 
 //   drop excludeId from the conflict check               5
 //   compute the CSRF verdict and ignore it               8
 //   skip the previous food bank's last_order recompute   1
-//   accept a newly chosen CLOSED food bank               3
 //   stop filtering the need list by food bank            2
 //   re-render a REJECTED form from EMPTY_FORM_DATA       4
 //   leave `country` blank for an assigned order          3
 //   validate delivery_date by regex shape alone          2
 //   parse the order_id instead of the pk                 1
 //   build delivery_datetime at midnight                  2
-//   drop renderForm's since-closed food bank append      2
 //   drop isValidUrl's http/https protocol check          4
 //
 // The two mutants only ONE test catches are both deliberate: each is a
@@ -129,7 +129,6 @@ CREATE TABLE foodbank (
   parliamentary_constituency_id INTEGER,
   name TEXT NOT NULL, slug TEXT NOT NULL,
   country TEXT NOT NULL,
-  is_closed INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT,
   modified TEXT NOT NULL
@@ -243,11 +242,11 @@ const CSRF_RAW = "b".repeat(64);
 
 const execCtx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnException: () => {} } as unknown as ExecutionContext;
 
-// Three food banks: two open in different countries (so the denormalised
-// `country` column has something to be wrong about), one closed.
+// Three food banks in three different countries, so the denormalised
+// `country` column has something to be wrong about.
 const SALISBURY = { id: 1, name: "Salisbury Food Bank", slug: "salisbury", country: "England" };
 const ABERDEEN = { id: 2, name: "Aberdeen Food Bank", slug: "aberdeen", country: "Scotland" };
-const SHUTTERED = { id: 3, name: "Shuttered Food Bank", slug: "shuttered", country: "Wales" };
+const CARDIFF = { id: 3, name: "Cardiff Food Bank", slug: "cardiff", country: "Wales" };
 
 // Needs on two different food banks, so "the need list is filtered" is a
 // claim about a row that must be ABSENT, not just about the rows that happen
@@ -344,13 +343,12 @@ function foodbankRow(id: number): { last_order: string | null; modified: string 
   return db.prepare("SELECT last_order, modified FROM foodbank WHERE id = ?").get(id) as never;
 }
 
-function seedFoodbank(fb: { id: number; name: string; slug: string; country: string }, isClosed = 0, lastOrder: string | null = null) {
-  db.prepare("INSERT INTO foodbank (id, name, slug, country, is_closed, latest_need_id, last_order, modified) VALUES (?, ?, ?, ?, ?, NULL, ?, ?)").run(
+function seedFoodbank(fb: { id: number; name: string; slug: string; country: string }, lastOrder: string | null = null) {
+  db.prepare("INSERT INTO foodbank (id, name, slug, country, latest_need_id, last_order, modified) VALUES (?, ?, ?, ?, NULL, ?, ?)").run(
     fb.id,
     fb.name,
     fb.slug,
     fb.country,
-    isClosed,
     lastOrder,
     "2026-01-01 00:00:00.000000",
   );
@@ -428,7 +426,7 @@ beforeEach(() => {
   db.exec(SCHEMA);
   seedFoodbank(SALISBURY);
   seedFoodbank(ABERDEEN);
-  seedFoodbank(SHUTTERED, 1);
+  seedFoodbank(CARDIFF);
   seedNeed(NEED_SALISBURY);
   seedNeed(NEED_ABERDEEN);
   seedNeed(NEED_ORPHAN);
@@ -670,15 +668,13 @@ describe("adminOrderForm GET /admin/order/new/", () => {
     expect(optionValues(html, "id_delivery_provider")).toEqual(["", "Tesco", "Sainsbury's", "Costco", "Pedal Me"]);
   });
 
-  // forms.py:190's queryset is Foodbank.objects.filter(is_closed=False).
-  // Seeded WITH a closed food bank so this is a claim about a row that must be
-  // absent; a query that dropped the `WHERE is_closed = 0` passes every test
-  // that only seeds open ones.
-  it("excludes closed food banks, and sorts the rest by name", async () => {
+  // forms.py:190's queryset, every food bank. Seeded out of name order
+  // (Salisbury, Aberdeen, Cardiff), so the order here is the sort's.
+  it("lists every food bank, sorted by name", async () => {
     const { html } = await get("/admin/order/new/");
 
-    expect(optionValues(html, "id_foodbank")).toEqual(["", String(ABERDEEN.id), String(SALISBURY.id)]);
-    expect(optionLabels(html, "id_foodbank")).toEqual(["-- none --", "Aberdeen Food Bank", "Salisbury Food Bank"]);
+    expect(optionValues(html, "id_foodbank")).toEqual(["", String(ABERDEEN.id), String(CARDIFF.id), String(SALISBURY.id)]);
+    expect(optionLabels(html, "id_foodbank")).toEqual(["-- none --", "Aberdeen Food Bank", "Cardiff Food Bank", "Salisbury Food Bank"]);
   });
 
   // sortByName, not SQL ORDER BY -- types.ts's collation note. Winter Appeal
@@ -775,28 +771,6 @@ describe("adminOrderForm GET /admin/order/new/?foodbank=<slug>", () => {
 
     expect(res.status).toBe(404);
   });
-
-  // SUSPECT, pinned as-is. The lookup is unfiltered by is_closed, so a closed
-  // food bank can be preselected on a NEW order -- and then getFoodbankOptionById
-  // appends it to the <select> so the selection renders. But handlePost rejects
-  // exactly this with "That food bank is closed." (the `order?.foodbank_id`
-  // guard only forgives a food bank the order ALREADY had, and a new order has
-  // none). So the form offers a choice it will refuse to save: the admin fills
-  // in the whole order and loses the round trip. Django reaches the same
-  // rejection but never renders the option as chosen, because forms.py:190's
-  // queryset does not contain it.
-  it("preselects a CLOSED food bank on a new order, which the POST will then refuse", async () => {
-    const { res, html } = await get("/admin/order/new/?foodbank=shuttered");
-
-    expect(res.status).toBe(200);
-    expect(selectedOption(html, "id_foodbank")).toBe(String(SHUTTERED.id));
-    expect(optionLabels(html, "id_foodbank")).toContain("Shuttered Food Bank");
-
-    const { res: postRes, html: postHtml } = await post("/admin/order/new/?foodbank=shuttered", { ...TYPED, foodbank: String(SHUTTERED.id) });
-    expect(postRes.status).toBe(200);
-    expect(errorBanner(postHtml)).toBe("That food bank is closed.");
-    expect(orders()).toHaveLength(0);
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -884,19 +858,6 @@ describe("adminOrderForm GET /admin/order/:orderId/edit/", () => {
     expect(inputValue(html, "id_source_url")).toBe("");
     expect(inputValue(html, "id_delivery_provider_id")).toBe("");
     expect(inputValue(html, "id_actual_cost")).toBe("");
-  });
-
-  // getFoodbankOptionById's whole reason for existing. Django's queryset
-  // excludes closed food banks, so opening this form would render a <select>
-  // with no matching option, the browser would submit the blank one, and the
-  // next save would silently UNASSIGN the order -- and, via orders.py:102-107,
-  // rename it. Assert both halves: the option is there AND it is the chosen one.
-  it("keeps a since-closed food bank on the form so the selection survives", async () => {
-    seedOrder({ id: 55, order_id: "gf-shuttered-tesco-2026-02-10", foodbank_id: SHUTTERED.id, country: "Wales" });
-    const { html } = await get("/admin/order/gf-shuttered-tesco-2026-02-10/edit/");
-
-    expect(optionValues(html, "id_foodbank")).toContain(String(SHUTTERED.id));
-    expect(selectedOption(html, "id_foodbank")).toBe(String(SHUTTERED.id));
   });
 
   // The same hole one field over, and the worse one: an order's need can fall
@@ -1502,19 +1463,6 @@ describe("adminOrderForm POST /admin/order/:orderId/edit/", () => {
     expect(inputValue(html, "id_delivery_provider_id")).toBe("");
     expect(inputValue(html, "id_actual_cost")).toBe("");
   });
-
-  // A closed food bank is rejected outright ONLY when it is a NEW choice.
-  // Re-saving an order that already sits on a since-closed food bank has to
-  // keep working, or the order becomes permanently uneditable.
-  it("lets an order keep the closed food bank it already had", async () => {
-    seedOrder({ id: 55, order_id: "gf-shuttered-tesco-2026-02-10", foodbank_id: SHUTTERED.id, country: "Wales" });
-
-    const { res } = await post("/admin/order/gf-shuttered-tesco-2026-02-10/edit/", { ...TYPED, foodbank: String(SHUTTERED.id), need: "" });
-
-    expect(res.status).toBe(302);
-    expect(onlyOrder().foodbank_id).toBe(SHUTTERED.id);
-    expect(onlyOrder().country).toBe("Wales");
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1673,8 +1621,6 @@ describe("adminOrderForm POST -- validation failures", () => {
     { label: "foodbank id does not exist", fields: { foodbank: "9999" }, message: "Unknown food bank." },
     { label: "need id does not exist", fields: { need: "9999" }, message: "Unknown need." },
     { label: "order_group id does not exist", fields: { order_group: "9999" }, message: "Unknown order group." },
-    // forms.py:190's queryset excludes closed food banks outright.
-    { label: "food bank is closed", fields: { foodbank: String(SHUTTERED.id), need: "" }, message: "That food bank is closed." },
   ];
 
   for (const { label, fields, message } of cases) {

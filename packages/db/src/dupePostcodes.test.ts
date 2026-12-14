@@ -22,8 +22,8 @@ import type { Session } from "./types";
 // So this file runs the REAL statement against a REAL SQLite database built
 // from packages/db/migrations, and asserts ROWS: which postcodes, which
 // places under each, in which order. "Returns an array of groups" would pass
-// against a query that had lost its HAVING clause, its is_closed rows, its
-// donation-point exclusion or its ORDER BY.
+// against a query that had lost its HAVING clause, its donation-point
+// exclusion or its ORDER BY.
 //
 // THE VIEW IS THE REAL VIEW. The `places` CTE reads `foodbanklocation_full`,
 // so that view is created below verbatim from 0019_drop_foodbank_cache.sql
@@ -37,9 +37,10 @@ import type { Session } from "./types";
 // by every `FoodbankLocation.objects.all()` postcode -- the UNFILTERED
 // managers, via get_all_foodbanks()/get_all_locations() (givefood/utils/
 // cache.py:37,:59), confirmed by reading them -- then keeps
-// `set([x for x in postcodes if postcodes.count(x) > 1])`. Three consequences
-// are asserted here as parity: closed rows count, donation points do not, and
-// the comparison is a raw `==` on the stored string.
+// `set([x for x in postcodes if postcodes.count(x) > 1])`. Two consequences
+// are asserted here as parity: donation points do not count, and the
+// comparison is a raw `==` on the stored string. (Django's third, that closed
+// rows counted, went with the is_closed column in 0030.)
 //
 // D1's 100-BOUND-PARAMETER CEILING does not apply to this module and the test
 // at the bottom of this file proves why rather than asserting it in prose:
@@ -54,7 +55,7 @@ import type { Session } from "./types";
 // columns so that nothing in this fixture teaches the wrong habit.
 //
 // MUTATION-TESTED, in a scratchpad copy, never in src/ (TESTING.md's rule).
-// 42 mutants applied to a pristine copy and re-run; 38 died. Killed:
+// 40 mutants applied to a pristine copy and re-run; 36 died. Killed:
 // HAVING > 1 -> >= 1 and -> > 2 and -> COUNT(DISTINCT kind) > 1;
 // probeLimit = limit; truncated > -> >= and -> <; truncated computed after
 // the trim instead of before; the truncation trim deleted, and off-by-one to
@@ -63,8 +64,7 @@ import type { Session } from "./types";
 // SELECT; the dupes CTE's ORDER BY reversed to DESC; JOIN dupes -> LEFT JOIN;
 // either UNION branch losing its WHERE clause; AND -> OR between the two
 // halves of that WHERE; `postcode IS NOT NULL` -> `postcode != NULL`; TRIM()
-// dropped from the emptiness check; WHERE is_closed = 0 added; is_closed
-// replaced by a literal 0; GROUP BY UPPER(postcode); UNION ALL -> UNION;
+// dropped from the emptiness check; GROUP BY UPPER(postcode); UNION ALL -> UNION;
 // foodbankdonationpoint_full added to the UNION; foodbanklocation_full
 // swapped for the bare table (the 0019 shape); the location branch's
 // foodbank_name/foodbank_slug transposed; the food bank branch's
@@ -147,7 +147,7 @@ CREATE TABLE foodbank (
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
-  is_closed INTEGER NOT NULL, is_school INTEGER,
+  is_school INTEGER,
   days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT, last_need TEXT, last_rfi TEXT, last_crawl TEXT,
@@ -185,7 +185,7 @@ CREATE TABLE foodbanklocation (
   place_id TEXT, plus_code_compound TEXT, plus_code_global TEXT, place_has_photo INTEGER,
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
-  is_closed INTEGER NOT NULL,
+  
   is_donation_point INTEGER, is_mobile INTEGER,
   boundary_geojson TEXT,
   phone_number TEXT, email TEXT,
@@ -206,7 +206,7 @@ CREATE TABLE foodbankdonationpoint (
   place_id TEXT, plus_code_compound TEXT, plus_code_global TEXT, place_has_photo INTEGER,
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
-  is_closed INTEGER NOT NULL, in_store_only INTEGER NOT NULL,
+  in_store_only INTEGER NOT NULL,
   phone_number TEXT, url TEXT, opening_hours TEXT,
   wheelchair_accessible INTEGER,
   company TEXT, company_slug TEXT, store_id TEXT, notes TEXT,
@@ -343,10 +343,9 @@ const slugify = (name: string): string =>
 interface FoodbankSeed {
   name: string;
   postcode: string;
-  isClosed?: number;
 }
 
-function seedFoodbank({ name, postcode, isClosed = 0 }: FoodbankSeed): number {
+function seedFoodbank({ name, postcode }: FoodbankSeed): number {
   const id = nextId++;
   insert("foodbank", {
     id,
@@ -362,7 +361,6 @@ function seedFoodbank({ name, postcode, isClosed = 0 }: FoodbankSeed): number {
     url: "https://example.org/",
     shopping_list_url: "https://example.org/list/",
     address_is_administrative: 0,
-    is_closed: isClosed,
     days_between_needs: 7,
     created: STAMP,
     modified: STAMP,
@@ -376,10 +374,9 @@ interface LocationSeed {
   // null is a real production state: foodbanklocation.postcode is nullable
   // (0001_core.sql:63) and mobile locations have none.
   postcode: string | null;
-  isClosed?: number;
 }
 
-function seedLocation({ foodbankId, name, postcode, isClosed = 0 }: LocationSeed): number {
+function seedLocation({ foodbankId, name, postcode }: LocationSeed): number {
   const id = nextId++;
   insert("foodbanklocation", {
     id,
@@ -391,7 +388,6 @@ function seedLocation({ foodbankId, name, postcode, isClosed = 0 }: LocationSeed
     postcode,
     country: "England",
     lat_lng: "51.5,-0.1",
-    is_closed: isClosed,
     modified: STAMP,
   });
   return id;
@@ -409,7 +405,6 @@ function seedDonationPoint({ foodbankId, name, postcode }: { foodbankId: number;
     postcode,
     country: "England",
     lat_lng: "51.5,-0.1",
-    is_closed: 0,
     in_store_only: 0,
     modified: STAMP,
   });
@@ -496,26 +491,6 @@ describe("which postcodes come back as duplicated", () => {
     const result = await getDuplicatePostcodes(session);
 
     expect(result.groups).toEqual([]);
-  });
-
-  // PARITY, the other one Django gets by accident: `Foodbank.objects.all()`
-  // and `FoodbankLocation.objects.all()` are the unfiltered managers, not
-  // their get_all_open_* siblings. A closed food bank still occupies its
-  // postcode in the data, and this is a data-quality screen, so it belongs on
-  // the list. This is the test that kills a copy-pasted `WHERE is_closed = 0`
-  // -- the predicate that is on almost every other query in this package, and
-  // therefore the single likeliest thing to be added here "for consistency".
-  it("includes closed food banks and closed locations", async () => {
-    const shut = seedFoodbank({ name: "Shuttered", postcode: "SP2 9DY", isClosed: 1 });
-    seedLocation({ foodbankId: shut, name: "Shuttered Annexe", postcode: "SP2 9DY", isClosed: 1 });
-
-    const result = await getDuplicatePostcodes(session);
-
-    expect(postcodesOf(result)).toEqual(["SP2 9DY"]);
-    // Carried through to the caller, because foodbanks_dupe_postcodes.njk:84
-    // renders a "Closed" tag from it -- an operator has to be able to tell a
-    // live clash from a historical one before deciding which row to edit.
-    expect(result.groups[0]!.places.map((p) => p.is_closed)).toEqual([1, 1]);
   });
 
   it("returns an empty list, not a null group, when nothing is duplicated", async () => {
@@ -842,7 +817,6 @@ describe("what each row carries", () => {
       // NULL, and the template branches on `kind` rather than on this -- but
       // it is what tells a consumer the row has no location URL to build.
       loc_slug: null,
-      is_closed: 0,
     });
   });
 
@@ -862,7 +836,6 @@ describe("what each row carries", () => {
       foodbank_name: "Salisbury",
       foodbank_slug: "salisbury",
       loc_slug: "bemerton-heath-centre",
-      is_closed: 0,
     });
   });
 

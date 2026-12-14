@@ -101,7 +101,7 @@ CREATE TABLE foodbank (
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
-  is_closed INTEGER NOT NULL, is_school INTEGER,
+  is_school INTEGER,
   days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT, last_need TEXT, last_rfi TEXT, last_crawl TEXT,
@@ -281,7 +281,6 @@ const FOODBANK_FIELD_VALUES: Record<string, string | number> = {
   locations_url: "https://salisburyfoodbank.org.uk/locations/",
   contacts_url: "https://salisburyfoodbank.org.uk/contact/",
   address_is_administrative: 1,
-  is_closed: 0,
   is_school: 0,
 };
 

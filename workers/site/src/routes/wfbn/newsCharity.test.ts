@@ -187,7 +187,6 @@ interface FoodbankSeed {
   charityRegDate?: string | null;
   charityObjectives?: string | null;
   charityPurpose?: string | null;
-  isClosed?: 0 | 1;
 }
 
 function seedFoodbank(s: FoodbankSeed): void {
@@ -195,10 +194,10 @@ function seedFoodbank(s: FoodbankSeed): void {
     `INSERT INTO foodbank (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng,
        latitude, longitude, network, charity_number, charity_just_foodbank, charity_name,
        charity_type, charity_reg_date, charity_objectives, charity_purpose, contact_email,
-       url, shopping_list_url, rss_url, news_url, address_is_administrative, is_closed,
+       url, shopping_list_url, rss_url, news_url, address_is_administrative,
        days_between_needs, latest_need_id, created, modified)
      VALUES (?, ?, ?, ?, ?, '12 High Street\r\nHarnham', 'SP2 8LZ', ?, '51.0688,-1.7945',
-       51.0688, -1.7945, 'Trussell', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 14, NULL,
+       51.0688, -1.7945, 'Trussell', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 14, NULL,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
@@ -219,7 +218,6 @@ function seedFoodbank(s: FoodbankSeed): void {
     `https://${s.slug}.invalid/list/`,
     s.rssUrl ?? null,
     s.newsUrl ?? null,
-    s.isClosed ?? 0,
   );
 }
 
@@ -268,7 +266,6 @@ function seedArticle(a: { id: number; foodbankId: number | null; publishedDate: 
 //   6  beul-feirste Northern Ireland, charity_number carrying the "NIC" prefix
 //                   openCharitiesUrl strips
 //   7  empty-feeds  rss_url AND news_url both the EMPTY STRING, not NULL
-//   8  closed-town  is_closed = 1, with both pages available
 //   9  no-number    an England charity_name with a NULL charity_number
 function seed(): void {
   seedFoodbank({
@@ -341,16 +338,6 @@ function seed(): void {
   });
 
   seedFoodbank({ id: 7, slug: "empty-feeds", name: "Empty Feeds", rssUrl: "", newsUrl: "" });
-
-  seedFoodbank({
-    id: 8,
-    slug: "closed-town",
-    name: "Closed Town",
-    isClosed: 1,
-    rssUrl: "https://closed-town.invalid/feed/",
-    charityName: "Closed Town Trust",
-    charityNumber: "1199999",
-  });
 
   seedFoodbank({ id: 9, slug: "no-number", name: "No Number", charityName: "No Number Trust", charityNumber: null });
 
@@ -621,17 +608,6 @@ describe("wfbnFoodbankNews -- the feed guard, which is not about articles", () =
   // to write the same guard and would 200 this page over an empty list.
   it("treats empty-string feed urls as no feed at all", async () => {
     expect((await get("/needs/at/empty-feeds/news/")).status).toBe(404);
-  });
-
-  // The guard runs on the FEED columns and nothing else -- a closed food bank
-  // with a feed keeps its news page, and only picks up the noindex meta the
-  // template adds. Losing that meta alone leaves a closed food bank's news in
-  // the search index indefinitely, with no visible symptom.
-  it("still serves a closed food bank's news page, marked noindex", async () => {
-    const html = await body("/needs/at/closed-town/news/");
-
-    expect(html).toContain('<meta name="robots" content="noindex">');
-    expect(await body("/needs/at/salisbury/news/")).not.toContain('content="noindex"');
   });
 });
 

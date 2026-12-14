@@ -62,9 +62,10 @@ import type { AppEnv } from "../../types";
 //   - a CORS header added to apiResponse's 400 -- 1
 //   - ORDER BY name added to the list query, and that query narrowed to three
 //     columns -- 2
-//   - is_closed dropped from either half of the batch, the location projection
-//     reverted to SELECT *, the batch unrolled into sequential awaits, and its
-//     two results read in the wrong order -- 5
+//   - is_closed dropped from either half of the batch (a filter that has since
+//     gone with the column), the location projection reverted to SELECT *, the
+//     batch unrolled into sequential awaits, and its two results read in the
+//     wrong order -- 5
 //
 // THE THREE SURVIVORS ARE THE SAME BUG AND IT IS RECORDED, NOT CHASED:
 // nulling `phone_number`, `contact_email` or `facebook_page` on a location
@@ -211,7 +212,6 @@ interface FoodbankSeed {
   constituencyId: number;
   latLng: string;
   latestNeedId: number | null;
-  isClosed?: 0 | 1;
 }
 
 // Every column with a NOT NULL constraint, plus the three the entry builder
@@ -224,12 +224,12 @@ function seedFoodbank(f: FoodbankSeed): void {
        (id, uuid, name, slug, address, postcode, country, lat_lng, latitude, longitude,
         network, charity_number, charity_just_foodbank, facebook_page, contact_email, phone_number,
         url, shopping_list_url, parliamentary_constituency_id,
-        address_is_administrative, is_closed, days_between_needs,
+        address_is_administrative, days_between_needs,
         latest_need_id, created, modified)
      VALUES (?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', ?, 51.07, -1.79,
         'Trussell Trust', '1130136', 0, ?, ?, ?,
         ?, ?, ?,
-        0, ?, 14,
+        0, 14,
         ?, ?, ?)`,
   ).run(
     f.id,
@@ -243,7 +243,6 @@ function seedFoodbank(f: FoodbankSeed): void {
     `https://${f.slug}.invalid/`,
     `https://${f.slug}.invalid/list/`,
     f.constituencyId,
-    f.isClosed ?? 0,
     f.latestNeedId,
     CREATED,
     MODIFIED,
@@ -257,7 +256,6 @@ interface LocationSeed {
   name: string;
   constituencyId: number;
   latLng: string;
-  isClosed?: 0 | 1;
   phone?: string | null;
   email?: string | null;
 }
@@ -271,11 +269,9 @@ function seedLocation(l: LocationSeed): void {
   db.prepare(
     `INSERT INTO foodbanklocation
        (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng, latitude, longitude,
-        ward, district, parliamentary_constituency_id,
-        is_closed, is_donation_point, is_mobile, boundary_geojson, phone_number, email, modified, edited)
+        ward, district, parliamentary_constituency_id, is_donation_point, is_mobile, boundary_geojson, phone_number, email, modified, edited)
      VALUES (?, ?, ?, ?, ?, '2 Low Street', 'SP2 2BB', 'England', ?, 51.08, -1.80,
-        'Bemerton', 'Salisbury', ?,
-        ?, 0, 0, ?, ?, ?, ?, ?)`,
+        'Bemerton', 'Salisbury', ?, 0, 0, ?, ?, ?, ?, ?)`,
   ).run(
     l.id,
     uuidFor("l", l.id),
@@ -284,7 +280,6 @@ function seedLocation(l: LocationSeed): void {
     l.slug,
     l.latLng,
     l.constituencyId,
-    l.isClosed ?? 0,
     PLAIN_BOUNDARY,
     l.phone === undefined ? null : l.phone,
     l.email === undefined ? null : l.email,
@@ -303,8 +298,8 @@ function seedNeed(id: number, foodbankId: number, changeText: string, excess: st
 
 // Six constituencies, each one earning its place:
 //
-//   41 salisbury      the main fixture -- two open food banks, three open
-//                     locations, and every exclusion seeded around them. Its
+//   41 salisbury      the main fixture -- two food banks, two
+//                     locations, and the exclusions seeded around them. Its
 //                     boundary is stored with the whitespace and trailing
 //                     comma geojson_dict() strips.
 //   42 aldershot      holds the parent food bank of one of Salisbury's
@@ -313,7 +308,7 @@ function seedNeed(id: number, foodbankId: number, changeText: string, excess: st
 //                     location of its own so Salisbury's list can be shown to
 //                     exclude it.
 //   43 empty-vale     no food banks and no locations at all.
-//   44 (name NULL)    one open food bank with NO latest_need -> formerly frozen
+//   44 (name NULL)    one food bank with NO latest_need -> formerly frozen
 //                     bug B12, now "Unknown" (github #103).
 //                     Its NULL name also pins that the list endpoint publishes
 //                     the column raw rather than coalescing it to "".
@@ -321,7 +316,7 @@ function seedNeed(id: number, foodbankId: number, changeText: string, excess: st
 //                     the json branch still answers 200, so the crash is
 //                     provably the boundary and not the food bank. Non-ASCII
 //                     name and a NULL country, both published raw.
-//   46 orphan-heath   one open location whose foodbank_id resolves to no row.
+//   46 orphan-heath   one location whose foodbank_id resolves to no row.
 //
 // INSERTION ORDER IS NOT NAME ORDER (Salisbury, Aldershot, Empty Vale, NULL,
 // Ynys Môn, Orphan Heath). The list endpoint has no ORDER BY -- deliberately,
@@ -341,13 +336,6 @@ function seed(): void {
   seedFoodbank({ id: 1, slug: "wilton", name: "Wilton Foodbank", constituencyId: 41, latLng: "51.08,-1.86", latestNeedId: 500 });
   seedFoodbank({ id: 2, slug: "amesbury", name: "Amesbury Foodbank", constituencyId: 41, latLng: "51.17,-1.78", latestNeedId: 501 });
 
-  // Closed, in Salisbury, WITH a need -- so it can only be missing from the
-  // organisation list because of `is_closed = 0`, not because dereferencing it
-  // would have thrown. Its open location below still drags its data into the
-  // response, which is Django's behaviour too (location_obj() filters the
-  // LOCATION's is_closed, never the parent's).
-  seedFoodbank({ id: 3, slug: "closed-fb", name: "Closed Foodbank", constituencyId: 41, latLng: "51.05,-1.70", latestNeedId: 502, isClosed: 1 });
-
   // Aldershot's, and the parent of Salisbury's "Bemerton Room" location.
   seedFoodbank({ id: 4, slug: "aldershot-fb", name: "Aldershot Foodbank", constituencyId: 42, latLng: "51.2481,-0.7586", latestNeedId: 503 });
 
@@ -366,11 +354,6 @@ function seed(): void {
     phone: "01980 000111",
     email: "bemerton@example.invalid",
   });
-  seedLocation({ id: 13, foodbankId: 3, slug: "closed-parent-room", name: "Closed Parent Room", constituencyId: 41, latLng: "51.0600,-1.7100" });
-
-  // Excluded by `is_closed = 0` on the location itself.
-  seedLocation({ id: 14, foodbankId: 1, slug: "shut-annexe", name: "Shut Annexe", constituencyId: 41, latLng: "51.09,-1.75", isClosed: 1 });
-
   // In Aldershot, under a Salisbury parent -- the mirror image of Bemerton
   // Room, so "filtered by the LOCATION's constituency, not its parent's" is
   // proved in both directions.
@@ -382,7 +365,6 @@ function seed(): void {
 
   seedNeed(500, 1, "Tinned tomatoes\r\nUHT milk", "Baked beans");
   seedNeed(501, 2, "Nothing", null); // excess NULL -- published as JSON null, not ""
-  seedNeed(502, 3, "Cereal\r\nLong life juice", "Pasta");
   seedNeed(503, 4, "Pasta\r\nRice", "Christmas puddings");
   seedNeed(504, 6, "Tinned fish", null);
 }
@@ -636,13 +618,12 @@ describe("api2 constituencies -- GET /api/2/constituencies/", () => {
 // produces: `foodbanks()` builds the organisation list, then the location
 // list, then concatenates them (political.py:99-133). Neither sub-list is
 // sorted and the two are never merged -- PLAN.md §7.3's frozen bug B3.
-const SALISBURY_ENTRY_NAMES = ["Wilton Foodbank", "Amesbury Foodbank", "Tidworth Hall", "Bemerton Room", "Closed Parent Room"];
+const SALISBURY_ENTRY_NAMES = ["Wilton Foodbank", "Amesbury Foodbank", "Tidworth Hall", "Bemerton Room"];
 
 describe("api2 constituency -- GET /api/2/constituency/<slug>/", () => {
   // THE WHOLE BODY, json. Every key and every value, over a fixture where an
-  // organisation entry, a location whose parent is in the SAME constituency, a
-  // location whose parent is in ANOTHER one, and a location whose parent is
-  // CLOSED all sit next to each other. Each `needs`/`excess` pair below comes
+  // organisation entry, a location whose parent is in the SAME constituency and
+  // a location whose parent is in ANOTHER one all sit next to each other. Each `needs`/`excess` pair below comes
   // off a different food bank's latest need, so a parent resolved to the wrong
   // row shows up as text and not as a shape change.
   it("publishes organisations then locations, unsorted, with each entry's needs resolved", async () => {
@@ -720,25 +701,6 @@ describe("api2 constituency -- GET /api/2/constituency/<slug>/", () => {
             map: "https://www.givefood.org.uk/needs/at/bemerton-room/map.png",
           },
         },
-        {
-          // Its parent food bank IS CLOSED and is correctly absent from the
-          // organisation entries above -- yet its needs, homepage and shopping
-          // list are published here through the open location. Django does
-          // exactly this (location_obj() filters the location's is_closed, not
-          // the parent's), so it is reproduced, not fixed.
-          name: "Closed Parent Room",
-          slug: "closed-parent-room",
-          lat_lng: "51.0600,-1.7100",
-          needs: "Cereal\r\nLong life juice",
-          excess: "Pasta",
-          urls: {
-            self: "https://www.givefood.org.uk/api/2/foodbank/closed-parent-room/",
-            html: "https://www.givefood.org.uk/needs/at/closed-parent-room/",
-            homepage: "https://closed-fb.invalid/",
-            shopping_list: "https://closed-fb.invalid/list/",
-            map: "https://www.givefood.org.uk/needs/at/closed-parent-room/map.png",
-          },
-        },
       ],
     });
   });
@@ -780,19 +742,9 @@ describe("api2 constituency -- GET /api/2/constituency/<slug>/", () => {
 
   // Seeded exclusions, asserted as absences. A filter that did nothing would
   // pass every assertion above, all of whose rows are meant to be present.
-  it("excludes the closed food bank, the closed location, and everything in another constituency", async () => {
+  it("excludes everything in another constituency", async () => {
     const text = await body("/api/2/constituency/salisbury/");
 
-    // Closed organisation: no entry of its own, even though its need text AND
-    // its homepage URL are both present via the open location beneath it --
-    // which is why this looks for the entry's `"slug"` line and not for the
-    // bare string "closed-fb", a substring of `https://closed-fb.invalid/`.
-    expect(text).toContain("Cereal");
-    expect(text).toContain("https://closed-fb.invalid/");
-    expect(text).not.toContain('"slug": "closed-fb"');
-    expect(text).not.toContain("Closed Foodbank");
-    // Closed location.
-    expect(text).not.toContain("shut-annexe");
     // Aldershot's own food bank and its own location, neither of which is in
     // Salisbury -- note the parent food bank of "Farnborough Room" IS a
     // Salisbury food bank, so this only stays out if the LOCATION's own
@@ -854,7 +806,7 @@ describe("api2 constituency -- GET /api/2/constituency/<slug>/", () => {
     const yaml = await body("/api/2/constituency/salisbury/?format=yaml");
 
     expect(xml.startsWith("<?xml version='1.0'?>\n<constituency>")).toBe(true);
-    expect(xml.match(/<foodbank>/g)).toHaveLength(5);
+    expect(xml.match(/<foodbank>/g)).toHaveLength(4);
     expect(xml).toContain("<name>Wilton Foodbank</name>");
     expect(xml).toContain("<excess/>"); // Amesbury's NULL excess, self-closed rather than the text "null"
     expect(xml).not.toContain("FeatureCollection");
@@ -1025,17 +977,6 @@ describe("api2 constituency -- the geojson branch", () => {
             url: "https://www.givefood.org.uk/needs/at/aldershot-fb/bemerton-room/",
           },
         },
-        {
-          type: "Feature",
-          geometry: { type: "Point", coordinates: [-1.71, 51.06] },
-          properties: {
-            name: "Closed Parent Room",
-            slug: "closed-parent-room",
-            needs: "Cereal\r\nLong life juice",
-            excess: "Pasta",
-            url: "https://www.givefood.org.uk/needs/at/closed-fb/closed-parent-room/",
-          },
-        },
         // The boundary, bare. No "type": "Feature" wrapper, no properties, no
         // geometry key -- it IS the geometry, pushed straight into the array.
         { type: "Polygon", coordinates: [[[-1.9, 51], [-1.7, 51], [-1.7, 51.1], [-1.9, 51]]] },
@@ -1147,16 +1088,16 @@ describe("api2 constituency -- the queries behind it", () => {
   });
 
   // THE DE-DUPLICATED UNION. Salisbury's own food banks are ids 1 and 2; its
-  // locations' parents are 1 (again), 4 and 3. One query, four placeholders --
-  // five would mean the Set went, and two queries would mean the union went.
+  // locations' parents are 1 (again) and 4. One query, three placeholders --
+  // four would mean the Set went, and two queries would mean the union went.
   it("fetches the organisation ids and the location parents in ONE de-duplicated query", async () => {
     await get("/api/2/constituency/salisbury/");
 
     const idQueries = prepared.filter((sql) => sql.startsWith("SELECT * FROM foodbank_full WHERE id IN"));
-    expect(idQueries).toEqual(["SELECT * FROM foodbank_full WHERE id IN (?, ?, ?, ?)"]);
+    expect(idQueries).toEqual(["SELECT * FROM foodbank_full WHERE id IN (?, ?, ?)"]);
   });
 
-  // The latest needs of those four food banks, in ONE query, issued WITH the
+  // The latest needs of those three food banks, in ONE query, issued WITH the
   // row read rather than after it.
   //
   // github #53: this comment used to say the need query was "genuinely
@@ -1170,7 +1111,7 @@ describe("api2 constituency -- the queries behind it", () => {
     await get("/api/2/constituency/salisbury/");
 
     const needQueries = prepared.filter((sql) => sql.includes("foodbankchange_full"));
-    expect(needQueries).toEqual(["SELECT * FROM foodbankchange_full WHERE id IN (SELECT latest_need_id FROM foodbank WHERE id IN (?, ?, ?, ?))"]);
+    expect(needQueries).toEqual(["SELECT * FROM foodbankchange_full WHERE id IN (SELECT latest_need_id FROM foodbank WHERE id IN (?, ?, ?))"]);
   });
 
   // getFoodbanksByIds returns early on an empty id list. A constituency with
@@ -1199,8 +1140,7 @@ describe("api2 constituency -- the queries behind it", () => {
     expect(text).not.toContain("Polygon");
   });
 
-  // Both halves of the batch filter on is_closed, and both filter on the
-  // constituency id. Asserted against the statement text as well as the body
+  // Both halves of the batch filter on the constituency id. Asserted against the statement text as well as the body
   // because the body assertions above would all still pass if the WHERE clause
   // moved into JavaScript -- and that would mean reading every food bank in the
   // country on every request.
@@ -1208,8 +1148,8 @@ describe("api2 constituency -- the queries behind it", () => {
     await get("/api/2/constituency/salisbury/");
 
     expect(roundTrips[1]).toEqual([
-      "SELECT * FROM foodbank_full WHERE parliamentary_constituency_id = ? AND is_closed = 0",
-      expect.stringContaining("FROM foodbanklocation_full WHERE parliamentary_constituency_id = ? AND is_closed = 0") as unknown as string,
+      "SELECT * FROM foodbank_full WHERE parliamentary_constituency_id = ?",
+      expect.stringMatching(/FROM foodbanklocation_full WHERE parliamentary_constituency_id = \?$/) as unknown as string,
     ]);
   });
 

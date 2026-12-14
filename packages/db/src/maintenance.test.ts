@@ -24,8 +24,6 @@ import type { Session } from "./types";
 //     prune then deletes 5,000 live crawl items per statement, fifty times a
 //     night, and reports a cheerful count in the log. See pyDatetime.ts's
 //     header for the two places this exact substitution has already been live.
-//   * `WHERE is_closed = 0` dropped from the days_between_needs UPDATE, which
-//     silently starts rewriting closed food banks' history.
 //   * the ceiling-then-divide arithmetic simplified to the obvious
 //     `CAST(elapsed / 5 AS INTEGER)`, which is right for most inputs and
 //     wrong at every 5-day boundary -- the module's own header calls this
@@ -69,7 +67,7 @@ import type { Session } from "./types";
 // MUTATION-TESTED (the evidence a test is load-bearing rather than
 // decoration). The module was copied into a scratchpad, broken 102 ways, and
 // this file re-run against each. Among the dead: the naive
-// `CAST(elapsed / 5)`; `is_closed = 0` dropped and inverted; `rn = 5` moved to
+// `CAST(elapsed / 5)`; `rn = 5` moved to
 // 1, to 4, to `>= 5` and to `= 5`; `ORDER BY created DESC` turned ASC and
 // re-pointed at id and at modified; the PARTITION BY dropped from the
 // ROW_NUMBER; the subquery's correlation dropped and re-pointed at another
@@ -129,9 +127,8 @@ import type { Session } from "./types";
 //   * `WHERE foodbank_id IS NOT NULL` added to the ranked CTE. The ownerless
 //     partition is already unreachable: `f.foodbank_id = foodbank.id` is NULL,
 //     never true, for those rows.
-//   * `=` written as `IS` in either correlation, and `is_closed = 0` as
-//     `is_closed IS 0`. Identical in SQLite for operands that are never NULL,
-//     which these (INTEGER PRIMARY KEY, NOT NULL) are.
+//   * `=` written as `IS` in either correlation. Identical in SQLite for
+//     operands that are never NULL, which these (INTEGER PRIMARY KEY) are.
 //   * `id IN (...)` written as `rowid IN (...)`. crawlitem.id is INTEGER
 //     PRIMARY KEY, i.e. the rowid itself.
 //   * `AND foodbank_id IS NOT NULL` on the item prune. crawlitem.foodbank_id
@@ -222,24 +219,23 @@ function ago(ms: number): string {
 function seedFoodbank(
   db: DatabaseSync,
   id: number,
-  options: { closed?: boolean; daysBetweenNeeds?: number } = {},
+  options: { daysBetweenNeeds?: number } = {},
 ): void {
   db.prepare(
     `INSERT INTO foodbank (
        id, uuid, name, slug, address, postcode, country, lat_lng,
        charity_just_foodbank, contact_email, url, shopping_list_url,
-       address_is_administrative, is_closed, days_between_needs,
+       address_is_administrative, days_between_needs,
        created, modified
      ) VALUES (?, ?, ?, ?, 'Address', 'SP2 9DY', 'England', '51.06,-1.79',
        0, 'info@example.org', 'https://example.org/', 'https://example.org/list/',
-       0, ?, ?,
+       0, ?,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     id,
     `uuid-${id}`,
     `Food Bank ${id}`,
     `food-bank-${id}`,
-    options.closed ? 1 : 0,
     options.daysBetweenNeeds ?? 7,
   );
 }
@@ -501,30 +497,6 @@ describe("updateDaysBetweenNeeds", () => {
     expect(daysBetweenNeedsOf(db, 2)).toBe(0);
   });
 
-  // `get_all_open_foodbanks()` is `Foodbank.objects.filter(is_closed=False)`
-  // -- ONE clause, nothing else. So a closed food bank is never touched and
-  // keeps the figure it had when it closed. Seeded with five needs that WOULD
-  // score 4, and a stored 42 that no formula could produce, so dropping
-  // `WHERE is_closed = 0` cannot look like a coincidence. The open food bank
-  // alongside it proves the statement still does its job with the filter in
-  // place -- a WHERE that matched nothing would pass an assertion made only
-  // about the closed row.
-  it("never touches a closed food bank, and still updates the open ones beside it", async () => {
-    const db = freshDb();
-    seedFoodbank(db, 1, { closed: true, daysBetweenNeeds: 42 });
-    seedFoodbank(db, 2, { daysBetweenNeeds: 42 });
-    seedFoodbank(db, 3, { daysBetweenNeeds: 42 });
-    seedFiveNeeds(db, 1, 19.5);
-    seedFiveNeeds(db, 2, 19.5);
-    seedFiveNeeds(db, 3, 19.5);
-
-    await updateDaysBetweenNeeds(d1Session(db));
-
-    expect(daysBetweenNeedsOf(db, 1)).toBe(42);
-    expect(daysBetweenNeedsOf(db, 2)).toBe(4);
-    expect(daysBetweenNeedsOf(db, 3)).toBe(4);
-  });
-
   // THE DIVERGENCE FROM DJANGO, pinned rather than hidden. days_between_needs
   // .py calls `foodbank.save(...)` on all ~1,023 open food banks every week,
   // and Foodbank extends TimestampedModel, whose `modified` is
@@ -545,7 +517,7 @@ describe("updateDaysBetweenNeeds", () => {
   it("writes days_between_needs and nothing else -- unlike Django's save(), it never bumps modified", async () => {
     const db = freshDb();
     seedFoodbank(db, 1, { daysBetweenNeeds: 42 });
-    seedFoodbank(db, 2, { closed: true, daysBetweenNeeds: 42 });
+    seedFoodbank(db, 2, { daysBetweenNeeds: 42 });
     seedFiveNeeds(db, 1, 19.5);
     seedFiveNeeds(db, 2, 19.5);
     const before = foodbankRowsExceptScore(db);

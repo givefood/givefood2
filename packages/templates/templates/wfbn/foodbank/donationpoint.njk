@@ -20,9 +20,6 @@
     <meta property="og:image" content="https://www.givefood.org.uk{{ url('wfbn-generic:foodbank_donationpoint_photo', foodbank.slug, donationpoint.slug) }}">
     <meta property="og:image:alt" content="{{ donationpoint.name }} - {{ full_name }}">
   {% endif %}
-  {% if foodbank.is_closed %}
-    <meta name="robots" content="noindex">
-  {% endif %}
   <script type="application/ld+json">
   {{ donationpoint.schema_org_str|safe }}
   </script>
@@ -61,10 +58,6 @@
           </div>
 
           <div class="column">
-
-            {% if foodbank.is_closed %}
-              <p class="tag is-danger is-large">{% blocktrans %}This food bank is closed{% endblocktrans %}</p>
-            {% endif %}
 
             <p>{% set foodbank_url = url('wfbn:foodbank', foodbank.slug) %}{% blocktrans with name=donationpoint.name|escape foodbank_url=foodbank_url foodbank_name=full_name %}{{ name }} is a donation point for <a href="{{ foodbank_url }}">{{ foodbank_name }}</a>{% endblocktrans %}. {% if has_need %}{% blocktrans %}Here they are requesting to have donated...{% endblocktrans %}{% endif %}</p>
 

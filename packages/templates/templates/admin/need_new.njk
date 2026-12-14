@@ -53,13 +53,9 @@
          without a `?foodbank=` seed had to already know the exact slug, and
          a typo only surfaced as an error after submitting. Still a text
          input rather than Django's <select> -- that queryset is unscoped
-         (~1,000+ options, open and closed alike) and a `?foodbank=` seed has
-         to survive even for a food bank the list does not carry -- but now
-         backed by a datalist of name -> slug pairs, so the food bank is once
-         again selectable by the name the caller gives on the phone. The list
-         holds OPEN food banks only (getOpenFoodbankOptions); a closed one is
-         still reachable by typing its slug, which is exactly why this stays
-         free text and not a <select>. #}
+         (~1,000+ options) -- but now backed by a datalist of name -> slug
+         pairs, so the food bank is once again selectable by the name the
+         caller gives on the phone. #}
       <div class="field">
         <label class="label" for="id_foodbank">Food Bank Slug</label>
         <div class="control">

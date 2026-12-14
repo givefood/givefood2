@@ -33,7 +33,6 @@ vi.mock("@givefood/models", async (importOriginal) => {
 //     number is the empty string, and crawlOpenCharities then fetches
 //     `https://opencharities.uk/ew/.json` for each of them. No error, just a
 //     daily pile of 404s and a CrawlSet that never matches its expected count.
-//   * A dropped `is_closed = 0` re-crawls closed food banks forever.
 //   * A misaligned placeholder in patchFoodbankCharity writes the charity's
 //     postcode into charity_website. Both are TEXT; nothing raises; the food
 //     bank page renders a link to "SP2 9DY".
@@ -51,11 +50,11 @@ vi.mock("@givefood/models", async (importOriginal) => {
 // deliberate breakages in total. The module's source was rewritten at import
 // time by a vitest `load` hook driven from the scratchpad, so nothing in the
 // repo was ever edited, and this file re-run against each: every predicate
-// dropped in turn and `is_closed = 0` inverted, ORDER BY removed, reversed and
+// dropped in turn, ORDER BY removed, reversed and
 // swapped for both ORDER BY id and ORDER BY name, a LIMIT added, `IN` narrowed
 // to `=` and negated to `NOT IN`, `SELECT *` in place of both column lists,
-// charity_id dropped from the re-fetch, its WHERE removed, filtered on
-// is_closed, and its `=` swapped for `IS NOT`, first() swapped for all()[0],
+// charity_id dropped from the re-fetch, its WHERE removed and its `=`
+// swapped for `IS NOT`, first() swapped for all()[0],
 // the patch whitelist deleted and replaced by a `startsWith("charity_")` prefix
 // test, charity_number added to the whitelist, present-but-undefined keys
 // filtered out, the patch's values AND its SET clauses each re-ordered into the
@@ -228,7 +227,6 @@ interface FoodbankSeed {
   name?: string;
   country?: string;
   charityNumber?: string | null;
-  isClosed?: number;
   charityId?: string | null;
   charityName?: string | null;
   charityType?: string | null;
@@ -257,18 +255,17 @@ let batches: Sent[][];
 function seedFoodbank(seed: FoodbankSeed): void {
   db.prepare(
     "INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng, charity_just_foodbank, " +
-      "contact_email, url, shopping_list_url, address_is_administrative, is_closed, days_between_needs, " +
+      "contact_email, url, shopping_list_url, address_is_administrative, days_between_needs, " +
       "created, modified, charity_number, charity_id, charity_name, charity_type, charity_reg_date, charity_postcode, " +
       "charity_website, charity_objectives, charity_purpose, last_charity_check) " +
       "VALUES (?, ?, ?, ?, '1 Test Street', 'SP2 9DY', ?, '51.0688,-1.7945', 1, 'info@example.org', " +
-      "'https://example.org/', 'https://example.org/list/', 0, ?, 7, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "'https://example.org/', 'https://example.org/list/', 0, 7, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     seed.id,
     `uuid-${seed.slug}`,
     seed.name ?? `${seed.slug} Food Bank`,
     seed.slug,
     seed.country ?? "England",
-    seed.isClosed ?? 0,
     DJANGO_EARLIER,
     seed.modified ?? DJANGO_EARLIER,
     seed.charityNumber === undefined ? "1130612" : seed.charityNumber,
@@ -321,9 +318,8 @@ afterEach(() => {
 // getFoodbanksByCountryForCharityCrawl
 // ===========================================================================
 //
-// The cron's enqueue query. Django ran ONE query --
-// `Foodbank.objects.filter(charity_number__isnull=False, is_closed=False)
-// .order_by("?")` (charityinfo.py:19) -- and branched on country inside
+// The cron's enqueue query. Django ran ONE query over every food bank with a
+// charity number, in random order (charityinfo.py:19), and branched on country inside
 // `foodbank_charity_crawl` (crawlers.py:89-101), returning False for anything
 // that matched no regulator. This port pushes the branch into the WHERE clause
 // so each of the three queues only ever sees the food banks it is responsible
@@ -339,9 +335,8 @@ function seedCrawlPopulation(): void {
   seedFoodbank({ id: 3, slug: "belfast", country: "Northern Ireland", charityNumber: "NIC101010" });
   seedFoodbank({ id: 4, slug: "bangor", country: "Wales", charityNumber: "1122334" });
   seedFoodbank({ id: 5, slug: "aberdeen", country: "Scotland", charityNumber: "SC012345" });
-  // The four that must never be enqueued, one per predicate.
+  // The three that must never be enqueued, one per predicate.
   seedFoodbank({ id: 6, slug: "douglas", country: "Isle of Man", charityNumber: "IOM0001" });
-  seedFoodbank({ id: 7, slug: "closed-town", country: "England", charityNumber: "1150000", isClosed: 1 });
   seedFoodbank({ id: 8, slug: "no-number", country: "England", charityNumber: null });
   seedFoodbank({ id: 9, slug: "blank-number", country: "England", charityNumber: "" });
 }
@@ -393,15 +388,6 @@ describe("getFoodbanksByCountryForCharityCrawl", () => {
       expect(slugs(await getFoodbanksByCountryForCharityCrawl(session, countries))).not.toContain("douglas");
     }
     expect(slugs(await getFoodbanksByCountryForCharityCrawl(session, ["Isle of Man"]))).toEqual(["douglas"]);
-  });
-
-  it("excludes a closed food bank", async () => {
-    seedCrawlPopulation();
-
-    // charityinfo.py:19's `is_closed=False`. A closed food bank keeps its
-    // charity number forever, so without this predicate the daily crawl grows
-    // monotonically and never shrinks.
-    expect(slugs(await getFoodbanksByCountryForCharityCrawl(session, ["England", "Wales"]))).not.toContain("closed-town");
   });
 
   // THE TWO charity_number PREDICATES ARE NOT INDEPENDENT, and this test says
@@ -602,22 +588,13 @@ describe("getFoodbankForCharityCrawl", () => {
     expect(await getFoodbankForCharityCrawl(session, 999)).toBeNull();
   });
 
-  // PINNED, AND WORTH KNOWING. Neither predicate from the enqueue query is
-  // repeated here: a food bank CLOSED during the drain window, or one whose
-  // charity number was cleared in the admin between enqueue and dequeue, is
-  // still handed to the crawler. Django behaved the same way -- the filter
-  // lived on the queryset (charityinfo.py:19) and `foodbank_charity_crawl`
-  // re-checked only the charity number, not is_closed -- so this matches the
-  // original for closure and diverges for the number: crawlOpenCharities.ts
-  // has no equivalent of crawlers.py:89's `if not foodbank.charity_number:
-  // return False`, and would fetch `/ew/.json`.
-  it("applies no filters of its own -- a closed food bank still comes back", async () => {
-    seedFoodbank({ id: 7, slug: "closed-town", isClosed: 1 });
-
-    expect((await getFoodbankForCharityCrawl(session, 7))?.slug).toBe("closed-town");
-  });
-
-  it("applies no charity_number filter either -- an empty number still comes back", async () => {
+  // PINNED, AND WORTH KNOWING. No predicate from the enqueue query is
+  // repeated here: a food bank whose charity number was cleared in the admin
+  // between enqueue and dequeue is still handed to the crawler. That diverges
+  // from Django: `foodbank_charity_crawl` re-checked the charity number, and
+  // crawlOpenCharities.ts has no equivalent of crawlers.py:89's `if not
+  // foodbank.charity_number: return False`, so it would fetch `/ew/.json`.
+  it("applies no filters of its own -- an empty number still comes back", async () => {
     seedFoodbank({ id: 7, slug: "blank-number", charityNumber: "" });
 
     expect((await getFoodbankForCharityCrawl(session, 7))?.charity_number).toBe("");

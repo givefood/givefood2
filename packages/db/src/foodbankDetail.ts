@@ -112,7 +112,7 @@ export async function getLocationsDonationPointsAndNearbyFoodbanks(
 //
 // Otherwise the two statements are the ones getLocationsByFoodbankId and
 // getDonationPointsByFoodbankId send -- same views, same `WHERE foodbank_id =
-// ?` with no is_closed filter, same boolean coercion, same JS name sort
+// ?`, same boolean coercion, same JS name sort
 // (Django's `.order_by("name")` on both model methods,
 // givefood/models/foodbank.py:546 and :552). `session.batch()` puts them on one
 // round trip instead of two, the same fix and for the same measured reason as

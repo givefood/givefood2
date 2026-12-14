@@ -30,8 +30,8 @@ export async function getSiteStats(session: Session): Promise<SiteStatsRow | nul
 //
 // extract_core.py's SITE_STATS_SQL, clause for clause, against the D1 tables
 // that now hold the same data -- including its double-counting of delivery
-// addresses in both totals and its inclusion of closed food banks, which are
-// get_site_stats()'s own definitions, not mistakes to tidy here. `meals` is
+// addresses in both totals, which is
+// get_site_stats()'s own definition, not a mistake to tidy here. `meals` is
 // int(calories / 500); integer division is the same floor for a non-negative
 // sum. Verified on production 2026-09-15: meals identical to the ETL's row,
 // the other three matching a live count; 349k rows read, ~390ms.

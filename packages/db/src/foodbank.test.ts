@@ -43,12 +43,9 @@ import type { Session } from "./types";
 // is no 500 and no log line when a query returns the wrong rows -- there is
 // just a wrong page:
 //
-//   * A lost `is_closed = 0` puts closed food banks back into every search
-//     result and every GeoJSON feed. The endpoints still return 200.
-//   * A gained `is_closed = 0` on getAllFoodbanks or getFoodbankBySlug
-//     silently retires half of gfapi1's contract (frozen bug B8) and 404s
-//     every closed food bank's page, which is exactly the page people reach
-//     from an old Google result.
+//   * A lost `slug = ?` or `parliamentary_constituency_id = ?` serves one
+//     food bank's page, or one constituency's list, from the wrong rows. The
+//     endpoints still return 200.
 //   * getFoodbanksByIds re-sorting into rowid order instead of the caller's
 //     order turns "nearest 10 food banks" into "10 food banks", ranked by
 //     whatever D1 felt like. Still ten results, still a 200.
@@ -203,7 +200,6 @@ interface FoodbankSeed {
   name?: string;
   uuid?: string;
   country?: string;
-  isClosed?: 0 | 1;
   latitude?: number | null;
   longitude?: number | null;
   deliveryAddress?: string | null;
@@ -240,7 +236,6 @@ function seedFoodbank(seed: FoodbankSeed): void {
     name = slug.replace(/(^|-)(\w)/g, (_m: string, _p: string, c: string) => c.toUpperCase()),
     uuid = `${id}`.padStart(32, "a"),
     country = "England",
-    isClosed = 0,
     latitude = 51.0688,
     longitude = -1.7945,
     deliveryAddress = null,
@@ -260,9 +255,9 @@ function seedFoodbank(seed: FoodbankSeed): void {
        id, uuid, name, slug, address, postcode, country, lat_lng, latitude, longitude,
        delivery_address, charity_just_foodbank, charity_name, contact_email, url, shopping_list_url,
        rss_url, news_url, place_has_photo, parliamentary_constituency_id,
-       address_is_administrative, is_closed, is_school,
+       address_is_administrative, is_school,
        days_between_needs, latest_need_id, created, modified
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     uuid,
@@ -283,7 +278,6 @@ function seedFoodbank(seed: FoodbankSeed): void {
     newsUrl,
     placeHasPhoto,
     constituencyId,
-    isClosed,
     isSchool,
     daysBetweenNeeds,
     latestNeedId,
@@ -304,16 +298,11 @@ function seedFoodbank(seed: FoodbankSeed): void {
 // those five denormalised columns off this table, and because the schema here
 // is the real migration files applied in order, naming one is an insert-time
 // error rather than a silently different fixture.
-//
-// `isClosed` is parameterised because the count deliberately does NOT filter
-// on it (Django's queryset is a bare `.filter(foodbank = self)`), and a
-// behaviour that is asserted has to be seedable.
 function seedLocation(row: {
   id: number;
   foodbankId: number;
   name: string;
   boundaryGeojson?: string | null;
-  isClosed?: 0 | 1;
   latitude?: number;
   longitude?: number;
 }): void {
@@ -321,8 +310,8 @@ function seedLocation(row: {
   const longitude = row.longitude ?? -1.7945;
   db.prepare(
     `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, country, lat_lng,
-       latitude, longitude, is_closed, boundary_geojson, modified)
-     VALUES (?, ?, ?, ?, ?, 'England', ?, ?, ?, ?, ?, ?)`,
+       latitude, longitude, boundary_geojson, modified)
+     VALUES (?, ?, ?, ?, ?, 'England', ?, ?, ?, ?, ?)`,
   ).run(
     row.id,
     `${row.id}`.padStart(32, "b"),
@@ -332,7 +321,6 @@ function seedLocation(row: {
     `${latitude},${longitude}`,
     latitude,
     longitude,
-    row.isClosed ?? 0,
     row.boundaryGeojson ?? null,
     "2026-08-01 09:15:22.412000",
   );
@@ -344,7 +332,6 @@ function seedDonationPoint(row: {
   id: number;
   foodbankId: number;
   name: string;
-  isClosed?: 0 | 1;
   latitude?: number;
   longitude?: number;
 }): void {
@@ -352,8 +339,8 @@ function seedDonationPoint(row: {
   const longitude = row.longitude ?? -1.7945;
   db.prepare(
     `INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode, lat_lng,
-       latitude, longitude, is_closed, in_store_only, modified)
-     VALUES (?, ?, ?, ?, ?, '1 Retail Park', 'SP1 1AA', ?, ?, ?, ?, 0, '2026-08-01 09:15:22.412000')`,
+       latitude, longitude, in_store_only, modified)
+     VALUES (?, ?, ?, ?, ?, '1 Retail Park', 'SP1 1AA', ?, ?, ?, 0, '2026-08-01 09:15:22.412000')`,
   ).run(
     row.id,
     `${row.id}`.padStart(32, "d"),
@@ -363,7 +350,6 @@ function seedDonationPoint(row: {
     `${latitude},${longitude}`,
     latitude,
     longitude,
-    row.isClosed ?? 0,
   );
 }
 
@@ -412,53 +398,50 @@ afterEach(() => {
 // ===========================================================================
 
 describe("mapFoodbankRow", () => {
-  // The five columns in BOOLEAN_COLUMNS, and only those five. Getting this
-  // list wrong is invisible from the row shape: `is_closed: 1` and
-  // `is_closed: true` both look fine in a console.log, but `if (fb.is_closed)`
-  // is true for BOTH 0 and 1 if the coercion is skipped, which would mark
-  // every food bank in the country closed.
-  it("turns the five INTEGER boolean columns into real booleans", () => {
+  // The four columns in BOOLEAN_COLUMNS, and only those four. Getting this
+  // list wrong is invisible from the row shape: `is_school: 1` and
+  // `is_school: true` both look fine in a console.log, but a consumer that
+  // writes `=== true` is silently wrong for every row if the coercion is
+  // skipped.
+  it("turns the four INTEGER boolean columns into real booleans", () => {
     const mapped = mapFoodbankRow({
       id: 1,
       charity_just_foodbank: 1,
       place_has_photo: 1,
       address_is_administrative: 0,
-      is_closed: 0,
       is_school: 1,
     });
 
     expect(mapped.charity_just_foodbank).toBe(true);
     expect(mapped.place_has_photo).toBe(true);
     expect(mapped.address_is_administrative).toBe(false);
-    expect(mapped.is_closed).toBe(false);
     expect(mapped.is_school).toBe(true);
   });
 
   // The tri-state contract from PLAN.md §4.4, kept for the two nullable
-  // columns of the five. `place_has_photo: null` means "we have never looked",
+  // columns of the four. `place_has_photo: null` means "we have never looked",
   // and coalescing it to false would have the photo pipeline treat every
   // unchecked food bank as one it has already checked and found nothing for.
   it("preserves NULL as null rather than coalescing it to false", () => {
-    const mapped = mapFoodbankRow({ place_has_photo: null, is_school: null, is_closed: 0 });
+    const mapped = mapFoodbankRow({ place_has_photo: null, is_school: null });
 
     expect(mapped.place_has_photo).toBeNull();
     expect(mapped.is_school).toBeNull();
   });
 
-  // A projected row (`SELECT slug, url ...`) has no `is_closed` key at all.
+  // A projected row (`SELECT slug, url ...`) has no `is_school` key at all.
   // coerceBooleans turns the missing key into an explicit null rather than
-  // leaving it absent, so a mapped partial row gains five keys it did not
+  // leaving it absent, so a mapped partial row gains four keys it did not
   // have. Pinned because it is surprising, not because it is desirable: it is
   // the reason the projection helpers below return their raw rows and do NOT
   // go through mapFoodbankRow.
   it("materialises absent boolean columns as null", () => {
     const mapped = mapFoodbankRow({ slug: "salisbury" });
 
-    expect(mapped.is_closed).toBeNull();
+    expect(mapped.is_school).toBeNull();
     expect(Object.keys(mapped).sort()).toEqual([
       "address_is_administrative",
       "charity_just_foodbank",
-      "is_closed",
       "is_school",
       "place_has_photo",
       "slug",
@@ -466,13 +449,13 @@ describe("mapFoodbankRow", () => {
   });
 
   // `value === 1`, not `!!value`. SQLite's INTEGER column will hold anything
-  // an INSERT puts in it -- there is no CHECK constraint on any of these five
+  // an INSERT puts in it -- there is no CHECK constraint on any of these four
   // -- so a stray 2 reads back as FALSE, not true. Pinned so that a future
   // "tidy-up" to `Boolean(value)` has to be a deliberate decision rather than
   // an accident.
   it("treats any integer other than 1 as false", () => {
-    expect(mapFoodbankRow({ is_closed: 2 }).is_closed).toBe(false);
-    expect(mapFoodbankRow({ is_closed: -1 }).is_closed).toBe(false);
+    expect(mapFoodbankRow({ is_school: 2 }).is_school).toBe(false);
+    expect(mapFoodbankRow({ is_school: -1 }).is_school).toBe(false);
   });
 
   it("leaves every non-boolean column exactly as the engine returned it", () => {
@@ -482,7 +465,6 @@ describe("mapFoodbankRow", () => {
       latitude: 51.0688,
       lat_lng: "51.0688,-1.7945",
       alt_name: null,
-      is_closed: 0,
     });
 
     expect(mapped.id).toBe(42);
@@ -495,10 +477,10 @@ describe("mapFoodbankRow", () => {
   });
 
   it("does not mutate the row the engine handed it", () => {
-    const raw = { is_closed: 1 };
+    const raw = { is_school: 1 };
     mapFoodbankRow(raw);
 
-    expect(raw.is_closed).toBe(1);
+    expect(raw.is_school).toBe(1);
   });
 });
 
@@ -507,17 +489,6 @@ describe("mapFoodbankRow", () => {
 // ===========================================================================
 
 describe("getAllFoodbanks", () => {
-  // FROZEN BUG B8 (PLAN.md §7.3). v1 includes closed food banks and v2 does
-  // not, and that difference is the shipped contract of two public APIs.
-  // Django's get_all_foodbanks() is `Foodbank.objects.all()` with no filter
-  // (givefood/utils/cache.py:37-45), and "harmonising" the two versions would
-  // silently shrink a response third parties parse.
-  it("includes closed food banks, unlike every other list query here", async () => {
-    seedFoodbank({ id: 1, slug: "salisbury" });
-    seedFoodbank({ id: 2, slug: "closed-town", isClosed: 1 });
-
-    expect(sortedSlugs(await getAllFoodbanks(session))).toEqual(["closed-town", "salisbury"]);
-  });
 
   // No ORDER BY in the query and none in Django either -- Foodbank.Meta
   // declares indexes but no `ordering` (givefood/models/foodbank.py:577), so
@@ -527,14 +498,14 @@ describe("getAllFoodbanks", () => {
   // engine, and the next test that seeds in a different order would break.
   it("returns every row, and coerces the booleans on all of them", async () => {
     seedFoodbank({ id: 3, slug: "salisbury" });
-    seedFoodbank({ id: 1, slug: "closed-town", isClosed: 1 });
+    seedFoodbank({ id: 1, slug: "westbury", isSchool: 1 });
     seedFoodbank({ id: 2, slug: "bath" });
 
     const rows = await getAllFoodbanks(session);
 
-    expect(rows).toHaveLength(3);
-    expect(rows.find((r) => r.slug === "closed-town")!.is_closed).toBe(true);
-    expect(rows.find((r) => r.slug === "salisbury")!.is_closed).toBe(false);
+    expect(sortedSlugs(rows)).toEqual(["bath", "salisbury", "westbury"]);
+    expect(rows.find((r) => r.slug === "westbury")!.is_school).toBe(true);
+    expect(rows.find((r) => r.slug === "salisbury")!.address_is_administrative).toBe(false);
   });
 
   it("returns an empty array, not null, for an empty table", async () => {
@@ -547,12 +518,12 @@ describe("getAllFoodbanks", () => {
   // five tables, four queries went on naming a column that no longer existed
   // and nothing said so until a page 500ed in production.
   //
-  // The list below is FoodbankRow's 74 fields (foodbank.ts:13-93). If a
+  // The list below is FoodbankRow's 73 fields (foodbank.ts:13-93). If a
   // migration adds a column, this fails and the type needs the field; if one
   // drops a column, this fails and every consumer reading that field needs
   // finding. Either way it fails HERE, in a second, rather than in a
   // dashboard nobody visits.
-  it("returns exactly the 74 columns FoodbankRow declares", async () => {
+  it("returns exactly the 73 columns FoodbankRow declares", async () => {
     seedFoodbank({ id: 1, slug: "salisbury" });
 
     const [row] = await getAllFoodbanks(session);
@@ -588,7 +559,6 @@ describe("getAllFoodbanks", () => {
         "facebook_page",
         "fsa_id",
         "id",
-        "is_closed",
         "is_school",
         "last_charity_check",
         "last_crawl",
@@ -643,25 +613,22 @@ describe("getAllFoodbanks", () => {
 // ===========================================================================
 
 describe("getAllOpenFoodbanks", () => {
-  // The mutant this kills is the one-character edit `is_closed = 0` ->
-  // nothing: every closed food bank reappears in gfapi2's list endpoint and in
-  // the candidate set for every nearest-food-bank search, and the site starts
-  // sending people to food banks that shut. Seeding a closed row is what makes
-  // the filter testable at all -- a fixture of only open rows passes whether
-  // the WHERE clause is there or not.
-  it("excludes closed food banks", async () => {
+  // Every food bank, not just the first: gfapi2's list endpoint and the
+  // candidate set for every nearest-food-bank search. Since 0030 there is no
+  // closed flag to filter on, so this is the whole table.
+  it("returns every food bank", async () => {
     seedFoodbank({ id: 1, slug: "salisbury" });
-    seedFoodbank({ id: 2, slug: "closed-town", isClosed: 1 });
+    seedFoodbank({ id: 2, slug: "westbury" });
     seedFoodbank({ id: 3, slug: "bath" });
 
-    expect(sortedSlugs(await getAllOpenFoodbanks(session))).toEqual(["bath", "salisbury"]);
+    expect(sortedSlugs(await getAllOpenFoodbanks(session))).toEqual(["bath", "salisbury", "westbury"]);
   });
 
   // No coordinate filter, deliberately: a food bank with no geocode is still a
   // food bank and still appears in gfapi2's list. It is the RANKING layer
   // (@givefood/geo) that has to cope, not this query -- see the
   // getOpenFoodbankCoordinates note below on what that costs.
-  it("keeps open food banks that have never been geocoded", async () => {
+  it("keeps food banks that have never been geocoded", async () => {
     seedFoodbank({ id: 1, slug: "ungeocoded", latitude: null, longitude: null });
 
     expect(slugs(await getAllOpenFoodbanks(session))).toEqual(["ungeocoded"]);
@@ -674,7 +641,7 @@ describe("getAllOpenFoodbanks", () => {
 
     expect(row!.is_school).toBe(true);
     expect(row!.place_has_photo).toBe(false);
-    expect(row!.is_closed).toBe(false);
+    expect(row!.address_is_administrative).toBe(false);
   });
 });
 
@@ -735,15 +702,15 @@ describe("getAllOpenFoodbanksForSitemap", () => {
       newsUrl: "https://salisbury.foodbank.org.uk/news/",
       charityName: "Salisbury Foodbank Trust",
     });
-    // Seeded in an order that is NOT the slug order, and with the closed row
-    // between the two open ones, so the expected sequence below is neither
-    // alphabetical nor "the order the fixture inserted them".
+    // Seeded in an order that is NOT the slug order, and with id 2 inserted
+    // last, so the expected sequence below is neither alphabetical nor "the
+    // order the fixture inserted them".
     seedFoodbank({ id: 3, slug: "bath", daysBetweenNeeds: 21 });
-    seedFoodbank({ id: 2, slug: "closed-town", isClosed: 1 });
+    seedFoodbank({ id: 2, slug: "westbury" });
     seedLocation({ id: 1, foodbankId: 1, name: "Church Hall" });
     seedDonationPoint({ id: 1, foodbankId: 1, name: "Tesco" });
     seedDonationPoint({ id: 2, foodbankId: 1, name: "Asda" });
-    seedLocation({ id: 2, foodbankId: 2, name: "Closed Town Hall" });
+    seedLocation({ id: 2, foodbankId: 2, name: "Westbury Hall" });
 
     const wide = await getAllOpenFoodbanks(session);
     const narrow = await getAllOpenFoodbanksForSitemap(session);
@@ -759,10 +726,10 @@ describe("getAllOpenFoodbanksForSitemap", () => {
         charity_name: row.charity_name,
       })),
     );
-    expect(slugs(narrow)).toEqual(["salisbury", "bath"]);
+    expect(slugs(narrow)).toEqual(["salisbury", "westbury", "bath"]);
   });
 
-  it("counts the food bank's open locations and donation points", async () => {
+  it("counts the food bank's locations and donation points", async () => {
     seedFoodbank({ id: 1, slug: "salisbury" });
     seedLocation({ id: 1, foodbankId: 1, name: "Church Hall" });
     seedDonationPoint({ id: 1, foodbankId: 1, name: "Tesco" });
@@ -771,13 +738,6 @@ describe("getAllOpenFoodbanksForSitemap", () => {
 
     expect(row!.no_locations).toBe(1);
     expect(row!.no_donation_points).toBe(1);
-  });
-
-  it("excludes closed food banks", async () => {
-    seedFoodbank({ id: 1, slug: "salisbury" });
-    seedFoodbank({ id: 2, slug: "closed-town", isClosed: 1 });
-
-    expect(sortedSlugs(await getAllOpenFoodbanksForSitemap(session))).toEqual(["salisbury"]);
   });
 
   // The whole reason this function exists. Asserted on the SQL the module
@@ -793,18 +753,28 @@ describe("getAllOpenFoodbanksForSitemap", () => {
 
 describe("getAllOpenFoodbankSlugs / getAllOpenFoodbankSlugsWithNames", () => {
   // md_sitemap()'s loop reads .slug and nothing else, so this returns bare
-  // strings, matching getAllConstituencySlugs in constituencies.ts. Order is
-  // the wide query's order for the same reason as above -- /md/sitemap.xml
-  // lists food banks in arrival order.
-  it("returns the slugs of the open food banks, in SELECT * order", async () => {
+  // strings, matching getAllConstituencySlugs in constituencies.ts.
+  //
+  // SUSPECT, PINNED AS-IS: NO LONGER THE WIDE QUERY'S ORDER. While this read
+  // `WHERE is_closed = 0` SQLite scanned the table and the slugs arrived in
+  // rowid order, the same as `SELECT *`. With the filter gone (0030),
+  // `SELECT slug FROM foodbank` is answered as a covering scan of
+  // foodbank_slug_uniq, so the slugs now arrive in SLUG order -- exactly the
+  // "answered from an index instead of the table" reordering the block header
+  // above warns about. /md/sitemap.xml lists food banks in arrival order, so
+  // its food-bank section is now alphabetical where /sitemap.xml's is not.
+  // Harmless to a crawler, but a change nobody chose; pinned so it is visible.
+  it("returns the slugs of every food bank, in slug order rather than SELECT * order", async () => {
     seedFoodbank({ id: 1, slug: "salisbury" });
     seedFoodbank({ id: 3, slug: "bath" });
-    seedFoodbank({ id: 2, slug: "closed-town", isClosed: 1 });
+    seedFoodbank({ id: 2, slug: "westbury" });
 
     const wide = await getAllOpenFoodbanks(session);
 
-    expect(await getAllOpenFoodbankSlugs(session)).toEqual(wide.map((row) => row.slug));
-    expect(await getAllOpenFoodbankSlugs(session)).toEqual(["salisbury", "bath"]);
+    expect(wide.map((row) => row.slug)).toEqual(["salisbury", "westbury", "bath"]);
+    expect(await getAllOpenFoodbankSlugs(session)).toEqual(["bath", "salisbury", "westbury"]);
+    const plan = (db.prepare(`EXPLAIN QUERY PLAN ${calls[1]!.sql}`).all() as { detail: string }[]).map((r) => r.detail);
+    expect(plan).toEqual(["SCAN foodbank USING COVERING INDEX foodbank_slug_uniq"]);
   });
 
   // md_sitemap_md() renders `[{{ foodbank.name }}](...)`, so the name is the
@@ -818,7 +788,6 @@ describe("getAllOpenFoodbankSlugs / getAllOpenFoodbankSlugsWithNames", () => {
     // the comparison below would agree with it.
     seedFoodbank({ id: 1, slug: "salisbury", name: "Salisbury Foodbank" });
     seedFoodbank({ id: 3, slug: "bath", name: "Bath Foodbank" });
-    seedFoodbank({ id: 2, slug: "closed-town", name: "Closed Town Foodbank", isClosed: 1 });
 
     const wide = await getAllOpenFoodbanks(session);
 
@@ -835,8 +804,8 @@ describe("getAllOpenFoodbankSlugs / getAllOpenFoodbankSlugsWithNames", () => {
     await getAllOpenFoodbankSlugs(session);
     await getAllOpenFoodbankSlugsWithNames(session);
 
-    expect(calls[0]!.sql).toBe("SELECT slug FROM foodbank WHERE is_closed = 0");
-    expect(calls[1]!.sql).toBe("SELECT slug, name FROM foodbank WHERE is_closed = 0");
+    expect(calls[0]!.sql).toBe("SELECT slug FROM foodbank");
+    expect(calls[1]!.sql).toBe("SELECT slug, name FROM foodbank");
   });
 });
 
@@ -845,11 +814,11 @@ describe("getAllOpenFoodbankSlugs / getAllOpenFoodbankSlugsWithNames", () => {
 // ===========================================================================
 
 describe("getOpenFoodbankCoordinates", () => {
-  // THE WHOLE POINT OF THIS FUNCTION IS THE NARROW PROJECTION. `foodbank_open
-  // _latlng_idx` is a partial index on exactly (latitude, longitude) WHERE
-  // is_closed = 0, so selecting only these three columns is answered from the
-  // index without touching a table row. Widening it to `SELECT *` -- 79
-  // columns x every open food bank in the country, to rank by distance and
+  // THE WHOLE POINT OF THIS FUNCTION IS THE NARROW PROJECTION.
+  // `foodbank_latlng_idx` (0029) is an index on exactly (latitude, longitude),
+  // so selecting only these three columns (id is the rowid) is answered from
+  // the index without touching a table row. Widening it to `SELECT *` -- 79
+  // columns x every food bank in the country, to rank by distance and
   // then throw all but ten away -- was measured as the dominant cost on every
   // uncached search request (PLAN.md, WP 2.5).
   //
@@ -861,16 +830,9 @@ describe("getOpenFoodbankCoordinates", () => {
     expect(await getOpenFoodbankCoordinates(session)).toEqual([{ id: 7, latitude: 51.0688, longitude: -1.7945 }]);
   });
 
-  it("excludes closed food banks, so they can never be ranked into a search", async () => {
-    seedFoodbank({ id: 1, slug: "salisbury", latitude: 51.06, longitude: -1.79 });
-    seedFoodbank({ id: 2, slug: "closed-town", isClosed: 1, latitude: 51.07, longitude: -1.8 });
-
-    expect((await getOpenFoodbankCoordinates(session)).map((r) => r.id)).toEqual([1]);
-  });
-
   // MUTANT KILLED: `return (await queryCoordinates(...)).slice(0, 1)` -- the
   // "return the first row instead of all rows" edit. Every other test in this
-  // describe seeds ONE open food bank, so a truncating implementation passed
+  // describe seeds ONE food bank, so a truncating implementation passed
   // all of them; it then hands @givefood/geo a candidate set of one, and every
   // postcode search in the country ranks the same food bank first because it
   // is the only thing there was to rank. Nothing throws, nothing 500s, and the
@@ -878,10 +840,9 @@ describe("getOpenFoodbankCoordinates", () => {
   //
   // Sorted by id before comparing, not asserted in scan order: the query has
   // no ORDER BY and pinning rowid order would pin an accident of the engine.
-  it("returns every open food bank, not just the first", async () => {
+  it("returns every food bank, not just the first", async () => {
     seedFoodbank({ id: 1, slug: "salisbury", latitude: 51.0688, longitude: -1.7945 });
     seedFoodbank({ id: 2, slug: "bath", latitude: 51.3811, longitude: -2.359 });
-    seedFoodbank({ id: 3, slug: "closed-town", isClosed: 1, latitude: 51.5, longitude: -2.0 });
     seedFoodbank({ id: 4, slug: "devizes", latitude: 51.3521, longitude: -1.9959 });
 
     const rows = [...(await getOpenFoodbankCoordinates(session))].sort((a, b) => a.id - b.id);
@@ -895,17 +856,16 @@ describe("getOpenFoodbankCoordinates", () => {
 
   // SUSPECT, PINNED AS-IS. `latitude`/`longitude` are NULLABLE columns
   // (0001_core.sql:17) but CoordinateRow declares them `number`, and this
-  // query has no `latitude IS NOT NULL` guard -- so an un-geocoded open food
+  // query has no `latitude IS NOT NULL` guard -- so an un-geocoded food
   // bank arrives at @givefood/geo's nearest() as `latitude: null`, where the
   // haversine arithmetic produces NaN and the row sorts to the end rather than
   // being excluded. queryCoordinates casts rather than validates, so
   // TypeScript never sees it.
   //
   // Asserted as the CURRENT behaviour, not the desired one: adding the guard
-  // is a behaviour change (it would also change which rows the partial index
-  // can answer from), and a red test would tell nobody anything. If the guard
-  // is ever added, this test is the thing that says what it changed.
-  it("returns un-geocoded open rows with null coordinates, despite the number type", async () => {
+  // is a behaviour change, and a red test would tell nobody anything. If the
+  // guard is ever added, this test is the thing that says what it changed.
+  it("returns un-geocoded rows with null coordinates, despite the number type", async () => {
     seedFoodbank({ id: 1, slug: "ungeocoded", latitude: null, longitude: null });
 
     expect(await getOpenFoodbankCoordinates(session)).toEqual([{ id: 1, latitude: null, longitude: null }]);
@@ -932,20 +892,6 @@ describe("getFoodbankBySlug", () => {
     seedFoodbank({ id: 1, slug: "salisbury" });
 
     expect(await getFoodbankBySlug(session, "no-such-foodbank")).toBeNull();
-  });
-
-  // NO is_closed FILTER, on purpose: neither Django detail view has one, and a
-  // closed food bank's page is still servable by slug. Adding the filter here
-  // would 404 the exact page somebody reaches from a two-year-old link or a
-  // Google result, which is the page most likely to be visited by somebody who
-  // needs to know it has closed.
-  it("serves a closed food bank by slug", async () => {
-    seedFoodbank({ id: 1, slug: "closed-town", isClosed: 1 });
-
-    const row = await getFoodbankBySlug(session, "closed-town");
-
-    expect(row!.slug).toBe("closed-town");
-    expect(row!.is_closed).toBe(true);
   });
 
   // SQLite's default collation is BINARY and Postgres's `=` is case-sensitive
@@ -1197,7 +1143,7 @@ describe("getFoodbankBySlug", () => {
       // into. `latest_need_id` is non-NULL on all 1,070 production rows today,
       // but nothing enforces that and a brand-new food bank has none.
       seedFoodbank({ id: 1, slug: "salisbury", latestNeedId: 502 });
-      seedFoodbank({ id: 2, slug: "closed-town", isClosed: 1, latestNeedId: 503 });
+      seedFoodbank({ id: 2, slug: "westbury", latestNeedId: 503 });
       seedFoodbank({ id: 3, slug: "never-had-a-need", latestNeedId: null });
       seedFoodbank({ id: 4, slug: "dangling", latestNeedId: 999 });
       seedNeed({ id: 500, needId: "aa".repeat(16), foodbankId: 1, changeText: "Superseded" });
@@ -1209,7 +1155,7 @@ describe("getFoodbankBySlug", () => {
       seedNeed({ id: 504, needId: "ee".repeat(16), foodbankId: null, changeText: "Orphan" });
     });
 
-    for (const slug of ["salisbury", "closed-town", "never-had-a-need", "dangling", "no-such-foodbank"]) {
+    for (const slug of ["salisbury", "westbury", "never-had-a-need", "dangling", "no-such-foodbank"]) {
       it(`matches for /${slug}/`, async () => {
         const now = await getFoodbankBySlug(session, slug);
         const before = await beforeTheFix(slug);
@@ -1259,21 +1205,22 @@ describe("getFoodbankBySlug", () => {
 // statement) instead of results[2], which returns need rows cast to
 // CoordinateRow and throws nowhere.
 
-// foodbank_full's no_locations / no_donation_points (0028): live counts of the
-// food bank's OPEN children, replacing columns nothing kept up to date.
+// foodbank_full's no_locations / no_donation_points (0028, counting every
+// child since 0030): live counts of the food bank's children, replacing
+// columns nothing kept up to date.
 describe("foodbank_full counts", () => {
-  it("counts open locations and donation points, and not closed ones", async () => {
+  it("counts this food bank's locations and donation points, and no other's", async () => {
     seedFoodbank({ id: 1, slug: "salisbury" });
     seedLocation({ id: 1, foodbankId: 1, name: "Church Hall" });
-    seedLocation({ id: 2, foodbankId: 1, name: "Old Hall", isClosed: 1 });
+    seedLocation({ id: 2, foodbankId: 1, name: "Old Hall" });
     seedDonationPoint({ id: 1, foodbankId: 1, name: "Tesco" });
-    seedDonationPoint({ id: 2, foodbankId: 1, name: "Asda", isClosed: 1 });
     seedFoodbank({ id: 2, slug: "andover" });
     seedLocation({ id: 3, foodbankId: 2, name: "Andover Centre" });
+    seedDonationPoint({ id: 2, foodbankId: 2, name: "Asda" });
 
     const foodbank = await getFoodbankBySlug(session, "salisbury");
 
-    expect(foodbank!.no_locations).toBe(1);
+    expect(foodbank!.no_locations).toBe(2);
     expect(foodbank!.no_donation_points).toBe(1);
   });
 
@@ -1288,16 +1235,16 @@ describe("foodbank_full counts", () => {
 });
 
 describe("getFoodbankBySlugWithBounds", () => {
-  it("boxes the food bank's own pin and its open locations and donation points", async () => {
+  it("boxes the food bank's own pin and its locations and donation points", async () => {
     seedFoodbank({ id: 1, slug: "salisbury", latitude: 51.07, longitude: -1.79 });
     seedLocation({ id: 1, foodbankId: 1, name: "Amesbury", latitude: 51.17, longitude: -1.78 });
     seedDonationPoint({ id: 1, foodbankId: 1, name: "Tesco Wilton", latitude: 51.08, longitude: -1.86 });
     seedDonationPoint({ id: 2, foodbankId: 1, name: "Asda Downton", latitude: 50.99, longitude: -1.74 });
-    // Closed children are not on the map, so they do not stretch the box.
-    seedLocation({ id: 2, foodbankId: 1, name: "Old Hall", latitude: 52.0, longitude: -3.0, isClosed: 1 });
-    seedDonationPoint({ id: 3, foodbankId: 1, name: "Old Shop", latitude: 49.0, longitude: 1.0, isClosed: 1 });
-    // Another food bank's children are not either.
+    // Another food bank's pin and children are not on this map, so they do
+    // not stretch the box.
     seedFoodbank({ id: 2, slug: "andover", latitude: 51.21, longitude: -1.48 });
+    seedLocation({ id: 2, foodbankId: 2, name: "Old Hall", latitude: 52.0, longitude: -3.0 });
+    seedDonationPoint({ id: 3, foodbankId: 2, name: "Old Shop", latitude: 49.0, longitude: 1.0 });
 
     const { foodbank, bounds } = await getFoodbankBySlugWithBounds(session, "salisbury");
 
@@ -1334,7 +1281,6 @@ describe("getFoodbankBySlugWithOpenCoordinates", () => {
   beforeEach(() => {
     seedFoodbank({ id: 1, slug: "salisbury", latestNeedId: 500, latitude: 51.0688, longitude: -1.7945 });
     seedFoodbank({ id: 2, slug: "andover", latestNeedId: null, latitude: 51.2113, longitude: -1.4871 });
-    seedFoodbank({ id: 3, slug: "closed-town", isClosed: 1, latitude: 51.3, longitude: -1.3 });
     seedNeed({ id: 500, needId: "ab".repeat(16), foodbankId: 1, changeText: "Beans" });
   });
 
@@ -1361,7 +1307,7 @@ describe("getFoodbankBySlugWithOpenCoordinates", () => {
 
     expect(roundTrips).toHaveLength(1);
     expect(roundTrips[0]).toHaveLength(3);
-    expect(roundTrips[0]![2]!.sql).toBe("SELECT id, latitude, longitude FROM foodbank WHERE is_closed = 0");
+    expect(roundTrips[0]![2]!.sql).toBe("SELECT id, latitude, longitude FROM foodbank");
   });
 
   // THE GATE, and it is the point rather than a tidy-up: ?format=geojson has no
@@ -1395,17 +1341,13 @@ describe("getFoodbankBySlugWithOpenCoordinates", () => {
     expect(combined.openCoordinates).toHaveLength(2);
   });
 
-  // The same NULL-latest_need and closed-food-bank cases getFoodbankBySlug
-  // carries, through the combined path: the scalar subquery still yields no
-  // row rather than a wrong one, and a closed food bank is still servable by
-  // slug even though it is absent from its own candidate set.
-  it("keeps latestNeed null where there is none, and still serves a closed food bank", async () => {
+  // The same NULL-latest_need case getFoodbankBySlug carries, through the
+  // combined path: the scalar subquery still yields no row rather than a
+  // wrong one.
+  it("keeps latestNeed null where there is none", async () => {
     const andover = await getFoodbankBySlugWithOpenCoordinates(session, "andover", true);
     expect(andover.foodbank!.latestNeed).toBeNull();
-
-    const closed = await getFoodbankBySlugWithOpenCoordinates(session, "closed-town", true);
-    expect(closed.foodbank!.is_closed).toBe(true);
-    expect(closed.openCoordinates.map((c) => c.id)).toEqual([1, 2]);
+    expect(andover.openCoordinates.map((c) => c.id)).toEqual([1, 2]);
   });
 });
 
@@ -1434,11 +1376,12 @@ describe("getFoodbankBySlugWithOpenCoordinates", () => {
 // checks `if self.no_locations == 0: return False` BEFORE it queries. The
 // count cannot be skipped any more -- no_locations arrives in the row the
 // batch is fetching -- so the short circuit survives on the ANSWER instead.
-// Since 0028 the counter is a live count of OPEN locations, so the case it
-// decides is a food bank whose only boundary belongs to a closed location.
-// Both spellings of "no boundary" (NULL and '') and the absent is_closed
-// filter are re-asserted rather than assumed, because this is a SECOND
-// spelling of a predicate locations.ts already owns and second copies drift.
+// Since 0030 the counter is a live count of EVERY location, so a food bank
+// with a boundary always has no_locations >= 1 and the guard can no longer
+// change an answer: it now decides only the no-locations case, where the
+// count is 0 anyway. Both spellings of "no boundary" (NULL and '') are
+// re-asserted rather than assumed, because this is a SECOND spelling of a
+// predicate locations.ts already owns and second copies drift.
 //
 // THE ORACLE IS hasServiceArea() ITSELF, run against the same rows -- not a
 // second copy of the expected answer written out longhand here. If the two
@@ -1448,7 +1391,10 @@ describe("getFoodbankBySlugWithOpenCoordinates", () => {
 // MUTATION-TESTED in an rsync'd copy of the tree OUTSIDE the repo, together
 // with the two route suites that consume this function. 20 mutants, 20 killed,
 // each actually run rather than imagined -- the twelve aimed at this module,
-// with the number of tests each took down:
+// with the number of tests each took down. That run predates 0030: the
+// is_closed mutant has gone with the column, and the guard deletion, killed
+// then through a closed-location fixture that can no longer exist, is now
+// equivalent.
 //
 //   the `no_locations !== 0` guard deleted                          3
 //   `count > 0` widened to `count >= 0`                             4
@@ -1460,7 +1406,6 @@ describe("getFoodbankBySlugWithOpenCoordinates", () => {
 //   the count bound to a constant slug                              3
 //   `l.foodbank_id = (...)` weakened to `(...) IS NOT NULL`         5
 //   `boundary_geojson != ''` dropped                                2
-//   `is_closed = 0` gained (Django's queryset has no such filter)   2
 //   `boundary_geojson IS NOT NULL` dropped                          1
 //
 // THE LAST ONE IS HONEST RATHER THAN IMPRESSIVE, and locations.test.ts says
@@ -1481,10 +1426,9 @@ describe("getFoodbankBySlugWithServiceArea", () => {
     // andover: locations, none with a boundary, no latest need.
     seedFoodbank({ id: 2, slug: "andover", latestNeedId: null });
     seedLocation({ id: 403, foodbankId: 2, name: "Andover Centre", boundaryGeojson: null });
-    // stale-town: THE GUARD'S CASE. A boundary in the table, but on the food
-    // bank's only location, which is closed -- so no_locations is 0.
-    seedFoodbank({ id: 3, slug: "stale-town", latestNeedId: null });
-    seedLocation({ id: 404, foodbankId: 3, name: "Stale Centre", boundaryGeojson: BOUNDARY, isClosed: 1 });
+    // no-locations: THE GUARD'S CASE. No locations at all, so no_locations
+    // is 0 and the guard answers before the count is read.
+    seedFoodbank({ id: 3, slug: "no-locations", latestNeedId: null });
     seedNeed({ id: 500, needId: "ab".repeat(16), foodbankId: 1, changeText: "Beans" });
   });
 
@@ -1542,12 +1486,11 @@ describe("getFoodbankBySlugWithServiceArea", () => {
   });
 
   // THE ANSWER DID NOT MOVE EITHER, against the id-keyed function the three
-  // routes used to call, over every state the fixture holds -- INCLUDING the
-  // stale-counter one, where the two are deliberately allowed to differ and
-  // the guard is what makes them. Written as `no_locations !== 0 && oracle` so
-  // that the guard appears once on the expected side, explicitly, instead of
-  // being hidden inside a hardcoded true/false.
-  for (const slug of ["salisbury", "andover", "stale-town"]) {
+  // routes used to call, over every state the fixture holds. Written as
+  // `no_locations !== 0 && oracle` so that the guard appears once on the
+  // expected side, explicitly, instead of being hidden inside a hardcoded
+  // true/false.
+  for (const slug of ["salisbury", "andover", "no-locations"]) {
     it(`agrees with hasServiceArea(), through the guard, for /${slug}/`, async () => {
       const combined = await getFoodbankBySlugWithServiceArea(session, slug);
       const oracle = await hasServiceArea(session, combined.foodbank!.id);
@@ -1557,34 +1500,14 @@ describe("getFoodbankBySlugWithServiceArea", () => {
   }
 
   // ...and those three cases are not all the same answer, which the loop above
-  // cannot tell you on its own. stale-town is the one that matters: the raw
-  // count says TRUE and the flag says false.
-  it("answers true, false and false -- the last of them against its own count", async () => {
+  // cannot tell you on its own.
+  it("answers true, false and false", async () => {
     expect((await getFoodbankBySlugWithServiceArea(session, "salisbury")).hasServiceArea).toBe(true);
     expect((await getFoodbankBySlugWithServiceArea(session, "andover")).hasServiceArea).toBe(false);
 
-    expect(await hasServiceArea(session, 3)).toBe(true);
-    expect((await getFoodbankBySlugWithServiceArea(session, "stale-town")).hasServiceArea).toBe(false);
-  });
-
-  // THE GUARD, ONE ASSERTION, NO ROOM FOR DOUBT. Django:
-  //
-  //     def has_service_area(self):
-  //         if self.no_locations == 0:
-  //             return False
-  //
-  // Delete `foodbank.no_locations !== 0` from the implementation and only this
-  // and its two siblings above go red.
-  it("returns false when no_locations is 0, whatever the boundaries say", async () => {
-    const stale = await getFoodbankBySlugWithServiceArea(session, "stale-town");
-
-    expect(stale.foodbank!.no_locations).toBe(0);
-    expect(stale.hasServiceArea).toBe(false);
-
-    // The closed location, and nothing else, is what is suppressing it: reopen
-    // it and the counter and the flag both follow.
-    db.prepare("UPDATE foodbanklocation SET is_closed = 0 WHERE foodbank_id = 3").run();
-    expect((await getFoodbankBySlugWithServiceArea(session, "stale-town")).hasServiceArea).toBe(true);
+    const none = await getFoodbankBySlugWithServiceArea(session, "no-locations");
+    expect(none.foodbank!.no_locations).toBe(0);
+    expect(none.hasServiceArea).toBe(false);
   });
 
   // THE COUNT STILL GOES OUT even when the guard has already decided the
@@ -1594,7 +1517,7 @@ describe("getFoodbankBySlugWithServiceArea", () => {
   // It costs ~1 + N rows_read on a food bank whose answer was never in doubt,
   // and buys a whole round trip on the other 1,070.
   it("issues the count even for a food bank the guard has already ruled out", async () => {
-    await getFoodbankBySlugWithServiceArea(session, "stale-town");
+    await getFoodbankBySlugWithServiceArea(session, "no-locations");
 
     expect(roundTrips).toHaveLength(1);
     expect(roundTrips[0]!.filter((s) => s.sql.includes("COUNT(*)"))).toHaveLength(1);
@@ -1632,18 +1555,6 @@ describe("getFoodbankBySlugWithServiceArea", () => {
   it("does not count another food bank's boundary", async () => {
     expect((await getFoodbankBySlugWithServiceArea(session, "andover")).hasServiceArea).toBe(false);
     // Salisbury's boundary exists and is one row away.
-    expect((await getFoodbankBySlugWithServiceArea(session, "salisbury")).hasServiceArea).toBe(true);
-  });
-
-  // NO is_closed FILTER, matching Django's bare `.filter(foodbank = self)`: a
-  // closed location's boundary still counts, because the flag means "there is
-  // a service-area map to draw" and the map still draws. Ported behaviour, not
-  // an oversight -- locations.test.ts pins the same thing on the id-keyed
-  // spelling, and the two must not diverge. Wilton stays open, so the guard
-  // (no_locations, which counts open locations) is not what is being tested.
-  it("counts a closed location's boundary, matching the Django queryset", async () => {
-    db.prepare("UPDATE foodbanklocation SET is_closed = 1 WHERE id = 401").run();
-
     expect((await getFoodbankBySlugWithServiceArea(session, "salisbury")).hasServiceArea).toBe(true);
   });
 
@@ -1875,32 +1786,22 @@ describe("getFoodbanksByIds", () => {
     expect((await getFoodbanksByIds(session, [1]))[0]!.latestNeed).toBeNull();
   });
 
-  it("includes closed food banks when asked for them by id", async () => {
-    // No is_closed predicate here, and there should not be one: the callers
-    // have already chosen these ids from an open-only candidate set, and a
-    // second filter would only make a mismatch between the two silent.
-    seedFoodbank({ id: 1, slug: "closed-town", isClosed: 1 });
-
-    expect(slugs(await getFoodbanksByIds(session, [1]))).toEqual(["closed-town"]);
-  });
-
   // MUTANT KILLED: `const rows = result.results.map((r) => r as FoodbankRow)`
   // -- the map through mapFoodbankRow dropped from THIS function only. It
   // survived every other test in this describe, because they all read `slug`,
   // `id`, `latestNeed` or a call count, and none of those change. What changes
-  // is that `is_closed` arrives as 1 rather than true on every search result
+  // is that `is_school` arrives as 1 rather than true on every search result
   // and every donation-point listing: packages/serialise then emits
-  // `"is_closed": 1` into a public API response third parties parse, and
+  // `"is_school": 1` into a public API response third parties parse, and
   // `is_school: 0` reads as a number in every template that tests it. The
   // three sibling list queries each need their own version of this assertion
   // for the same reason -- the mutation is per-function, so one test cannot
   // cover four call sites.
   it("coerces the boolean columns on the rows it returns", async () => {
-    seedFoodbank({ id: 1, slug: "closed-town", isClosed: 1, isSchool: 1, placeHasPhoto: 0 });
+    seedFoodbank({ id: 1, slug: "salisbury", isSchool: 1, placeHasPhoto: 0 });
 
     const [row] = await getFoodbanksByIds(session, [1]);
 
-    expect(row!.is_closed).toBe(true);
     expect(row!.is_school).toBe(true);
     expect(row!.place_has_photo).toBe(false);
     expect(row!.charity_just_foodbank).toBe(false);
@@ -2083,13 +1984,6 @@ describe("getFoodbankSlugById", () => {
     expect(calls[0]!.sql).not.toContain("*");
   });
 
-  // The review queue holds needs for food banks that have since closed, and
-  // the reviewer still has to be able to open them.
-  it("finds a closed food bank", async () => {
-    seedFoodbank({ id: 7, slug: "closed-town", isClosed: 1 });
-
-    expect(await getFoodbankSlugById(session, 7)).toBe("closed-town");
-  });
 });
 
 // WP 6.4 -- the discrepancy-review page's proxy-preview guard.
@@ -2181,12 +2075,6 @@ describe("getFoodbankIdBySlug", () => {
     expect(await getFoodbankIdBySlug(session, "no-such-foodbank")).toBeNull();
   });
 
-  it("finds a closed food bank, whose page is still served and still counted", async () => {
-    seedFoodbank({ id: 7, slug: "closed-town", isClosed: 1 });
-
-    expect(await getFoodbankIdBySlug(session, "closed-town")).toBe(7);
-  });
-
   // The distinction the comment above CLAIMS -- "no such food bank" versus
   // "food bank 0" -- and which, until this test, nothing actually checked.
   // MUTANT KILLED: `return row?.id || null`, a plausible tidy-up of `row ?
@@ -2208,15 +2096,11 @@ describe("getFoodbanksByConstituencyId", () => {
   const SALISBURY_CON = 601;
   const BATH_CON = 602;
 
-  // Both halves of the WHERE, with a row seeded that each half alone would let
-  // through: the closed food bank IN the constituency (killed by is_closed =
-  // 0) and the open food bank in ANOTHER constituency (killed by the id
-  // predicate). A fixture with only matching rows would pass with either
-  // predicate deleted.
-  it("returns the open food banks in that constituency and no others", async () => {
+  // A food bank in ANOTHER constituency is seeded, so a fixture with only
+  // matching rows cannot pass with the id predicate deleted.
+  it("returns the food banks in that constituency and no others", async () => {
     seedFoodbank({ id: 1, slug: "salisbury", constituencyId: SALISBURY_CON });
     seedFoodbank({ id: 2, slug: "wilton", constituencyId: SALISBURY_CON });
-    seedFoodbank({ id: 3, slug: "closed-town", constituencyId: SALISBURY_CON, isClosed: 1 });
     seedFoodbank({ id: 4, slug: "bath", constituencyId: BATH_CON });
 
     expect(sortedSlugs(await getFoodbanksByConstituencyId(session, SALISBURY_CON))).toEqual(["salisbury", "wilton"]);
@@ -2240,9 +2124,9 @@ describe("getFoodbanksByConstituencyId", () => {
   });
 
   it("coerces the booleans on the rows it returns", async () => {
-    seedFoodbank({ id: 1, slug: "salisbury", constituencyId: SALISBURY_CON });
+    seedFoodbank({ id: 1, slug: "salisbury", constituencyId: SALISBURY_CON, isSchool: 1 });
 
-    expect((await getFoodbanksByConstituencyId(session, SALISBURY_CON))[0]!.is_closed).toBe(false);
+    expect((await getFoodbanksByConstituencyId(session, SALISBURY_CON))[0]!.is_school).toBe(true);
   });
 });
 
@@ -2251,7 +2135,7 @@ describe("getFoodbanksByConstituencyId", () => {
 // ===========================================================================
 
 describe("getOpenFoodbanksWithDeliveryAddress", () => {
-  it("returns open food banks that have a delivery address", async () => {
+  it("returns food banks that have a delivery address", async () => {
     seedFoodbank({ id: 1, slug: "salisbury", deliveryAddress: "Unit 3, Southampton Road\r\nSalisbury" });
     seedFoodbank({ id: 2, slug: "bath", deliveryAddress: "12 Widcombe Hill\r\nBath" });
 
@@ -2260,15 +2144,6 @@ describe("getOpenFoodbanksWithDeliveryAddress", () => {
 
   it("excludes an empty-string delivery address", async () => {
     seedFoodbank({ id: 1, slug: "salisbury", deliveryAddress: "" });
-
-    expect(await getOpenFoodbanksWithDeliveryAddress(session)).toEqual([]);
-  });
-
-  // The closed half of the WHERE. A closed food bank with a delivery address
-  // would otherwise appear as a GeoJSON feature telling somebody to drive
-  // food to a shut warehouse.
-  it("excludes a closed food bank even when it has a delivery address", async () => {
-    seedFoodbank({ id: 1, slug: "closed-town", isClosed: 1, deliveryAddress: "Unit 3, Southampton Road" });
 
     expect(await getOpenFoodbanksWithDeliveryAddress(session)).toEqual([]);
   });
@@ -2313,15 +2188,15 @@ describe("getOpenFoodbanksWithDeliveryAddress", () => {
   // MUTANT KILLED: mapFoodbankRow dropped from this query's result map, as
   // under getFoodbanksByIds above. Every other test in this describe asserts
   // slugs, which the mutation does not touch; what it does touch is gfapi2's
-  // donationpoints feed, which starts carrying `is_closed: 0` instead of false
+  // donationpoints feed, which starts carrying `is_school: 1` instead of true
   // on every synthetic delivery-address feature.
   it("coerces the boolean columns on the rows it returns", async () => {
     seedFoodbank({ id: 1, slug: "salisbury", deliveryAddress: "Unit 3, Southampton Road", isSchool: 1 });
 
     const [row] = await getOpenFoodbanksWithDeliveryAddress(session);
 
-    expect(row!.is_closed).toBe(false);
     expect(row!.is_school).toBe(true);
+    expect(row!.address_is_administrative).toBe(false);
   });
 });
 
@@ -2330,11 +2205,10 @@ describe("getOpenFoodbanksWithDeliveryAddress", () => {
 // ===========================================================================
 
 describe("getFoodbanksByCountry", () => {
-  it("returns the open food banks in that country and no others", async () => {
+  it("returns the food banks in that country and no others", async () => {
     seedFoodbank({ id: 1, slug: "salisbury", country: "England" });
     seedFoodbank({ id: 2, slug: "bangor", country: "Wales" });
     seedFoodbank({ id: 3, slug: "aberdeen", country: "Scotland" });
-    seedFoodbank({ id: 4, slug: "closed-town", country: "England", isClosed: 1 });
 
     expect(sortedSlugs(await getFoodbanksByCountry(session, "England"))).toEqual(["salisbury"]);
   });
@@ -2362,12 +2236,10 @@ describe("getFoodbanksByCountry", () => {
     expect(slugs(await getFoodbanksByCountry(session, "Northern Ireland"))).toEqual(["belfast"]);
   });
 
-  // The open English food bank is what makes this test able to fail: a
-  // country predicate that had stopped filtering would return it, and a
-  // fixture holding only the closed Welsh row would call that empty result a
-  // pass.
-  it("returns an empty array for a country with no open food banks", async () => {
-    seedFoodbank({ id: 1, slug: "closed-town", country: "Wales", isClosed: 1 });
+  // The English food bank is what makes this test able to fail: a country
+  // predicate that had stopped filtering would return it, and an empty
+  // fixture would call that empty result a pass.
+  it("returns an empty array for a country with no food banks", async () => {
     seedFoodbank({ id: 2, slug: "salisbury", country: "England" });
 
     expect(await getFoodbanksByCountry(session, "Wales")).toEqual([]);
@@ -2380,7 +2252,7 @@ describe("getFoodbanksByCountry", () => {
   // lot of them, and country_geojson would ship a feed containing a single
   // food bank per country. Four rows, three of them matching, is the smallest
   // fixture that can tell the difference.
-  it("returns every open food bank in the country, not just the first", async () => {
+  it("returns every food bank in the country, not just the first", async () => {
     seedFoodbank({ id: 1, slug: "salisbury", country: "England" });
     seedFoodbank({ id: 2, slug: "bath", country: "England" });
     seedFoodbank({ id: 3, slug: "devizes", country: "England" });
@@ -2391,14 +2263,13 @@ describe("getFoodbanksByCountry", () => {
 
   // MUTANT KILLED: mapFoodbankRow dropped, third of the four list queries that
   // needed its own copy of this assertion. The country feed is public JSON, so
-  // the visible symptom is `"is_closed": 0` and `"is_school": 1` in a response
+  // the visible symptom is `"is_school": 0` and `"place_has_photo": 1` in a response
   // that has always emitted booleans.
   it("coerces the boolean columns on the rows it returns", async () => {
     seedFoodbank({ id: 1, slug: "salisbury", country: "England", isSchool: 0, placeHasPhoto: 1 });
 
     const [row] = await getFoodbanksByCountry(session, "England");
 
-    expect(row!.is_closed).toBe(false);
     expect(row!.is_school).toBe(false);
     expect(row!.place_has_photo).toBe(true);
   });

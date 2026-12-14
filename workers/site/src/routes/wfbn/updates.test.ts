@@ -257,10 +257,10 @@ function seedFoodbank(s: FoodbankSeed): void {
     `INSERT INTO foodbank
        (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng,
         network, charity_number, charity_just_foodbank, charity_name, contact_email,
-        url, shopping_list_url, address_is_administrative, is_closed, days_between_needs, created, modified)
+        url, shopping_list_url, address_is_administrative, days_between_needs, created, modified)
      VALUES (?, ?, ?, ?, ?, '12 High Street', 'SP2 8LZ', ?, ?,
         'Trussell', '1130237', 0, ?, ?,
-        'https://example.org/', 'https://example.org/list/', 0, 0, 14, '2019-06-01 09:00:00.000000', '2026-08-14 09:15:00.000000')`,
+        'https://example.org/', 'https://example.org/list/', 0, 14, '2019-06-01 09:00:00.000000', '2026-08-14 09:15:00.000000')`,
   ).run(
     s.id,
     String(s.id).padStart(32, "a"),
@@ -274,8 +274,8 @@ function seedFoodbank(s: FoodbankSeed): void {
   );
   for (let i = 1; i <= (s.donationPoints ?? 3); i++) {
     db.prepare(
-      `INSERT INTO foodbankdonationpoint (uuid, foodbank_id, name, slug, address, postcode, lat_lng, is_closed, in_store_only, modified)
-       VALUES (?, ?, ?, ?, '1 Market Place', 'SP1 1AA', '51.07,-1.79', 0, 0, '2026-08-14 09:15:00.000000')`,
+      `INSERT INTO foodbankdonationpoint (uuid, foodbank_id, name, slug, address, postcode, lat_lng, in_store_only, modified)
+       VALUES (?, ?, ?, ?, '1 Market Place', 'SP1 1AA', '51.07,-1.79', 0, '2026-08-14 09:15:00.000000')`,
     ).run(`dp${s.id}x${i}`, s.id, `Shop ${i}`, `shop-${i}`);
   }
 }

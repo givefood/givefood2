@@ -6,7 +6,6 @@ const BOOLEAN_COLUMNS = [
   "charity_just_foodbank",
   "place_has_photo",
   "address_is_administrative",
-  "is_closed",
   "is_school",
 ] as const;
 
@@ -68,7 +67,6 @@ export interface FoodbankRow {
   mp_party: string | null;
   mp_parl_id: number | null;
   address_is_administrative: boolean;
-  is_closed: boolean;
   is_school: boolean | null;
   // Live counts of OPEN locations / donation points, computed by the
   // foodbank_full view (0028) -- not columns of `foodbank`.
@@ -97,9 +95,7 @@ export function mapFoodbankRow(raw: Record<string, unknown>): FoodbankRow {
   return coerceBooleans<FoodbankRow>(raw, BOOLEAN_COLUMNS);
 }
 
-// gfapi1 `api_foodbanks` -- every row, open or closed (frozen bug B8,
-// PLAN.md §7.3: v1 includes closed food banks, v2 does not -- do not
-// "harmonise" the two).
+// gfapi1 `api_foodbanks` -- every food bank.
 export async function getAllFoodbanks(session: Session): Promise<FoodbankRow[]> {
   const result = await session.prepare("SELECT * FROM foodbank_full").all();
   return result.results.map(mapFoodbankRow);
@@ -110,7 +106,7 @@ export async function getAllFoodbanks(session: Session): Promise<FoodbankRow[]> 
 // `Foodbank.nearby()`) -- ranking and top-N selection is WP 2.5's job, this
 // just returns the full open set the way `get_all_open_foodbanks()` does.
 export async function getAllOpenFoodbanks(session: Session): Promise<FoodbankRow[]> {
-  const result = await session.prepare("SELECT * FROM foodbank_full WHERE is_closed = 0").all();
+  const result = await session.prepare("SELECT * FROM foodbank_full").all();
   return result.results.map(mapFoodbankRow);
 }
 
@@ -140,7 +136,7 @@ export async function getAllOpenFoodbanksForSitemap(session: Session): Promise<F
   const result = await session
     .prepare(
       "SELECT slug, days_between_needs, no_locations, no_donation_points, rss_url, news_url, charity_name " +
-        "FROM foodbank_full WHERE is_closed = 0",
+        "FROM foodbank_full",
     )
     .all();
   return result.results as unknown as FoodbankSitemapRow[];
@@ -152,34 +148,33 @@ export async function getAllOpenFoodbanksForSitemap(session: Session): Promise<F
 // and ...WithNames for this exact pair of views. Returns bare strings,
 // matching getAllConstituencySlugs in constituencies.ts.
 export async function getAllOpenFoodbankSlugs(session: Session): Promise<string[]> {
-  const result = await session.prepare("SELECT slug FROM foodbank WHERE is_closed = 0").all();
+  const result = await session.prepare("SELECT slug FROM foodbank").all();
   return result.results.map((r) => (r as { slug: string }).slug);
 }
 
 // md_sitemap_md()'s variant -- `name` for the link text, matching Django's
 // `.only('slug', 'name')` (givefood/views.py:793) exactly.
 export async function getAllOpenFoodbankSlugsWithNames(session: Session): Promise<Array<{ slug: string; name: string }>> {
-  const result = await session.prepare("SELECT slug, name FROM foodbank WHERE is_closed = 0").all();
+  const result = await session.prepare("SELECT slug, name FROM foodbank").all();
   return result.results as unknown as Array<{ slug: string; name: string }>;
 }
 
 // WP 2.5 perf: the id+coordinate candidate set for ranking a nearest-N
 // food bank search (gfapi1 `api_foodbank_search`, gfapi2 `foodbank_search`,
 // `Foodbank.nearby()`) -- see queryCoordinates's own comment in types.ts.
-// Covered entirely by `foodbank_open_latlng_idx`.
+// Covered entirely by `foodbank_latlng_idx`.
 //
 // The SQL is a named constant because getFoodbankBySlugWithOpenCoordinates
 // below sends this same statement inside a batch. One string, so the two
 // cannot drift into ranking against different candidate sets.
-const OPEN_FOODBANK_COORDINATES_SQL = "SELECT id, latitude, longitude FROM foodbank WHERE is_closed = 0";
+const OPEN_FOODBANK_COORDINATES_SQL = "SELECT id, latitude, longitude FROM foodbank";
 
 export async function getOpenFoodbankCoordinates(session: Session): Promise<CoordinateRow[]> {
   return queryCoordinates(session, OPEN_FOODBANK_COORDINATES_SQL);
 }
 
 // gfapi1 `api_foodbank` / gfapi2 `foodbank` detail endpoints -- both use
-// `select_related("latest_need")` and neither filters `is_closed` (a
-// closed food bank is still servable by slug). Also every WFBN food bank
+// `select_related("latest_need")`. Also every WFBN food bank
 // page, its /md/ twin, the RSS feeds, the GeoJSON scope builder and most
 // of /admin/: 53 call sites across 36 files, 25 of them (in 16 files) on
 // the public site.
@@ -307,9 +302,9 @@ const FOODBANK_BOUNDS_BY_SLUG_SQL =
   "SELECT MAX(lat) AS north, MIN(lat) AS south, MAX(lng) AS east, MIN(lng) AS west FROM (" +
   "SELECT latitude AS lat, longitude AS lng FROM foodbank WHERE slug = ?1 " +
   "UNION ALL SELECT l.latitude, l.longitude FROM foodbanklocation l " +
-  "WHERE l.foodbank_id = (SELECT id FROM foodbank WHERE slug = ?1) AND l.is_closed = 0 " +
+  "WHERE l.foodbank_id = (SELECT id FROM foodbank WHERE slug = ?1) " +
   "UNION ALL SELECT d.latitude, d.longitude FROM foodbankdonationpoint d " +
-  "WHERE d.foodbank_id = (SELECT id FROM foodbank WHERE slug = ?1) AND d.is_closed = 0)";
+  "WHERE d.foodbank_id = (SELECT id FROM foodbank WHERE slug = ?1))";
 
 // MIN/MAX over no rows (unknown slug) or only NULL coordinates is one row of
 // NULLs, which is "no bounds", the same as a NULL bounds_north used to be.
@@ -357,9 +352,8 @@ export async function getFoodbankBySlugWithBounds(
 //
 // THE GUARD. Django's has_service_area() (givefood/models/foodbank.py:296-302)
 // checks the food bank's location counter before counting boundaries. Since
-// 0028 that counter is a live count of OPEN locations (foodbank_full), so the
-// guard now reads "has an open location": a food bank whose only boundary
-// belongs to a closed location renders without a service area. wfbn/
+// 0028 that counter is a live count of locations (foodbank_full), so the
+// guard reads "has a location". wfbn/
 // locations.ts applies the same guard to the same flag on the sibling page.
 //
 // `wantBounds` adds the map viewport as a fourth statement: the food bank page
@@ -579,20 +573,20 @@ export async function getFoodbankIdBySlug(session: Session, slug: string): Promi
 // `constituency.foodbanks()`.
 export async function getFoodbanksByConstituencyId(session: Session, constituencyId: number): Promise<FoodbankRow[]> {
   const result = await session
-    .prepare("SELECT * FROM foodbank_full WHERE parliamentary_constituency_id = ? AND is_closed = 0")
+    .prepare("SELECT * FROM foodbank_full WHERE parliamentary_constituency_id = ?")
     .bind(constituencyId)
     .all();
   return result.results.map(mapFoodbankRow);
 }
 
-// gfapi2 `donationpoints` -- open food banks with a delivery address,
+// gfapi2 `donationpoints` -- food banks with a delivery address,
 // surfaced as synthetic donation-point-like features. Matches Django's
 // `.exclude(delivery_address__exact='')`: both Postgres and SQLite exclude
 // NULL here too (`NULL = ''` is NULL, not true, under either engine's
 // three-valued WHERE logic), so no separate `IS NOT NULL` guard is needed.
 export async function getOpenFoodbanksWithDeliveryAddress(session: Session): Promise<FoodbankRow[]> {
   const result = await session
-    .prepare("SELECT * FROM foodbank_full WHERE is_closed = 0 AND delivery_address != ''")
+    .prepare("SELECT * FROM foodbank_full WHERE delivery_address != ''")
     .all();
   return result.results.map(mapFoodbankRow);
 }
@@ -604,7 +598,7 @@ export async function getOpenFoodbanksWithDeliveryAddress(session: Session): Pro
 // `country` column instead of a constituency id.
 export async function getFoodbanksByCountry(session: Session, countryName: string): Promise<FoodbankRow[]> {
   const result = await session
-    .prepare("SELECT * FROM foodbank_full WHERE country = ? AND is_closed = 0")
+    .prepare("SELECT * FROM foodbank_full WHERE country = ?")
     .bind(countryName)
     .all();
   return result.results.map(mapFoodbankRow);

@@ -31,12 +31,8 @@ import type { AppEnv } from "../../../types";
 //     purely to separate "sorted" from "sorted BY A COLLATOR".
 //
 //   * THE 404 GATE IS no_locations, as Django's `if foodbank.no_locations
-//     == 0`. Since 0028 it is foodbank_full's live count of OPEN locations,
-//     so a food bank whose only location is closed 404s.
-//
-//   * THE DETAIL PAGE HAS NO SUCH GATE, so a location of a
-//     no_locations = 0 food bank is reachable while its own parent's list
-//     page 404s. Django is identical. Asserted from both ends.
+//     == 0`. Since 0028 it is foodbank_full's live count of locations, so a
+//     food bank with none 404s.
 //
 //   * THE PAIR IS THE IDENTITY. getFoodbankLocationBySlugs scopes on
 //     (location slug, food bank slug) together, because child slugs are not
@@ -182,7 +178,6 @@ interface FoodbankSeed {
   phone?: string | null;
   email?: string;
   url?: string;
-  isClosed?: 0 | 1;
   latestNeedId?: number | null;
 }
 
@@ -199,12 +194,12 @@ function seedFoodbank(s: FoodbankSeed): void {
     `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng,
        latitude, longitude, delivery_address, network, charity_just_foodbank,
        contact_email, phone_number, url, shopping_list_url,
-       address_is_administrative, is_closed, days_between_needs,
+       address_is_administrative, days_between_needs,
        latest_need_id, created, modified)
      VALUES (?, ?, ?, ?, ?, ?, 'England', '51.07,-1.79',
        51.07, -1.79, ?, 'Trussell', 0,
        ?, ?, ?, 'https://example.invalid/list/',
-       0, ?, 14,
+       0, 14,
        ?, '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
@@ -217,7 +212,6 @@ function seedFoodbank(s: FoodbankSeed): void {
     s.email ?? `info@${s.slug}.invalid`,
     s.phone ?? null,
     s.url ?? `https://${s.slug}.invalid/`,
-    s.isClosed ?? 0,
     s.latestNeedId ?? null,
   );
 }
@@ -229,7 +223,6 @@ interface LocationSeed {
   slug: string;
   address?: string | null;
   postcode?: string | null;
-  isClosed?: 0 | 1;
 }
 
 // address and postcode are BOTH nullable on this table (0001_core.sql:63) and
@@ -239,8 +232,8 @@ interface LocationSeed {
 function seedLocation(s: LocationSeed): void {
   db.prepare(
     `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country,
-       lat_lng, is_closed, modified)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'England', '51.07,-1.79', ?, '2020-01-01 00:00:00.000000')`,
+       lat_lng, modified)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'England', '51.07,-1.79', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
     String(s.id).padStart(32, "e"),
@@ -249,7 +242,6 @@ function seedLocation(s: LocationSeed): void {
     s.slug,
     s.address === undefined ? "1 Side Street" : s.address,
     s.postcode === undefined ? "SP1 1AA" : s.postcode,
-    s.isClosed ?? 0,
   );
 }
 
@@ -268,14 +260,12 @@ function seedNeed(o: { id: number; foodbankId: number; changeText: string; exces
 // the two handlers on or off relative to its neighbour.
 //
 //    1  salisbury       the full list page: four locations covering every
-//                       combination of address/postcode/closed, a need with
+//                       combination of address/postcode, a need with
 //                       blank lines in it and an excess list
-//    2  bath            its only location is CLOSED, so no_locations = 0 --
-//                       the list page's 404, and the detail page that
-//                       renders anyway
+//    2  bath            one location, which the 404 tests delete
 //    3  cardiff         a location whose slug COLLIDES with Salisbury's
 //    5  salvation-army  a DONT_APPEND_FOOD_BANK name -- no " Foodbank" suffix
-//    6  closed-town     is_closed + a delivery address + no phone number
+//    6  depot-town      a delivery address + no phone number
 //    7  unknown-town    latest need "Unknown"      } the three sentinels that
 //    8  facebook-town   latest need "Facebook"     } suppress "Items needed"
 //   11  nothing-town    latest need "Nothing"      }
@@ -293,16 +283,16 @@ function seed(): void {
   // `loc_foodbank_slug_idx` (foodbank_id, slug), so with every slug agreeing
   // with its name a lost sort would change nothing and the list assertion
   // would pass against a sort that was not happening. "Alderholt Rooms"
-  // (slug closed-centre) is the fix, and it is what production looks like
+  // (slug old-school) is the fix, and it is what production looks like
   // anyway: slugs are stable URL identifiers minted once, names get edited
   // afterwards when a centre is renamed.
   seedLocation({ id: 11, foodbankId: 1, name: "Zeals Centre", slug: "zeals", address: "3 Church Lane", postcode: "BA12 6NZ" });
   seedLocation({ id: 12, foodbankId: 1, name: "Amesbury Centre", slug: "amesbury", address: "1 Side Street", postcode: "SP4 7AA" });
-  seedLocation({ id: 13, foodbankId: 1, name: "Alderholt Rooms", slug: "closed-centre", isClosed: 1, address: null, postcode: null });
+  seedLocation({ id: 13, foodbankId: 1, name: "Alderholt Rooms", slug: "old-school", address: null, postcode: null });
   seedLocation({ id: 14, foodbankId: 1, name: "Bemerton Heath", slug: "bemerton", address: null, postcode: "SP2 9DJ" });
 
   seedFoodbank({ id: 2, slug: "bath", name: "Bath" });
-  seedLocation({ id: 31, foodbankId: 2, name: "Twerton Centre", slug: "twerton", address: "5 Twerton Road", postcode: "BA2 1AA", isClosed: 1 });
+  seedLocation({ id: 31, foodbankId: 2, name: "Twerton Centre", slug: "twerton", address: "5 Twerton Road", postcode: "BA2 1AA" });
 
   seedFoodbank({ id: 3, slug: "cardiff", name: "Cardiff" });
   seedLocation({ id: 41, foodbankId: 3, name: "Cardiff Amesbury Hall", slug: "amesbury", address: "9 Cardiff Way", postcode: "CF10 1AA" });
@@ -312,15 +302,14 @@ function seed(): void {
 
   seedFoodbank({
     id: 6,
-    slug: "closed-town",
-    name: "Closed Town",
-    isClosed: 1,
+    slug: "depot-town",
+    name: "Depot Town",
     phone: null,
     deliveryAddress: "Depot Road\r\nIndustrial Estate",
     latestNeedId: 1006,
   });
   seedNeed({ id: 1006, foodbankId: 6, changeText: "Nothing" });
-  seedLocation({ id: 61, foodbankId: 6, name: "Shut Centre", slug: "shut" });
+  seedLocation({ id: 61, foodbankId: 6, name: "Depot Centre", slug: "depot" });
 
   seedFoodbank({ id: 7, slug: "unknown-town", name: "Unknown Town", latestNeedId: 1007 });
   seedNeed({ id: 1007, foodbankId: 7, changeText: "Unknown" });
@@ -484,19 +473,21 @@ describe("mdFoodbankLocations -- the response envelope", () => {
     expect(res.headers.get("Cache-Tag")).toBeNull();
   });
 
-  // THE no_locations GATE, gfwfbn/views.py:710-711. Bath owns a location
-  // row but it is closed, so the open count is zero and the page 404s. The
-  // row is asserted present first, so this cannot pass on an empty table.
-  it("404s a food bank whose only location is closed", async () => {
-    expect(db.prepare("SELECT COUNT(*) AS n FROM foodbanklocation WHERE foodbank_id = 2").get()).toEqual({ n: 1 });
+  // THE no_locations GATE, gfwfbn/views.py:710-711. With bath's only
+  // location deleted the count is zero and the page 404s.
+  it("404s a food bank with no locations", async () => {
+    db.prepare("DELETE FROM foodbanklocation WHERE id = 31").run();
 
     expect((await get("/md/needs/at/bath/locations/")).status).toBe(404);
   });
 
-  // The count is live: reopening the location is enough to bring the page
-  // back, with no stored counter to bump.
-  it("serves the list as soon as the food bank has an open location", async () => {
-    db.prepare("UPDATE foodbanklocation SET is_closed = 0 WHERE id = 31").run();
+  // The count is live: adding a location is enough to bring the page back,
+  // with no stored counter to bump.
+  it("serves the list as soon as the food bank has a location", async () => {
+    db.prepare("DELETE FROM foodbanklocation WHERE id = 31").run();
+    expect((await get("/md/needs/at/bath/locations/")).status).toBe(404);
+
+    seedLocation({ id: 31, foodbankId: 2, name: "Twerton Centre", slug: "twerton" });
 
     expect((await get("/md/needs/at/bath/locations/")).status).toBe(200);
   });
@@ -613,16 +604,12 @@ describe("mdFoodbankLocations -- the document a machine actually reads", () => {
   // between sections ARE the format -- a markdown heading with no blank line
   // after it stops being a heading in most parsers -- so a substring
   // assertion would let a whitespace regression through unnoticed. This single
-  // expectation carries six separate contracts, each with its own quiet
+  // expectation carries five separate contracts, each with its own quiet
   // failure mode:
   //
   //   * ORDER is packages/db's Intl.Collator applied in JS, not an SQL ORDER
   //     BY. D1 answers through (foodbank_id, slug), so an unsorted result
   //     would read Amesbury, Bemerton, Alderholt, Zeals;
-  //   * "Alderholt Rooms" is is_closed = 1 and is STILL LISTED, because
-  //     Django's Foodbank.locations() has no is_closed filter either
-  //     (givefood/models/foodbank.py:546). Adding the "obvious" filter would
-  //     delete rows from real pages;
   //   * the food bank's own address heads the list under "## Main", with its
   //     stored \r\n intact and NO linebreaks filter applied;
   //   * a location with neither address nor postcode still gets its heading
@@ -631,7 +618,7 @@ describe("mdFoodbankLocations -- the document a machine actually reads", () => {
   //     i.e. /md/... -- a link built from the HTML route would send every
   //     crawler following this mirror straight back into the HTML site;
   //   * nothing belonging to another food bank appears.
-  it("renders the whole list document exactly, in collator order, closed branches included", async () => {
+  it("renders the whole list document exactly, in collator order", async () => {
     expect(await body("/md/needs/at/salisbury/locations/")).toBe(
       "# Locations - Salisbury Foodbank\n" +
         "\n" +
@@ -645,7 +632,7 @@ describe("mdFoodbankLocations -- the document a machine actually reads", () => {
         "\n" +
         "\n" +
         "\n" +
-        "[View details](/md/needs/at/salisbury/closed-centre/)\n" +
+        "[View details](/md/needs/at/salisbury/old-school/)\n" +
         "\n" +
         "## Amesbury Centre\n" +
         "\n" +
@@ -714,9 +701,9 @@ describe("mdFoodbankLocations -- the document a machine actually reads", () => {
   // an empty "## Delivery" would read, to anything parsing this, as a food
   // bank that accepts deliveries at an unknown address.
   it("prints the delivery address only for a food bank that has one", async () => {
-    const closed = await body("/md/needs/at/closed-town/locations/");
-    expect(headings(closed)).toEqual(["Main", "Delivery", "Shut Centre"]);
-    expect(closed).toContain("## Delivery\n\nDepot Road\r\nIndustrial Estate\n");
+    const depot = await body("/md/needs/at/depot-town/locations/");
+    expect(headings(depot)).toEqual(["Main", "Delivery", "Depot Centre"]);
+    expect(depot).toContain("## Delivery\n\nDepot Road\r\nIndustrial Estate\n");
 
     expect(headings(await body("/md/needs/at/salisbury/locations/"))).not.toContain("Delivery");
   });
@@ -835,20 +822,6 @@ describe("mdFoodbankLocation -- the envelope, and the pair that is the identity"
     const unknownLocation = await get("/md/needs/at/salisbury/no-such-branch/");
     expect(unknownLocation.status).toBe(404);
     expect(unknownLocation.headers.get("Cache-Control")).toBeNull();
-  });
-
-  // THE DETAIL PAGE HAS NO COUNTER GATE, and that is Django's behaviour too:
-  // md_foodbank_location (gfwfbn/views.py:721-734) is two get_object_or_404
-  // calls and nothing else, where md_foodbank_locations above it checks
-  // no_locations first. So a food bank with no open location has no LIST
-  // page while every branch page under it stays reachable and correct.
-  // Asserted as a pair, because either half alone looks like a bug.
-  it("serves a location whose parent's list page 404s for want of an open location", async () => {
-    expect((await get("/md/needs/at/bath/locations/")).status).toBe(404);
-
-    const res = await get("/md/needs/at/bath/twerton/");
-    expect(res.status).toBe(200);
-    expect(await res.text()).toContain("# Twerton Centre - Bath Foodbank\n");
   });
 
   it("redirects the slashless spelling of a location page", async () => {
@@ -974,7 +947,7 @@ describe("mdFoodbankLocation -- the document, and the need text inside it", () =
   // "## Address" heading over empty space that a reader would take for a
   // missing-data bug in the food bank's record.
   it("drops the whole Address section when a location has neither address nor postcode", async () => {
-    const md = await body("/md/needs/at/salisbury/closed-centre/");
+    const md = await body("/md/needs/at/salisbury/old-school/");
 
     expect(headings(md)).toEqual(["Items needed", "Items not needed", "Contact", "Parent food bank"]);
     expect(md).not.toContain("## Address");
@@ -987,27 +960,14 @@ describe("mdFoodbankLocation -- the document, and the need text inside it", () =
     expect(await body("/md/needs/at/salisbury/bemerton/")).toContain("## Address\n\nSP2 9DJ\n");
   });
 
-  // is_closed on the PARENT food bank, printed above everything else. This is
-  // the single most important line on the page for a donor who is about to
-  // drive somewhere with a bag of food, and it is a plain `{% if %}` on a
-  // boolean that mapFoodbankRow coerces from an INTEGER column -- a coercion
-  // that, if it broke, would leave 0 truthy and put this banner on every open
-  // food bank instead.
-  it("leads with the closure banner for a closed food bank, and never for an open one", async () => {
-    expect(await body("/md/needs/at/closed-town/shut/")).toContain(
-      "# Shut Centre - Closed Town Foodbank\n\n**This food bank is closed.**\n",
-    );
-    expect(await body("/md/needs/at/salisbury/amesbury/")).not.toContain("closed");
-  });
-
   // The delivery address is the PARENT food bank's, printed under its own
   // heading after the location's own address -- so a reader is told both where
   // this branch is and where the food bank takes deliveries. Absent entirely
   // when the food bank has no delivery address.
   it("prints the parent's delivery address under its own heading, and only when set", async () => {
-    const closed = await body("/md/needs/at/closed-town/shut/");
-    expect(headings(closed)).toEqual(["Address", "Delivery address", "Contact", "Parent food bank"]);
-    expect(closed).toContain("## Delivery address\n\nDepot Road\r\nIndustrial Estate\n");
+    const depot = await body("/md/needs/at/depot-town/depot/");
+    expect(headings(depot)).toEqual(["Address", "Delivery address", "Contact", "Parent food bank"]);
+    expect(depot).toContain("## Delivery address\n\nDepot Road\r\nIndustrial Estate\n");
 
     expect(headings(await body("/md/needs/at/salisbury/amesbury/"))).not.toContain("Delivery address");
   });
@@ -1016,9 +976,9 @@ describe("mdFoodbankLocation -- the document, and the need text inside it", () =
   // with no number prints a two-item contact list rather than an empty
   // "- Phone: [](tel:)" that a scraper would read as a real, blank number.
   it("omits the phone line for a food bank with no phone number", async () => {
-    const md = await body("/md/needs/at/closed-town/shut/");
+    const md = await body("/md/needs/at/depot-town/depot/");
 
-    expect(md).toContain("- Website: [https://closed-town.invalid/](https://closed-town.invalid/)\n- Email: ");
+    expect(md).toContain("- Website: [https://depot-town.invalid/](https://depot-town.invalid/)\n- Email: ");
     expect(md).not.toContain("tel:");
   });
 

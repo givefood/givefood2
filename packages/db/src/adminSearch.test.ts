@@ -53,7 +53,7 @@ CREATE TABLE foodbank (
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
-  is_closed INTEGER NOT NULL, is_school INTEGER,
+  is_school INTEGER,
   days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT, last_need TEXT, last_rfi TEXT, last_crawl TEXT,
@@ -83,7 +83,7 @@ CREATE TABLE foodbanklocation (
   place_id TEXT, plus_code_compound TEXT, plus_code_global TEXT, place_has_photo INTEGER,
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
-  is_closed INTEGER NOT NULL,
+  
   is_donation_point INTEGER, is_mobile INTEGER,
   boundary_geojson TEXT,
   phone_number TEXT, email TEXT,
@@ -100,7 +100,7 @@ CREATE TABLE foodbankdonationpoint (
   place_id TEXT, plus_code_compound TEXT, plus_code_global TEXT, place_has_photo INTEGER,
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
-  is_closed INTEGER NOT NULL, in_store_only INTEGER NOT NULL,
+  in_store_only INTEGER NOT NULL,
   phone_number TEXT, url TEXT, opening_hours TEXT,
   wheelchair_accessible INTEGER,
   company TEXT, company_slug TEXT, store_id TEXT, notes TEXT,
@@ -329,7 +329,6 @@ function seedFoodbank(over: Row): number {
     url: `https://example.org/fb/${id}/`,
     shopping_list_url: `https://example.org/fb/${id}/list/`,
     address_is_administrative: 0,
-    is_closed: 0,
     days_between_needs: 7,
     created: PY_NOW,
     modified: PY_NOW,
@@ -347,7 +346,6 @@ function seedLocation(over: Row): number {
     postcode: "SP2 2BB",
     country: "England",
     lat_lng: "51.0812,-1.8231",
-    is_closed: 0,
     modified: PY_NOW,
     ...over,
   });
@@ -363,7 +361,6 @@ function seedDonationPoint(over: Row): number {
     postcode: "SP3 3CC",
     country: "England",
     lat_lng: "51.0812,-1.8231",
-    is_closed: 0,
     in_store_only: 0,
     modified: PY_NOW,
     ...over,
@@ -527,16 +524,15 @@ describe("the guard states, which cost no D1 query at all", () => {
 describe("food banks: the ranking Django does not have", () => {
   // F5. Django applies no order_by before its [:100] slice, so which 100 of
   // 1,071 rows come back is plan-dependent and can differ between runs. These
-  // four rows are the four bands: exact, prefix, substring, and substring on a
-  // closed food bank.
+  // four rows are the three bands: exact, prefix, and two substring matches.
   function seedRankingCorpus(): void {
     seedFoodbank({ name: "Salisbury", slug: "salisbury" });
     seedFoodbank({ name: "Salisbury Vale", slug: "salisbury-vale" });
+    seedFoodbank({ name: "Old Salisbury", slug: "old-salisbury" });
     seedFoodbank({ name: "North Salisbury", slug: "north-salisbury" });
-    seedFoodbank({ name: "Old Salisbury", slug: "old-salisbury", is_closed: 1 });
   }
 
-  it("orders exact, then prefix, then substring, with closed last inside each band", async () => {
+  it("orders exact, then prefix, then substring, by name inside each band", async () => {
     seedRankingCorpus();
 
     expect((await search("salisbury")).foodbanks.map((f) => f.slug)).toEqual([
@@ -547,18 +543,15 @@ describe("food banks: the ranking Django does not have", () => {
     ]);
   });
 
-  // is_closed is the SECOND key, not the first: a closed exact match still
-  // beats an open substring match. Swapping the two would bury the food bank
-  // whose name the admin actually typed under every incidental mention of it.
-  it("keeps a CLOSED exact match ahead of an OPEN substring match", async () => {
-    seedFoodbank({ name: "Salisbury", slug: "salisbury", is_closed: 1 });
+  // match_rank is the FIRST key, name the second: an exact match beats a
+  // substring match whose name sorts ahead of it. Swapping the two would bury
+  // the food bank whose name the admin actually typed under every incidental
+  // mention of it.
+  it("keeps an exact match ahead of a substring match that sorts first by name", async () => {
+    seedFoodbank({ name: "Salisbury", slug: "salisbury" });
     seedFoodbank({ name: "North Salisbury", slug: "north-salisbury" });
 
-    const { foodbanks } = await search("salisbury");
-    expect(foodbanks.map((f) => f.slug)).toEqual(["salisbury", "north-salisbury"]);
-    // is_closed reaches the template as the raw 0/1 the column holds; the
-    // search page renders a "closed" flag off it.
-    expect(foodbanks.map((f) => f.is_closed)).toEqual([1, 0]);
+    expect((await search("salisbury")).foodbanks.map((f) => f.slug)).toEqual(["salisbury", "north-salisbury"]);
   });
 
   // THE SLUG HALVES OF BOTH BANDS, WHICH NO NAME CAN STAND IN FOR. `slug = ?2`
@@ -571,16 +564,16 @@ describe("food banks: the ranking Django does not have", () => {
   //
   // Names are chosen to sort against the ranking, not with it: "Alpha" is the
   // prefix-slug row and "Zeta" the exact-slug row, so a collapsed band shows up
-  // as a swap. is_closed does the same job for the substring row, which is the
-  // only OPEN one here.
+  // as a swap. "Abbey" does the same job for the substring row, sorting ahead
+  // of both.
   //
   // MUTANTS: drop `slug = ?2` (Zeta falls into the prefix band and Alpha's name
   // sorts ahead of it); drop `${startsWithSql("slug", mode)}` (Alpha falls into
-  // the substring band, where the open Friends row outranks it on is_closed).
+  // the substring band, where the Abbey row's name sorts ahead of it).
   it("ranks a food bank by its SLUG alone, exact band then prefix band", async () => {
-    seedFoodbank({ name: "Zeta Aberdeen North", slug: "aberdeen-north", is_closed: 1 });
-    seedFoodbank({ name: "Alpha Aberdeen North", slug: "aberdeen-north-city", is_closed: 1 });
-    seedFoodbank({ name: "Friends of Aberdeen North Larder", slug: "friends-aberdeen-north" });
+    seedFoodbank({ name: "Zeta Aberdeen North", slug: "aberdeen-north" });
+    seedFoodbank({ name: "Alpha Aberdeen North", slug: "aberdeen-north-city" });
+    seedFoodbank({ name: "Abbey Friends of Aberdeen North Larder", slug: "friends-aberdeen-north" });
 
     expect((await search("aberdeen-north")).foodbanks.map((f) => f.slug)).toEqual([
       "aberdeen-north",
@@ -677,18 +670,18 @@ describe("food banks: the ranking Django does not have", () => {
   // so the exact match is kept and the byte-last fringe row is the one dropped.
   // Remove the ORDER BY and the exact match becomes the row SQLite happens to
   // drop, which is the plan-dependent behaviour the port set out to fix.
-  it("keeps 100 rows, and all three ORDER BY keys decide which 100", async () => {
+  it("keeps 100 rows, and both ORDER BY keys decide which 100", async () => {
     // EVERY DETAIL OF THIS FIXTURE IS LOAD-BEARING, because the SQL ORDER BY on
     // this statement changes NOTHING an admin can see except through the LIMIT
-    // -- sortFoodbanks re-sorts the survivors in JS afterwards. The only way any
-    // of its three keys is observable at all is by which row falls off the end.
+    // -- sortFoodbanks re-sorts the survivors in JS afterwards. The only way
+    // either of its keys is observable at all is by which row falls off the end.
     //
     // The fringe rows go in REVERSE name order, so rowid order and name order
     // disagree: without the trailing `name` key the 100 rank-2 rows tie and
     // SQLite keeps them in scan order, which drops 001 instead of 100.
     //
     // Each row's SLUG is its name's MIRROR (name 001 has slug ...-100), so
-    // `ORDER BY match_rank, is_closed, slug` -- one word away from the real
+    // `ORDER BY match_rank, slug` -- one word away from the real
     // statement, and slug is the column right beside name in the SELECT --
     // keeps a completely different 99 rows. Hence the assertions below are on
     // names, not slugs.
@@ -697,18 +690,18 @@ describe("food banks: the ranking Django does not have", () => {
       const mirror = `${101 - i}`.padStart(3, "0");
       seedFoodbank({ name: `Fringe Limitrow ${n}`, slug: `fringe-limitrow-${mirror}` });
     }
-    // The exact match is CLOSED and inserted LAST. Closed makes `match_rank,
-    // is_closed` and `is_closed, match_rank` different orderings -- with the
-    // keys swapped the 100 open fringe rows fill the slice and the one row the
-    // admin typed the name of is the row that gets dropped. Last makes it the
-    // highest rowid, so dropping the ORDER BY drops it too.
-    seedFoodbank({ name: "Limitrow", slug: "limitrow", is_closed: 1 });
+    // The exact match's name sorts AFTER every fringe row ("L" > "F") and it is
+    // inserted LAST. Its name makes `match_rank, name` and `name, match_rank`
+    // different orderings -- with the keys swapped the 100 fringe rows fill the
+    // slice and the one row the admin typed the name of is the row that gets
+    // dropped. Last makes it the highest rowid, so dropping the ORDER BY drops
+    // it too.
+    seedFoodbank({ name: "Limitrow", slug: "limitrow" });
 
     const { foodbanks, total } = await search("limitrow");
     expect(foodbanks).toHaveLength(100);
     expect(total).toBe(100);
-    // Rank 0 beats is_closed, so the closed exact match is first even in the
-    // JS re-sort.
+    // Rank 0 beats name, so the exact match is first even in the JS re-sort.
     expect(foodbanks.map((f) => f.slug)[0]).toBe("limitrow");
     // Ranks 0 then 2, and within rank 2 the zero-padded names sort the same way
     // byte-wise and by collator, so the surviving NAMES are exactly 001-099.
@@ -718,53 +711,18 @@ describe("food banks: the ranking Django does not have", () => {
     expect(names.includes("Fringe Limitrow 100")).toBe(false);
   });
 
-  // The remaining ORDER BY key, and the same argument the locations crowding
-  // test makes: `is_closed` in the SQL is not decoration duplicated by the JS
-  // re-sort, it decides WHICH 100 rows the re-sort ever gets to see. Drop it and
-  // a hundred closed food banks -- this database has 178 of them -- sort ahead
-  // of every open one on name and quietly consume the whole slice.
-  it("never lets closed food banks crowd an open one out of the 100", async () => {
-    for (let i = 1; i <= 100; i += 1) {
-      const n = `${i}`.padStart(3, "0");
-      seedFoodbank({ name: `Fringe Crowdrow C${n}`, slug: `crowd-c${n}`, is_closed: 1 });
-    }
-    for (let i = 1; i <= 5; i += 1) {
-      seedFoodbank({ name: `Fringe Crowdrow Z00${i}`, slug: `crowd-z00${i}` });
-    }
-
-    const { foodbanks } = await search("crowdrow");
-    expect(foodbanks).toHaveLength(100);
-    expect(foodbanks.filter((f) => f.is_closed === 0).map((f) => f.slug)).toEqual([
-      "crowd-z001",
-      "crowd-z002",
-      "crowd-z003",
-      "crowd-z004",
-      "crowd-z005",
-    ]);
-  });
-
-  // No is_closed filter anywhere in this module -- closed food banks, closed
-  // locations and closed donation points all appear, exactly as they do in
-  // Django. This is an ADMIN page: a closed food bank is precisely the row
-  // someone comes here to find.
-  it("returns a closed food bank rather than filtering it out", async () => {
-    seedFoodbank({ name: "Old Salisbury", slug: "old-salisbury", is_closed: 1 });
-
-    expect((await search("salisbury")).foodbanks).toEqual([{ name: "Old Salisbury", slug: "old-salisbury", is_closed: 1 }]);
-  });
-
   // match_rank is a ranking device, not data: it exists to order the group and
   // must never reach the template, which iterates the object.
   it("does not leak match_rank into the result rows", async () => {
     seedFoodbank({ name: "Salisbury", slug: "salisbury" });
 
-    expect(Object.keys((await search("salisbury")).foodbanks[0] ?? {}).sort()).toEqual(["is_closed", "name", "slug"]);
+    expect(Object.keys((await search("salisbury")).foodbanks[0] ?? {}).sort()).toEqual(["name", "slug"]);
     // F9, and the one group where the row shape CANNOT show it: sortFoodbanks
-    // projects to {name, slug, is_closed}, so any extra column added to the
+    // projects to {name, slug}, so any extra column added to the
     // SELECT is stripped in JS and every assertion above still passes while
     // D1 hauls charity_objectives and notes back for 100 rows on every search.
     // The statement text is the only place that is visible.
-    expect(foodbankStatementSql().startsWith("SELECT name, slug, is_closed,\n")).toBe(true);
+    expect(foodbankStatementSql().startsWith("SELECT name, slug,\n")).toBe(true);
     expect(foodbankStatementSql()).not.toContain("SELECT *");
   });
 });
@@ -806,13 +764,13 @@ describe("LIKE escaping, which SQLite gives no default for", () => {
   // separate mutant: ?3, the food bank prefix test. Dropping ESCAPE here loses
   // no rows -- it silently demotes them, from the prefix band to the substring
   // band -- so it is invisible to every test that only counts results. The
-  // prefix row is CLOSED and the substring row is OPEN, so the bands are what
-  // decide the order and a demotion flips it.
+  // substring row's name sorts AHEAD of the prefix row's (a digit before a
+  // letter), so the bands are what decide the order and a demotion flips it.
   it("escapes the prefix pattern too, so a name starting with % still ranks as a prefix match", async () => {
-    seedFoodbank({ name: "A%B Larder", slug: "a-pc-b", is_closed: 1 });
-    seedFoodbank({ name: "Zulu A%B Larder", slug: "zulu-a-pc-b" });
+    seedFoodbank({ name: "A%B Larder", slug: "a-pc-b" });
+    seedFoodbank({ name: "1st A%B Larder", slug: "first-a-pc-b" });
 
-    expect((await search("A%B")).foodbanks.map((f) => f.slug)).toEqual(["a-pc-b", "zulu-a-pc-b"]);
+    expect((await search("A%B")).foodbanks.map((f) => f.slug)).toEqual(["a-pc-b", "first-a-pc-b"]);
   });
 
   // ?2 IS THE RAW QUERY, LOWERCASED -- NOT THE ESCAPED ONE. `slug = ?2` and
@@ -823,13 +781,14 @@ describe("LIKE escaping, which SQLite gives no default for", () => {
   // for any query containing %, _ or \ -- every row is still returned, just in
   // the wrong order, which is the failure nobody reports.
   //
-  // The exact row is CLOSED and the prefix row OPEN, so the demotion from band
-  // 0 to band 1 is what flips the order.
+  // A prefix row whose NAME extends the query can never sort ahead of the
+  // exact row, so the band-1 row here is one by SLUG alone, named to sort
+  // first: the demotion from band 0 to band 1 is what flips the order.
   it("compares the exact-match band against the UNescaped query", async () => {
-    seedFoodbank({ name: "A%B", slug: "a-pc-b", is_closed: 1 });
-    seedFoodbank({ name: "A%B Larder", slug: "a-pc-b-larder" });
+    seedFoodbank({ name: "A%B", slug: "a-pc-b" });
+    seedFoodbank({ name: "1st Larder", slug: "a%b-larder" });
 
-    expect((await search("A%B")).foodbanks.map((f) => f.slug)).toEqual(["a-pc-b", "a-pc-b-larder"]);
+    expect((await search("A%B")).foodbanks.map((f) => f.slug)).toEqual(["a-pc-b", "a%b-larder"]);
   });
 
   // A bare `%` is two characters short of the floor on its own, but two of them
@@ -862,22 +821,24 @@ describe("LIKE escaping, which SQLite gives no default for", () => {
 // would in production.
 describe("the 50-byte pattern cap and the instr() fallback", () => {
   const LONG_NAME = "Aberdeenshire North and Moray East Community Larder";
+  const ANNEXE_SLUG = `${LONG_NAME.toLowerCase()} annexe`;
 
-  // THE EXACT ROW IS THE CLOSED ONE, AND THE OTHER TWO ARE OPEN. That is what
-  // makes these three assertions able to see a rank at all: match_rank is the
-  // FIRST sort key and is_closed the second, so a ranking that collapsed would
-  // put the two open rows ahead of the closed one and the row order would
-  // change. Ordering alone cannot separate the bands when the names happen to
-  // sort the same way the ranks do -- which is how a ranking test passes
-  // against no ranking whatsoever.
+  // THE ANNEXE IS IN THE PREFIX BAND BY ITS SLUG ALONE, AND ITS NAME SORTS
+  // AHEAD OF THE EXACT ROW'S. That is what makes these three assertions able
+  // to see a rank at all: a row whose NAME extends the query can never sort
+  // ahead of the exact row, so ordering alone cannot separate the bands when
+  // the names happen to sort the same way the ranks do -- which is how a
+  // ranking test passes against no ranking whatsoever. Here the exact row is
+  // second while it sits in band 1 with the annexe, and first once it reaches
+  // band 0.
   //
   // "Aaa hosted by ..." is the substring-only row, named so it sorts FIRST by
   // collator: if `instr(...) = 1` ever became `instr(...) > 0`, it would be
   // promoted into the prefix band and jump the annexe, which is visible here
   // and nowhere else in this file.
   function seedLongCorpus(): void {
-    seedFoodbank({ name: LONG_NAME, slug: "aberdeenshire-north", is_closed: 1 });
-    seedFoodbank({ name: `${LONG_NAME} Annexe`, slug: "aberdeenshire-north-annexe" });
+    seedFoodbank({ name: LONG_NAME, slug: "aberdeenshire-north" });
+    seedFoodbank({ name: "Abbey Annexe", slug: ANNEXE_SLUG });
     seedFoodbank({ name: `Aaa hosted by ${LONG_NAME}`, slug: "aaa-hosted" });
   }
 
@@ -893,9 +854,9 @@ describe("the 50-byte pattern cap and the instr() fallback", () => {
 
     expect(new TextEncoder().encode(`%${query}%`)).toHaveLength(50);
     // No row's name EQUALS a 48-character prefix, so nothing reaches band 0
-    // and the open annexe outranks the closed exact row on is_closed.
+    // and the annexe outranks the exact row on name.
     expect((await search(query)).foodbanks.map((f) => f.slug)).toEqual([
-      "aberdeenshire-north-annexe",
+      ANNEXE_SLUG,
       "aberdeenshire-north",
       "aaa-hosted",
     ]);
@@ -914,7 +875,7 @@ describe("the 50-byte pattern cap and the instr() fallback", () => {
 
     expect(new TextEncoder().encode(`%${query}%`)).toHaveLength(51);
     expect((await search(query)).foodbanks.map((f) => f.slug)).toEqual([
-      "aberdeenshire-north-annexe",
+      ANNEXE_SLUG,
       "aberdeenshire-north",
       "aaa-hosted",
     ]);
@@ -929,15 +890,15 @@ describe("the 50-byte pattern cap and the instr() fallback", () => {
   // completely different expression from `col LIKE ?3 ESCAPE '\'`, and it is
   // the one nobody looks at, because the common short query never reaches it.
   // Same corpus as the two tests above, two more characters of query, and the
-  // CLOSED exact match jumps from second place to first -- which it can only
-  // do by reaching band 0.
+  // exact match jumps from second place to first -- which it can only do by
+  // reaching band 0.
   it("still ranks exact before prefix before substring in instr() mode", async () => {
     seedLongCorpus();
 
     expect(new TextEncoder().encode(`%${LONG_NAME}%`).length).toBeGreaterThan(50);
     expect((await search(LONG_NAME)).foodbanks.map((f) => f.slug)).toEqual([
       "aberdeenshire-north",
-      "aberdeenshire-north-annexe",
+      ANNEXE_SLUG,
       "aaa-hosted",
     ]);
   });
@@ -990,26 +951,26 @@ describe("the 50-byte pattern cap and the instr() fallback", () => {
   // never be equal, and typing the name exactly gets band 1 (prefix) instead of
   // band 0 (exact). Asserted as it behaves, not as it should; see suspectedBugs.
   //
-  // A prefix row is always an EXTENSION of the query, so it can never sort
-  // ahead of the exact row on name -- which means the only way to see the two
-  // bands come apart is is_closed. The exact row is closed in both halves
-  // below, so band 0 pulls it ahead of an open row and band 1 does not.
+  // A prefix row whose NAME extends the query can never sort ahead of the
+  // exact row -- which means the only way to see the two bands come apart is
+  // a row in the prefix band by its SLUG alone, named to sort first. Band 0
+  // pulls the exact row ahead of it and band 1 does not.
   it("cannot reach the exact-match band for a name containing a non-ASCII letter", async () => {
     const accented = "Ärhusgade Community Food Larder And Pantry Project";
-    seedFoodbank({ name: accented, slug: "arhusgade", is_closed: 1 });
-    seedFoodbank({ name: `${accented} Annexe`, slug: "arhusgade-annexe" });
+    seedFoodbank({ name: accented, slug: "arhusgade" });
+    seedFoodbank({ name: "Aaa Hub", slug: `${accented} hub` });
 
-    // Both rows land in band 1, so the OPEN annexe wins on is_closed.
-    expect((await search(accented)).foodbanks.map((f) => f.slug)).toEqual(["arhusgade-annexe", "arhusgade"]);
+    // Both rows land in band 1, so the hub wins on name.
+    expect((await search(accented)).foodbanks.map((f) => f.slug)).toEqual([`${accented} hub`, "arhusgade"]);
 
     // The ASCII control, identical in every other respect: here the exact row
-    // really does reach band 0, and a band beats is_closed, so the closed row
-    // comes first. The day ?2 folds the same range the column does, the two
-    // halves of this test agree and this one fails.
+    // really does reach band 0, and a band beats name, so the exact row comes
+    // first. The day ?2 folds the same range the column does, the two halves
+    // of this test agree and this one fails.
     const plain = "Zeta Community Food Larder And Pantry Project Wing";
-    seedFoodbank({ name: plain, slug: "zeta", is_closed: 1 });
-    seedFoodbank({ name: `${plain} Annexe`, slug: "zeta-annexe" });
-    expect((await search(plain)).foodbanks.map((f) => f.slug)).toEqual(["zeta", "zeta-annexe"]);
+    seedFoodbank({ name: plain, slug: "zeta" });
+    seedFoodbank({ name: "Aaa Wing Hub", slug: `${plain} hub` });
+    expect((await search(plain)).foodbanks.map((f) => f.slug)).toEqual(["zeta", `${plain} hub`]);
   });
 });
 
@@ -1029,7 +990,6 @@ describe("locations, read through foodbanklocation_full", () => {
         slug: "bemerton-heath-centre",
         foodbank_name: "Salisbury",
         foodbank_slug: "salisbury",
-        is_closed: 0,
       },
     ]);
   });
@@ -1084,20 +1044,20 @@ describe("locations, read through foodbanklocation_full", () => {
     expect(results.locations).toEqual([]);
   });
 
-  // Open before closed, then collator order -- and NOT the SQL's
-  // `is_closed, foodbank_name, name`. sortChildren re-sorts by name alone, so
+  // Collator order -- and NOT the SQL's `foodbank_name, name`. sortChildren
+  // re-sorts by name alone, so
   // two food banks' locations INTERLEAVE in the display. Pinned because it is a
   // deliberate divergence from the statement two lines above it in the source,
   // and a future reader could easily "fix" the one to match the other.
-  it("shows open before closed and interleaves food banks by location name", async () => {
+  it("interleaves food banks by location name", async () => {
     const alpha = seedFoodbank({ name: "Alpha Foodbank", slug: "alpha" });
     const zulu = seedFoodbank({ name: "Zulu Foodbank", slug: "zulu" });
     seedLocation({ foodbank_id: alpha, name: "Bemerton Middle", slug: "bemerton-middle" });
     seedLocation({ foodbank_id: zulu, name: "Bemerton Early", slug: "bemerton-early" });
-    seedLocation({ foodbank_id: alpha, name: "Bemerton Shut", slug: "bemerton-shut", is_closed: 1 });
+    seedLocation({ foodbank_id: alpha, name: "Bemerton Late", slug: "bemerton-late" });
 
     const { locations } = await search("bemerton");
-    expect(locations.map((l) => l.slug)).toEqual(["bemerton-early", "bemerton-middle", "bemerton-shut"]);
+    expect(locations.map((l) => l.slug)).toEqual(["bemerton-early", "bemerton-late", "bemerton-middle"]);
     // Grouped by food bank it would be Alpha's two then Zulu's; it is not.
     expect(locations.map((l) => l.foodbank_slug)).toEqual(["zulu", "alpha", "alpha"]);
   });
@@ -1140,37 +1100,6 @@ describe("locations, read through foodbanklocation_full", () => {
     expect(locations).toHaveLength(100);
     expect(parents.map((parent) => locations.filter((l) => l.foodbank_slug === parent.slug).length)).toEqual([35, 35, 30]);
   });
-
-  // WHY is_closed LEADS THE SQL ORDER BY AND NOT JUST THE JS RE-SORT. The two
-  // do different jobs: the SQL one decides WHICH 100 rows survive the LIMIT,
-  // the JS one only reorders the survivors. Drop is_closed from the statement
-  // and the JS sort still puts open before closed, every existing assertion
-  // still passes -- and an open location silently stops appearing at all
-  // because 100 closed ones sorted ahead of it and used up the slice.
-  //
-  // The closed rows are named so they sort FIRST without the is_closed key, so
-  // this fails the moment the key goes. The donation point statement is
-  // identical and depends on the same thing.
-  it("never lets closed locations crowd an open one out of the 100", async () => {
-    const salisbury = seedFoodbank({ name: "Salisbury", slug: "salisbury" });
-    for (let i = 1; i <= 100; i += 1) {
-      const n = `${i}`.padStart(3, "0");
-      seedLocation({ foodbank_id: salisbury, name: `Room C${n}`, slug: `room-c${n}`, is_closed: 1 });
-    }
-    for (let i = 1; i <= 5; i += 1) {
-      seedLocation({ foodbank_id: salisbury, name: `Room Z00${i}`, slug: `room-z00${i}` });
-    }
-
-    const { locations } = await search("room");
-    expect(locations).toHaveLength(100);
-    expect(locations.filter((l) => l.is_closed === 0).map((l) => l.slug)).toEqual([
-      "room-z001",
-      "room-z002",
-      "room-z003",
-      "room-z004",
-      "room-z005",
-    ]);
-  });
 });
 
 describe("donation points, and the slug asymmetry Django has", () => {
@@ -1211,13 +1140,14 @@ describe("donation points, and the slug asymmetry Django has", () => {
     expect(donationpoints.map((d) => d.foodbank_name)).toEqual([null, "Salisbury"]);
   });
 
-  it("shows open before closed, in collator name order", async () => {
+  // Byte order would be Boots, Tesco, aldi.
+  it("shows donation points in collator name order", async () => {
     const salisbury = seedFoodbank({ name: "Salisbury", slug: "salisbury" });
     seedDonationPoint({ foodbank_id: salisbury, name: "aldi Churchfields", slug: "aldi" });
     seedDonationPoint({ foodbank_id: salisbury, name: "Tesco Churchfields", slug: "tesco" });
-    seedDonationPoint({ foodbank_id: salisbury, name: "Boots Churchfields", slug: "boots", is_closed: 1 });
+    seedDonationPoint({ foodbank_id: salisbury, name: "Boots Churchfields", slug: "boots" });
 
-    expect((await search("churchfields")).donationpoints.map((d) => d.slug)).toEqual(["aldi", "tesco", "boots"]);
+    expect((await search("churchfields")).donationpoints.map((d) => d.slug)).toEqual(["aldi", "boots", "tesco"]);
   });
 
   // THE STATEMENT ABOVE THIS ONE IN THE SOURCE HAS THE SAME SHAPE AS THE
@@ -1228,29 +1158,20 @@ describe("donation points, and the slug asymmetry Django has", () => {
   // hundreds of them, so it is also the group most likely to hit the cap in
   // production.
   //
-  // Same crowding shape as the locations test, and for the same reason: the SQL
-  // `is_closed` key decides which 100 rows survive, the JS re-sort only reorders
-  // the ones that did. The closed names sort FIRST without it, so its removal is
-  // an open donation point that silently stops appearing.
-  it("caps the group at 100 and never lets closed points crowd an open one out", async () => {
+  // Inserted in REVERSE name order, so rowid order and name order disagree: the
+  // SQL `name` key is what keeps 001-100 rather than whatever the scan reaches
+  // first.
+  it("caps the group at 100 rows, keeping the first 100 by name", async () => {
     const salisbury = seedFoodbank({ name: "Salisbury", slug: "salisbury" });
-    for (let i = 1; i <= 100; i += 1) {
+    for (let i = 105; i >= 1; i -= 1) {
       const n = `${i}`.padStart(3, "0");
-      seedDonationPoint({ foodbank_id: salisbury, name: `Depot C${n} Churchfields`, slug: `depot-c${n}`, is_closed: 1 });
-    }
-    for (let i = 1; i <= 5; i += 1) {
-      seedDonationPoint({ foodbank_id: salisbury, name: `Depot Z00${i} Churchfields`, slug: `depot-z00${i}` });
+      seedDonationPoint({ foodbank_id: salisbury, name: `Depot ${n} Churchfields`, slug: `depot-${n}` });
     }
 
     const { donationpoints } = await search("churchfields");
     expect(donationpoints).toHaveLength(100);
-    expect(donationpoints.filter((d) => d.is_closed === 0).map((d) => d.slug)).toEqual([
-      "depot-z001",
-      "depot-z002",
-      "depot-z003",
-      "depot-z004",
-      "depot-z005",
-    ]);
+    expect(donationpoints.map((d) => d.slug)[0]).toBe("depot-001");
+    expect(donationpoints.map((d) => d.slug)).not.toContain("depot-101");
   });
 
   // The donation point twin of the locations middle-key test. The two

@@ -20,8 +20,8 @@ import type { Session } from "./types";
 // MUTATION-TESTED (TESTING.md's convention), twice. SEVENTY-NINE deliberate
 // breakages were applied to a scratchpad copy of adminStats.ts and the suite
 // re-run against each: swapped batch slots, an INNER JOIN in place of the
-// view, a dropped `confirmed` filter, a misspelt channel label, a stray
-// is_closed predicate, MIN/MAX transposed, `= 1` loosened to `IS NOT 0`,
+// view, a dropped `confirmed` filter, a misspelt channel label, MIN/MAX
+// transposed, `= 1` loosened to `IS NOT 0`,
 // COUNT(*) narrowed to COUNT(<nullable column>), each of the four date bounds
 // bound to its neighbour's slot in turn, each WHERE clause dropped on its own,
 // a first-row-only return in place of every row, a widened SELECT, a stray
@@ -116,7 +116,7 @@ CREATE TABLE foodbank (
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
-  is_closed INTEGER NOT NULL, is_school INTEGER,
+  is_school INTEGER,
   days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT, last_need TEXT, last_rfi TEXT, last_crawl TEXT,
@@ -133,9 +133,9 @@ CREATE VIEW foodbank_full AS
          p.mp_party   AS mp_party,
          p.mp_parl_id AS mp_parl_id,
          (SELECT COUNT(*) FROM foodbanklocation l
-           WHERE l.foodbank_id = f.id AND l.is_closed = 0)      AS no_locations,
+           WHERE l.foodbank_id = f.id)      AS no_locations,
          (SELECT COUNT(*) FROM foodbankdonationpoint d
-           WHERE d.foodbank_id = f.id AND d.is_closed = 0)      AS no_donation_points
+           WHERE d.foodbank_id = f.id)      AS no_donation_points
     FROM foodbank f
     LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
 
@@ -158,7 +158,7 @@ CREATE TABLE foodbanklocation (
   place_id TEXT, plus_code_compound TEXT, plus_code_global TEXT, place_has_photo INTEGER,
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
-  is_closed INTEGER NOT NULL,
+  
   is_donation_point INTEGER, is_mobile INTEGER,
   boundary_geojson TEXT,
   phone_number TEXT, email TEXT,
@@ -175,7 +175,7 @@ CREATE TABLE foodbankdonationpoint (
   place_id TEXT, plus_code_compound TEXT, plus_code_global TEXT, place_has_photo INTEGER,
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
-  is_closed INTEGER NOT NULL, in_store_only INTEGER NOT NULL,
+  in_store_only INTEGER NOT NULL,
   phone_number TEXT, url TEXT, opening_hours TEXT,
   wheelchair_accessible INTEGER,
   company TEXT, company_slug TEXT, store_id TEXT, notes TEXT,
@@ -394,7 +394,6 @@ function seedFoodbank(row: Partial<Record<string, Bindable>> = {}): number {
     url: `https://example.org/${n}/`,
     shopping_list_url: `https://example.org/${n}/list/`,
     address_is_administrative: 0,
-    is_closed: 0,
     days_between_needs: 14,
     created: PY("2020-01-01 00:00:00.000000"),
     modified: PY("2020-01-01 00:00:00.000000"),
@@ -412,7 +411,6 @@ function seedLocation(row: Partial<Record<string, Bindable>> = {}): number {
     slug: `location-${n}`,
     country: "England",
     lat_lng: "51.0688,-1.7945",
-    is_closed: 0,
     modified: PY("2020-01-01 00:00:00.000000"),
     ...row,
   });
@@ -429,7 +427,6 @@ function seedDonationPoint(row: Partial<Record<string, Bindable>> = {}): number 
     address: "2 Low Street",
     postcode: "SP2 2BB",
     lat_lng: "51.0688,-1.7945",
-    is_closed: 0,
     in_store_only: 0,
     modified: PY("2020-01-01 00:00:00.000000"),
     ...row,
@@ -743,15 +740,15 @@ describe("getEditStats", () => {
   // locations 8. Any two of them crossing wires is then a failure, which a
   // fixture where several counts happened to coincide could never show.
   //
-  //  fb | address_is_administrative | delivery_address | open donation points
-  //   1 |            0              |   "1 High St"    |        2
-  //   2 |            0              |       ""         |   0 (1 closed)
+  //  fb | address_is_administrative | delivery_address | donation points
+  //   1 |            0              |   "1 High St"    |        3
+  //   2 |            0              |       ""         |        0
   //   3 |            1              |   "3 Mid St"     |        1
   //   4 |            1              |   "4 Low St"     |        1
   //   5 |            1              |      NULL        |        1
   //   6 |            1              |       ""         |        0
   //
-  // no_donation_points is foodbank_full's live count of OPEN donation points
+  // no_donation_points is foodbank_full's live count of donation points
   // (0028), so fbWithDonationPoints is 4: food banks 1, 3, 4 and 5.
   function seedEstate(): { fb1: number; fb2: number; fb3: number; fb5: number } {
     const fb1 = seedFoodbank({
@@ -775,8 +772,7 @@ describe("getEditStats", () => {
       delivery_address: null,
       edited: PY("2025-07-19 23:59:59.999000"),
     });
-    // Closed, and still counted -- see the is_closed test below.
-    seedFoodbank({ address_is_administrative: 1, delivery_address: "", edited: null, is_closed: 1 });
+    seedFoodbank({ address_is_administrative: 1, delivery_address: "", edited: null });
 
     // Eight locations, five of them donation points. loc7/loc8 are ORPHANS:
     // foodbank_id 999 has no parent row.
@@ -785,14 +781,14 @@ describe("getEditStats", () => {
     seedLocation({ foodbank_id: fb1, is_donation_point: 0 });
     seedLocation({ foodbank_id: fb2, is_donation_point: null });
     seedLocation({ foodbank_id: fb2, is_donation_point: 1 });
-    seedLocation({ foodbank_id: fb3, is_donation_point: 1, is_closed: 1 });
+    seedLocation({ foodbank_id: fb3, is_donation_point: 1 });
     seedLocation({ foodbank_id: 999, is_donation_point: 1 });
     seedLocation({ foodbank_id: 999, is_donation_point: 0 });
 
-    // Seven donation points, one closed, one orphaned.
+    // Seven donation points, one orphaned.
     seedDonationPoint({ foodbank_id: fb1 });
     seedDonationPoint({ foodbank_id: fb1 });
-    seedDonationPoint({ foodbank_id: fb2, is_closed: 1 });
+    seedDonationPoint({ foodbank_id: fb1 });
     seedDonationPoint({ foodbank_id: fb3 });
     seedDonationPoint({ foodbank_id: fb4 });
     seedDonationPoint({ foodbank_id: fb5 });
@@ -863,28 +859,6 @@ describe("getEditStats", () => {
 
     expect(stats.locations).toBe(db.prepare("SELECT COUNT(*) AS n FROM foodbanklocation").get()!.n);
     expect(stats.foodbanks).toBe(6);
-  });
-
-  // adminStats.ts:100-106, the DELIBERATE PARITY. There is no is_closed filter
-  // anywhere in this function: Django counts open and closed alike, because
-  // this page answers "how big is the data estate", not "how much is live".
-  // adminDashboardStats.ts DOES filter is_closed for the dashboard's edit-age
-  // numbers, so the two functions look like each other and must not be made
-  // to agree. The fixture has one closed food bank, one closed location and
-  // one closed donation point; adding a filter drops all three counts by one.
-  it("counts closed food banks, locations and donation points -- Django parity, not an oversight", async () => {
-    seedEstate();
-
-    const stats = await getEditStats(session);
-    const closed = db.prepare("SELECT COUNT(*) AS n FROM foodbank WHERE is_closed = 1").get() as { n: number };
-
-    expect(closed.n).toBe(1);
-    expect(stats.foodbanks).toBe(6);
-    expect(stats.locations).toBe(8);
-    expect(stats.donationPoints).toBe(7);
-    // The closed location is also one of the five donation-point locations, so
-    // a filter would move this number too.
-    expect(stats.locationDonationPoints).toBe(5);
   });
 
   // THE DOCUMENTED DIVERGENCE FROM DJANGO, pinned by running BOTH queries.

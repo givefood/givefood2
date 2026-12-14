@@ -86,8 +86,8 @@ CREATE TABLE foodbank (
   parliamentary_constituency_id INTEGER,
   name TEXT NOT NULL, alt_name TEXT, slug TEXT NOT NULL
 );
-CREATE TABLE foodbanklocation (id INTEGER PRIMARY KEY, foodbank_id INTEGER NOT NULL, is_closed INTEGER NOT NULL);
-CREATE TABLE foodbankdonationpoint (id INTEGER PRIMARY KEY, foodbank_id INTEGER NOT NULL, is_closed INTEGER NOT NULL);
+CREATE TABLE foodbanklocation (id INTEGER PRIMARY KEY, foodbank_id INTEGER NOT NULL);
+CREATE TABLE foodbankdonationpoint (id INTEGER PRIMARY KEY, foodbank_id INTEGER NOT NULL);
 
 CREATE VIEW foodbank_full AS
   SELECT f.*,
@@ -97,9 +97,9 @@ CREATE VIEW foodbank_full AS
          p.mp_party   AS mp_party,
          p.mp_parl_id AS mp_parl_id,
          (SELECT COUNT(*) FROM foodbanklocation l
-           WHERE l.foodbank_id = f.id AND l.is_closed = 0)      AS no_locations,
+           WHERE l.foodbank_id = f.id)      AS no_locations,
          (SELECT COUNT(*) FROM foodbankdonationpoint d
-           WHERE d.foodbank_id = f.id AND d.is_closed = 0)      AS no_donation_points
+           WHERE d.foodbank_id = f.id)      AS no_donation_points
     FROM foodbank f
     LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
 
@@ -253,7 +253,7 @@ function previewUrl(needId: string = NEED_DASHLESS, format?: string): string {
   return `/admin/need/${needId}/email/${format === undefined ? "" : `?format=${format}`}`;
 }
 
-// `donationPoints` open donation point rows (default 3): no_donation_points is
+// `donationPoints` donation point rows (default 3): no_donation_points is
 // a live count of them in foodbank_full since 0028.
 function seedFoodbank(fb: { id: number; name: string; slug: string; altName?: string | null; donationPoints?: number }): void {
   db.prepare("INSERT INTO foodbank (id, name, alt_name, slug) VALUES (?, ?, ?, ?)").run(
@@ -263,7 +263,7 @@ function seedFoodbank(fb: { id: number; name: string; slug: string; altName?: st
     fb.slug,
   );
   for (let i = 1; i <= (fb.donationPoints ?? 3); i++) {
-    db.prepare("INSERT INTO foodbankdonationpoint (id, foodbank_id, is_closed) VALUES (?, ?, 0)").run(fb.id * 100 + i, fb.id);
+    db.prepare("INSERT INTO foodbankdonationpoint (id, foodbank_id) VALUES (?, ?)").run(fb.id * 100 + i, fb.id);
   }
 }
 
@@ -735,7 +735,7 @@ describe("the text body", () => {
   });
 
   // `!= 0` in the Django original (notification.txt:16). Since 0028 the count
-  // is live from foodbank_full, so it is never NULL: open donation points show
+  // is live from foodbank_full, so it is never NULL: donation points show
   // the line, none hides it.
   it("shows the donation points line for a counted food bank", async () => {
     const { body } = await request(previewUrl());
@@ -743,8 +743,8 @@ describe("the text body", () => {
     expect(body).toContain("🛒 Find donation points https://www.givefood.org.uk/needs/at/salisbury/donationpoints/");
   });
 
-  it("hides it for a food bank with no open donation points", async () => {
-    db.prepare("UPDATE foodbankdonationpoint SET is_closed = 1 WHERE foodbank_id = ?").run(SALISBURY);
+  it("hides it for a food bank with no donation points", async () => {
+    db.prepare("DELETE FROM foodbankdonationpoint WHERE foodbank_id = ?").run(SALISBURY);
 
     const { body } = await request(previewUrl());
 

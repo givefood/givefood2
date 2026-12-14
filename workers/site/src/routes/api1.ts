@@ -59,8 +59,10 @@ function coordinateLatLng(row: { latitude: number; longitude: number }): [number
 }
 
 // --- api_foodbanks (GET /foodbanks/) ---------------------------------
-// B8: ALL food banks, open or closed -- getAllFoodbanks has no is_closed
-// filter, and v1 must not "harmonise" with v2's open-only behaviour.
+// Every food bank.
+//
+// `closed` is always false: a food bank that stops running is deleted, not
+// marked closed. The key stays so API consumers that read it keep working.
 api1App.get("/foodbanks/", async (c) => {
   const format = c.req.query("format") ?? "json";
   if (format !== "json" && format !== "csv") {
@@ -87,7 +89,7 @@ api1App.get("/foodbanks/", async (c) => {
     country: foodbank.country,
     charity_number: foodbank.charity_number,
     charity_register_url: charityRegisterUrl(foodbank.charity_number, foodbank.country),
-    closed: foodbank.is_closed,
+    closed: false,
     latt_long: foodbank.lat_lng,
     network: foodbank.network,
     self: foodbankSelfUrl(foodbank.slug),
@@ -318,7 +320,7 @@ api1App.get("/foodbank/:slug/", async (c) => {
     district: foodbank.district,
     charity_number: foodbank.charity_number,
     charity_register_url: charityRegisterUrl(foodbank.charity_number, foodbank.country),
-    closed: foodbank.is_closed,
+    closed: false, // always false: see /foodbanks/ above
     latt_long: foodbank.lat_lng,
     network: foodbank.network,
     needs: latestNeed ? latestNeed.change_text : "Unknown",

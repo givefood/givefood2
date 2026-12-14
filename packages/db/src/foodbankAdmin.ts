@@ -134,7 +134,7 @@ function slugify(value: string): string {
 // (givefood/models/foodbank.py:636-638) splits `lat_lng` into
 // `latitude`/`longitude` on EVERY save, create and edit alike, and those
 // two columns are what every distance query actually reads
-// (0001_core.sql:55's `foodbank_open_latlng_idx`, feeding
+// (0029's `foodbank_latlng_idx`, feeding
 // getOpenFoodbankCoordinates -> the /needs/ postcode search and every
 // "nearby" API list). Leaving them behind makes a corrected pin silently
 // keep its old position and a brand-new food bank invisible to search.
@@ -287,24 +287,7 @@ export async function updateFoodbankFields(session: Session, id: number, fields:
   const update = session
     .prepare(`UPDATE foodbank SET ${[setSql, ...derivedSql, tailSql].filter(Boolean).join(", ")} WHERE id = ?`)
     .bind(...values, ...derivedValues, ...tailValues, id);
-
-  // Locations and donation points keep their own copy of is_closed, for the
-  // partial indexes the map and finder queries use (migration 0019), but
-  // have no edit field for it: the food bank's is the only one there is.
-  // Django copied it down in each CHILD's save(); the port never did, so a
-  // closed food bank's locations and donation points would have stayed in
-  // every search. Copied here, both ways (closing and reopening), in the
-  // same batch as the food bank's own write.
-  if ("is_closed" in fields) {
-    const closed = fields.is_closed ? 1 : 0;
-    await session.batch([
-      update,
-      session.prepare("UPDATE foodbanklocation SET is_closed = ? WHERE foodbank_id = ?").bind(closed, id),
-      session.prepare("UPDATE foodbankdonationpoint SET is_closed = ? WHERE foodbank_id = ?").bind(closed, id),
-    ]);
-  } else {
-    await update.run();
-  }
+  await update.run();
 
   return newSlug;
 }

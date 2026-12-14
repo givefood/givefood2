@@ -237,8 +237,8 @@ function zipToColumns(columns: string[], slots: string[], params: unknown[]): Re
   const bound: Record<string, unknown> = {};
   let cursor = 0;
   columns.forEach((column, i) => {
-    // A literal in the VALUES tuple (`is_closed` is a hard 0 on create)
-    // consumes a column but no parameter.
+    // A literal in the VALUES tuple, should one ever appear, consumes a
+    // column but no parameter.
     bound[column] = slots[i] === "?" ? params[cursor++] : slots[i];
   });
   // Every parameter must have found a column. One left over is a .bind() that
@@ -316,7 +316,6 @@ describe("upsertLocation and place_id", () => {
     // The neighbours either side, so a shift by one is a failure here and not
     // a surprise in production three columns later.
     expect(bound.longitude).toBe(-1.8231);
-    expect(bound.is_closed).toBe("0");
     expect(bound.is_donation_point).toBe(0);
   });
 
@@ -394,7 +393,6 @@ describe("upsertLocation and the plus codes", () => {
     const inserted = insertBindings(only(create.writes));
     expect(inserted.plus_code_global).toBe("9C3W35JG+FQ");
     expect(inserted.plus_code_compound).toBe("35JG+FQ Salisbury, UK");
-    expect(inserted.is_closed).toBe("0");
 
     const edit = writingSession();
     await upsertLocation(edit.session, { ...upsertParams(null), latLng: "50.908362,-1.003419", plusCodeCompound: null }, 7);

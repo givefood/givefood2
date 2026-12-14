@@ -58,7 +58,7 @@ import type { AppEnv } from "../../types";
 // trim() removed; the missing-food-bank guard reverted to Django's throw, and
 // its GET half silenced; the CSRF check removed; the error re-render handed a
 // blank form (issue #12's own shape, killed by five tests); the datalist
-// emptied and widened to closed food banks; `published` pinned false;
+// emptied; `published` pinned false;
 // show_preview pinned true. TWO of those survived an earlier draft and are why
 // two tests below look the way they do -- see "shows no preview on a refused
 // save when the food bank has no website", which exists because the POST path
@@ -111,7 +111,6 @@ CREATE TABLE foodbank (
   parliamentary_constituency_id INTEGER,
   name TEXT NOT NULL, slug TEXT NOT NULL, country TEXT NOT NULL,
   url TEXT NOT NULL,
-  is_closed INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_need TEXT,
   modified TEXT
@@ -225,18 +224,16 @@ interface FoodbankSeed {
   name: string;
   slug: string;
   url?: string;
-  isClosed?: 0 | 1;
   lastNeed?: string | null;
   latestNeedId?: number | null;
 }
 
-function seedFoodbank({ id, name, slug, url = "https://example.org/", isClosed = 0, lastNeed = null, latestNeedId = null }: FoodbankSeed): void {
-  db.prepare("INSERT INTO foodbank (id, name, slug, country, url, is_closed, latest_need_id, last_need) VALUES (?, ?, ?, 'England', ?, ?, ?, ?)").run(
+function seedFoodbank({ id, name, slug, url = "https://example.org/", lastNeed = null, latestNeedId = null }: FoodbankSeed): void {
+  db.prepare("INSERT INTO foodbank (id, name, slug, country, url, latest_need_id, last_need) VALUES (?, ?, ?, 'England', ?, ?, ?)").run(
     id,
     name,
     slug,
     url,
-    isClosed,
     latestNeedId,
     lastNeed,
   );
@@ -495,7 +492,7 @@ describe("adminNeedNew on GET", () => {
   // before any lowercase; only getOpenFoodbankOptions' Intl.Collator sort
   // gives the order below, which is what production's Postgres en_US.utf8
   // ordering did and what an operator scanning the list expects.
-  it("offers open food banks as name/slug pairs, collated the way production ordered them", async () => {
+  it("offers every food bank as a name/slug pair, collated the way production ordered them", async () => {
     seedFoodbank(WESTBURY);
     seedFoodbank({ id: 5, name: "bath Foodbank", slug: "bath" });
 
@@ -506,24 +503,6 @@ describe("adminNeedNew on GET", () => {
       ["salisbury", "Salisbury Foodbank"],
       ["westbury", "Westbury Foodbank"],
     ]);
-  });
-
-  // A filter that does nothing passes every test that only seeds matching rows,
-  // so a closed food bank is seeded specifically to be ABSENT. Django's
-  // NeedForm listed every food bank open or closed (forms.py:232's unscoped
-  // queryset); getOpenFoodbankOptions is the port's narrowing, and the
-  // datalist's whole job is to be the list an operator picks from -- a closed
-  // food bank has no business being offered as this month's need.
-  //
-  // It stays REACHABLE, though, which is the other half of the decision and is
-  // asserted by "still saves a need against a closed food bank" below.
-  it("leaves closed food banks out of the datalist", async () => {
-    seedFoodbank({ id: 99, name: "Ashford Foodbank", slug: "ashford", isClosed: 1 });
-
-    const options = datalist((await get("/admin/need/new/")).html);
-
-    expect(options.map(([slug]) => slug)).toEqual(["salisbury"]);
-    expect((await get("/admin/need/new/")).html).not.toContain("Ashford Foodbank");
   });
 
   // views.py:1926-1928's `initial={"foodbank": foodbank}` -- how BOTH "New
@@ -987,20 +966,6 @@ describe("adminNeedNew creating a need", () => {
     expect(draft.res.status).toBe(302);
     expect(needRows()).toHaveLength(2);
     expect(purgeSend).toHaveBeenCalledTimes(1);
-  });
-
-  // The other half of the datalist decision: closed food banks are left OUT of
-  // the list but stay reachable by typing the slug, which is exactly why the
-  // field is free text rather than a <select>. A need still arrives for a food
-  // bank that closed last month, and refusing it would send the operator to
-  // SQL.
-  it("still saves a need against a closed food bank typed in by slug", async () => {
-    seedFoodbank({ id: 99, name: "Ashford Foodbank", slug: "ashford", isClosed: 1 });
-
-    const { res } = await post("/admin/need/new/", { foodbank_slug: "ashford", change_text: SHOPPING_LIST });
-
-    expect(res.status).toBe(302);
-    expect(onlyNeed().foodbank_id).toBe(99);
   });
 
   // parseAdminFields-style trimming is done by hand on this form

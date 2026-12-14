@@ -38,8 +38,8 @@ export function sortByName<T extends { name: string }>(rows: T[]): T[] {
 
 // The candidate-set shape for nearest-N ranking (WP 2.5, @givefood/geo's
 // `nearest()`). Deliberately just `id` + coordinates, not a full row --
-// every open-row table has a partial index on exactly
-// `(latitude, longitude) WHERE is_closed = 0` (see 0001_core.sql), so a
+// each of these tables has an index on exactly `(latitude, longitude)`
+// (see 0029_delete_closed_foodbanks.sql), so a
 // query selecting only these three columns is answered as a covering
 // index scan, never touching the underlying table rows. Fetching every
 // column of every open row (1000-5700+ rows, 40-80 columns each) just to

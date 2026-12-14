@@ -68,8 +68,7 @@ import { ACCESS_JWT_HEADER, accessEnv, adminAccessHeaders, signAccessJwt, strang
 // pass-through, and -- down in packages/db -- escapeLike made the identity,
 // MAX_PATTERN_BYTES raised so instr() never runs, the length bounds moved by
 // one at both ends, `confirmed = 1` dropped, the needs ORDER BY reversed, the
-// is_closed sort dropped from the child groups, the subscription groups
-// reordered, and need_id_short sliced at 8.
+// subscription groups reordered, and need_id_short sliced at 8.
 //
 // SECOND, ADVERSARIAL PASS: 71 further mutants, same method. It found ONE
 // genuine hole, since closed -- the results ternary measuring the RAW query
@@ -89,7 +88,7 @@ import { ACCESS_JWT_HEADER, accessEnv, adminAccessHeaders, signAccessJwt, strang
 // one below, only decide which 100 rows survive the LIMIT.
 //
 // One mutant is deliberately NOT killed here: the food bank statement's
-// `ORDER BY match_rank, is_closed, name` reduced to `ORDER BY name`. That
+// `ORDER BY match_rank, name` reduced to `ORDER BY name`. That
 // clause decides only WHICH 100 rows survive the LIMIT (adminSearch.ts:210-214
 // says so); the displayed order comes from the JS re-sort, so it is
 // unobservable below 101 matching food banks. Seeding 101 belongs in
@@ -150,7 +149,6 @@ CREATE TABLE foodbank (
   rss_url TEXT, news_url TEXT, donation_points_url TEXT,
   locations_url TEXT, contacts_url TEXT,
   address_is_administrative INTEGER NOT NULL,
-  is_closed INTEGER NOT NULL,
   days_between_needs INTEGER NOT NULL,
   created TEXT NOT NULL, modified TEXT NOT NULL
 );
@@ -163,9 +161,9 @@ CREATE VIEW foodbank_full AS
          p.mp_party   AS mp_party,
          p.mp_parl_id AS mp_parl_id,
          (SELECT COUNT(*) FROM foodbanklocation l
-           WHERE l.foodbank_id = f.id AND l.is_closed = 0)      AS no_locations,
+           WHERE l.foodbank_id = f.id)       AS no_locations,
          (SELECT COUNT(*) FROM foodbankdonationpoint d
-           WHERE d.foodbank_id = f.id AND d.is_closed = 0)      AS no_donation_points
+           WHERE d.foodbank_id = f.id)       AS no_donation_points
     FROM foodbank f
     LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
 CREATE UNIQUE INDEX foodbank_name_uniq ON foodbank(name);
@@ -178,7 +176,6 @@ CREATE TABLE foodbanklocation (
   name TEXT NOT NULL, slug TEXT NOT NULL,
   address TEXT, postcode TEXT,
   country TEXT NOT NULL, lat_lng TEXT NOT NULL,
-  is_closed INTEGER NOT NULL,
   modified TEXT NOT NULL
 );
 CREATE UNIQUE INDEX loc_fb_name_uniq ON foodbanklocation(foodbank_id, name);
@@ -190,7 +187,7 @@ CREATE TABLE foodbankdonationpoint (
   name TEXT NOT NULL, slug TEXT NOT NULL,
   address TEXT NOT NULL, postcode TEXT NOT NULL,
   lat_lng TEXT NOT NULL,
-  is_closed INTEGER NOT NULL, in_store_only INTEGER NOT NULL,
+  in_store_only INTEGER NOT NULL,
   modified TEXT NOT NULL
 );
 CREATE UNIQUE INDEX dp_fb_name_uniq ON foodbankdonationpoint(foodbank_id, name);
@@ -415,7 +412,6 @@ function seedFoodbank(over: Record<string, Bindable>): number {
     url: `https://example.org/fb/${id}/`,
     shopping_list_url: `https://example.org/fb/${id}/list/`,
     address_is_administrative: 0,
-    is_closed: 0,
     days_between_needs: 7,
     created: PY_NOW,
     modified: PY_NOW,
@@ -433,7 +429,6 @@ function seedLocation(over: Record<string, Bindable>): number {
     postcode: "ZZ1 1ZZ",
     country: "England",
     lat_lng: "51.0688,-1.7945",
-    is_closed: 0,
     modified: PY_NOW,
     ...over,
   });
@@ -448,7 +443,6 @@ function seedDonationPoint(over: Record<string, Bindable>): number {
     address: "3 Retail Park",
     postcode: "ZZ1 1ZZ",
     lat_lng: "51.0688,-1.7945",
-    is_closed: 0,
     in_store_only: 0,
     modified: PY_NOW,
     ...over,
@@ -492,19 +486,18 @@ function seedConstituency(over: Record<string, Bindable>): number {
 function seedWorld(): void {
   // Rank 0 (exact name), and the food bank everything else hangs off.
   const salisbury = seedFoodbank({ name: "Salisbury", slug: "salisbury", charity_name: "Trussell Trust", url: "https://salisburyfoodbank.org.uk/", shopping_list_url: LIST_URL });
-  // Rank 1 (prefix), open.
+  // Rank 1 (prefix), twice -- names sort alphabetically inside a rank band.
   seedFoodbank({ name: "Salisbury Plain", slug: "salisbury-plain" });
-  // Rank 1 (prefix), CLOSED -- open sorts before closed inside a rank band.
-  seedFoodbank({ name: "Salisbury Market", slug: "salisbury-market", is_closed: 1 });
+  seedFoodbank({ name: "Salisbury Market", slug: "salisbury-market" });
   // Rank 2: matches on `address`, not on name or slug.
   seedFoodbank({ name: "Old Sarum", slug: "old-sarum", address: "Portway\r\nSalisbury" });
   // THE ROW THAT MUST NOT COME BACK. Nothing about it contains "salisbury".
   const exeter = seedFoodbank({ name: "Exeter", slug: "exeter", postcode: "EX1 1AA" });
 
-  // Locations. Alphabetically the CLOSED one sorts first and is displayed
-  // second, which is what makes the is_closed sort observable.
-  seedLocation({ foodbank_id: salisbury, name: "Ayleswade Road Hall", slug: "ayleswade-road-hall", address: "Ayleswade Road, Salisbury", is_closed: 1 });
+  // Locations. Seeded out of alphabetical order, so the display order is the
+  // sort's and not the insert order.
   seedLocation({ foodbank_id: salisbury, name: "Bemerton Heath Centre", slug: "bemerton-heath-centre", address: "Pembroke Road, Salisbury" });
+  seedLocation({ foodbank_id: salisbury, name: "Ayleswade Road Hall", slug: "ayleswade-road-hall", address: "Ayleswade Road, Salisbury" });
   seedLocation({ foodbank_id: exeter, name: "Exeter Hall", slug: "exeter-hall" });
 
   seedDonationPoint({ foodbank_id: salisbury, name: "Tesco Salisbury", slug: "tesco-salisbury" });
@@ -828,7 +821,7 @@ describe("the two refusal messages", () => {
     await get(`${SEARCH_PATH}?q=ol`);
 
     expect(guards()).toEqual({ q: "ol", searched: true, too_short: false, too_long: false, results_null: false });
-    expect(results().foodbanks).toEqual([{ name: "Old Sarum", slug: "old-sarum", is_closed: 0 }]);
+    expect(results().foodbanks).toEqual([{ name: "Old Sarum", slug: "old-sarum" }]);
     expect(results().total).toBe(1);
     expect(statements).toHaveLength(8);
   });
@@ -875,30 +868,30 @@ describe("what reaches the template", () => {
 
     // F5's ranking, which Django does not have at all (no order_by, so which
     // 100 of 1,071 rows its slice returns is plan-dependent): exact name,
-    // then prefix, then anything else, open before closed inside each band.
-    // "Salisbury Market" is closed and sorts after "Salisbury Plain" despite
-    // sorting before it alphabetically, and "Old Sarum" is here on its
+    // then prefix, then anything else, by name inside each band. "Salisbury
+    // Market" was seeded after "Salisbury Plain" and is displayed before it,
+    // and "Old Sarum" is here on its
     // ADDRESS alone -- the two facts that make this an ordering assertion
     // rather than a set one.
     expect(results().foodbanks).toEqual([
-      { name: "Salisbury", slug: "salisbury", is_closed: 0 },
-      { name: "Salisbury Plain", slug: "salisbury-plain", is_closed: 0 },
-      { name: "Salisbury Market", slug: "salisbury-market", is_closed: 1 },
-      { name: "Old Sarum", slug: "old-sarum", is_closed: 0 },
+      { name: "Salisbury", slug: "salisbury" },
+      { name: "Salisbury Market", slug: "salisbury-market" },
+      { name: "Salisbury Plain", slug: "salisbury-plain" },
+      { name: "Old Sarum", slug: "old-sarum" },
     ]);
 
     // foodbank_name/foodbank_slug come from the _full view's join, not from a
     // stale denormalised copy (0019). Both build links on this page
     // (search.njk:77-78), and transposed they would render a location under a
     // food bank named "salisbury" linking to /admin/foodbank/Salisbury/.
-    // Ayleswade is closed, so it is displayed second though it sorts first.
+    // Ayleswade was seeded second and is displayed first, by name.
     expect(results().locations).toEqual([
-      { name: "Bemerton Heath Centre", slug: "bemerton-heath-centre", foodbank_name: "Salisbury", foodbank_slug: "salisbury", is_closed: 0 },
-      { name: "Ayleswade Road Hall", slug: "ayleswade-road-hall", foodbank_name: "Salisbury", foodbank_slug: "salisbury", is_closed: 1 },
+      { name: "Ayleswade Road Hall", slug: "ayleswade-road-hall", foodbank_name: "Salisbury", foodbank_slug: "salisbury" },
+      { name: "Bemerton Heath Centre", slug: "bemerton-heath-centre", foodbank_name: "Salisbury", foodbank_slug: "salisbury" },
     ]);
 
     expect(results().donationpoints).toEqual([
-      { name: "Tesco Salisbury", slug: "tesco-salisbury", foodbank_name: "Salisbury", foodbank_slug: "salisbury", is_closed: 0 },
+      { name: "Tesco Salisbury", slug: "tesco-salisbury", foodbank_name: "Salisbury", foodbank_slug: "salisbury" },
     ]);
 
     // The second row matches on `mp` -- searched, never displayed, exactly as
@@ -1097,7 +1090,7 @@ describe("the query string itself", () => {
 
     await get(`${SEARCH_PATH}?q=%25%25`);
 
-    expect(results().foodbanks).toEqual([{ name: "Discount 100%% Store", slug: "discount-100-store", is_closed: 0 }]);
+    expect(results().foodbanks).toEqual([{ name: "Discount 100%% Store", slug: "discount-100-store" }]);
     expect(results().total).toBe(1);
   });
 
@@ -1141,7 +1134,7 @@ describe("the query string itself", () => {
     await get(`${SEARCH_PATH}?q=${encodeURIComponent(LIST_URL)}`);
 
     expect(guards()).toEqual({ q: LIST_URL, searched: true, too_short: false, too_long: false, results_null: false });
-    expect(results().foodbanks).toEqual([{ name: "Salisbury", slug: "salisbury", is_closed: 0 }]);
+    expect(results().foodbanks).toEqual([{ name: "Salisbury", slug: "salisbury" }]);
   });
 
   // Half two, and the longer one: a push endpoint is ~130 characters here and

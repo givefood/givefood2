@@ -140,7 +140,7 @@ export async function getTrussellFoodbanksByLastNeed(
   limit: number,
 ): Promise<TrussellFoodbankRow[]> {
   const result = await session
-    .prepare(`SELECT name, url, last_need FROM foodbank WHERE network = 'Trussell' AND is_closed = 0 ORDER BY last_need ${direction} LIMIT ?`)
+    .prepare(`SELECT name, url, last_need FROM foodbank WHERE network = 'Trussell' ORDER BY last_need ${direction} LIMIT ?`)
     .bind(limit)
     .all<TrussellFoodbankRow>();
   return result.results;
@@ -231,9 +231,8 @@ export async function getRecentPublishedChanges(session: Session, limit: number)
 // ---------------------------------------------------------------------------
 // foodbanks_found
 
-// gfdash `foodbanks_found` (views.py:347-362) -- `get_all_foodbanks()`
-// (open and closed both -- a since-closed food bank was still discovered
-// on its `created` date), narrowed to the one column the cumulative-count
+// gfdash `foodbanks_found` (views.py:347-362) -- `get_all_foodbanks()`,
+// narrowed to the one column the cumulative-count
 // loop reads.
 export async function getFoodbankCreatedDates(session: Session): Promise<string[]> {
   const result = await session.prepare("SELECT created FROM foodbank ORDER BY created").all<{ created: string }>();

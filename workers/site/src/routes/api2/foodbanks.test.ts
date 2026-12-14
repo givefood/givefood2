@@ -151,7 +151,6 @@ interface FoodbankSeed {
   name: string;
   latitude: number;
   longitude: number;
-  isClosed?: 0 | 1;
   latestNeedId?: number | null;
   charityNumber?: string | null;
   altName?: string | null;
@@ -179,13 +178,13 @@ function seedFoodbank(s: FoodbankSeed): void {
         delivery_address, delivery_lat_lng, network, charity_number, charity_name, facebook_page, contact_email,
         phone_number, secondary_phone_number, url, shopping_list_url,
         parliamentary_constituency_id, ward, district,
-        charity_just_foodbank, address_is_administrative, is_closed, is_school, days_between_needs,
+        charity_just_foodbank, address_is_administrative, is_school, days_between_needs,
         latest_need_id, created, modified)
      VALUES (?, ?, ?, ?, ?, '1 High Street', 'SP1 1AA', ?, ?, ?, ?,
         '2 Depot Way', '51.0700,-1.8000', ?, ?, ?, ?, ?,
         '01722 411900', '01722 411901', ?, ?,
         41, 'Bemerton Ward', 'Salisbury District',
-        0, ?, ?, ?, 14,
+        0, ?, ?, 14,
         ?, ?, ?)`,
   ).run(
     s.id,
@@ -205,7 +204,6 @@ function seedFoodbank(s: FoodbankSeed): void {
     `https://${s.slug}.invalid/`,
     `https://${s.slug}.invalid/list/`,
     s.addressIsAdministrative ?? 0,
-    s.isClosed ?? 0,
     s.isSchool === undefined ? null : s.isSchool,
     s.latestNeedId === undefined ? null : s.latestNeedId,
     CREATED,
@@ -228,7 +226,6 @@ interface LocationSeed {
   name: string;
   latitude: number;
   longitude: number;
-  isClosed?: 0 | 1;
   isDonationPoint?: 0 | 1 | null;
   phone?: string | null;
   email?: string | null;
@@ -248,14 +245,12 @@ function seedLocation(l: LocationSeed): void {
        (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng, latitude, longitude,
         place_id, plus_code_compound, plus_code_global, place_has_photo,
         county, district, ward, lsoa, msoa,
-        parliamentary_constituency_id,
-        is_closed, is_donation_point, is_mobile, boundary_geojson,
+        parliamentary_constituency_id, is_donation_point, is_mobile, boundary_geojson,
         phone_number, email, modified, edited)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'England', ?, ?, ?,
         'ChIJdd4hrwug2EcRmSrV3Vo6llI', 'PLUSCODECOMPOUND', 'PLUSCODEGLOBAL', 1,
         'Wiltshire', 'Salisbury LocDistrict', 'Bemerton LocWard', 'E01032015', 'E02006697',
-        42,
-        ?, ?, ?, ?,
+        42, ?, ?, ?,
         ?, ?, ?, '2026-08-15 10:00:00.000000')`,
   ).run(
     l.id,
@@ -268,7 +263,6 @@ function seedLocation(l: LocationSeed): void {
     `${l.latitude},${l.longitude}`,
     l.latitude,
     l.longitude,
-    l.isClosed ?? 0,
     l.isDonationPoint === undefined ? 0 : l.isDonationPoint,
     l.isMobile === undefined ? null : l.isMobile,
     BOUNDARY,
@@ -285,7 +279,6 @@ interface DonationPointSeed {
   name: string;
   latitude: number;
   longitude: number;
-  isClosed?: 0 | 1;
   wheelchairAccessible?: 0 | 1 | null;
   // The github #85 columns. Defaults: England, not in-store only, and notes
   // as an empty string -- the commonest blank in production (1,319 rows),
@@ -306,14 +299,12 @@ function seedDonationPoint(d: DonationPointSeed): void {
        (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng, latitude, longitude,
         place_id, plus_code_compound, plus_code_global, place_has_photo,
         county, district, ward, lsoa, msoa,
-        parliamentary_constituency_id,
-        is_closed, in_store_only, phone_number, url, opening_hours, wheelchair_accessible,
+        parliamentary_constituency_id, in_store_only, phone_number, url, opening_hours, wheelchair_accessible,
         company, company_slug, store_id, notes, modified)
      VALUES (?, ?, ?, ?, ?, '12 Castle Street', 'SP1 3TA', ?, ?, ?, ?,
         'ChIJ68J3tUsbdkgRDVK5UPlkX4A', 'DPPLUSCOMPOUND', 'DPPLUSGLOBAL', 1,
         'Wiltshire', 'Salisbury DpDistrict', 'Bemerton DpWard', 'E01032099', 'E02006699',
-        43,
-        ?, ?, '01722 333333', ?, 'Mon-Sat 08:00-20:00', ?,
+        43, ?, '01722 333333', ?, 'Mon-Sat 08:00-20:00', ?,
         ?, ?, 'STORE-4471', ?, ?)`,
   ).run(
     d.id,
@@ -325,7 +316,6 @@ function seedDonationPoint(d: DonationPointSeed): void {
     `${d.latitude},${d.longitude}`,
     d.latitude,
     d.longitude,
-    d.isClosed ?? 0,
     d.inStoreOnly ?? 0,
     d.url === undefined ? "https://tesco.invalid/store/" : d.url,
     d.wheelchairAccessible === undefined ? null : d.wheelchairAccessible,
@@ -423,7 +413,6 @@ function seed(): void {
     name: "Closed Annexe",
     latitude: 51.09,
     longitude: -1.75,
-    isClosed: 1,
     address: null,
     postcode: null,
   });
@@ -450,21 +439,6 @@ function seed(): void {
   for (const n of NEIGHBOURS) seedFoodbank({ ...n, latestNeedId: withNeeds.has(n.slug) ? 600 + n.id : null });
   for (const n of NEIGHBOURS.filter((x) => withNeeds.has(x.slug))) seedNeed(600 + n.id, n.id, `Need for ${n.slug}`, null);
 
-  // Closer than every neighbour above, and closed -- so it can only appear if
-  // the candidate query stops filtering `is_closed = 0`. It carries a need of
-  // its own, a leftover from frozen bug B12 (fixed in github #103), when a
-  // food bank without one 500ed the search exactly as it does in Django.
-  seedFoodbank({
-    id: 90,
-    slug: "shut-foodbank",
-    name: "Shut",
-    latitude: SALISBURY_LAT,
-    longitude: SALISBURY_LNG + 0.001,
-    isClosed: 1,
-    latestNeedId: 590,
-  });
-  seedNeed(590, 90, "Nothing", null);
-
   // THE ONE ROW WHOSE `lat_lng` AND latitude/longitude DISAGREE. Every other
   // food bank here is seeded with lat_lng derived from the two columns, which
   // is faithful to production but makes "which of the two does the ranking
@@ -476,11 +450,12 @@ function seed(): void {
   // this row, swapping it for `foodbank.latitude/longitude` passes every
   // assertion in this file.
   //
-  // Closed, so it can never enter anyone else's candidate set and none of the
-  // expectations above move. Its columns sit at +0.20, past all twelve
-  // neighbours, while its lat_lng string is Salisbury's exact position -- so
-  // reading the columns instead would rank the neighbours from the far end and
-  // return them in the opposite order. It carries a need for B12's sake.
+  // Its columns sit at +0.20, past all twelve neighbours, so it ranks below
+  // every one of them from anywhere in this fixture and none of the
+  // expectations above move -- while its lat_lng string is Salisbury's exact
+  // position, so reading the columns instead would rank the neighbours from
+  // the far end and return them in the opposite order. It carries a need for
+  // B12's sake.
   seedFoodbank({
     id: 91,
     slug: "wonky-latlng",
@@ -488,7 +463,6 @@ function seed(): void {
     latitude: SALISBURY_LAT,
     longitude: SALISBURY_LNG + 0.2,
     latLng: `${SALISBURY_LAT},${SALISBURY_LNG}`,
-    isClosed: 1,
     latestNeedId: 591,
   });
   seedNeed(591, 91, "Nothing", null);
@@ -882,14 +856,6 @@ describe("GET /api/2/foodbank/<slug>/", () => {
     expect(rankedIds).toEqual([...rankedIds].sort((a, b) => b - a));
   });
 
-  it("serves a closed food bank by slug, and never ranks one into nearby_foodbanks", async () => {
-    const closed = JSON.parse(await (await get("/api/2/foodbank/shut-foodbank/")).text()) as { closed: boolean };
-    expect(closed.closed).toBe(true);
-
-    const body = await (await get("/api/2/foodbank/salisbury/")).text();
-    expect(body).not.toContain("shut-foodbank");
-  });
-
   // Foodbank.nearby() is find_foodbanks(self.lat_lng, 10, True) -- the STRING,
   // split by parseLatLng, not the latitude/longitude columns, which PLAN.md
   // §7.2 records as able to disagree with it. #49 moved that call out of the
@@ -922,9 +888,9 @@ describe("GET /api/2/foodbank/<slug>/", () => {
 // body test above pins them on a food bank that has all four; these pin every
 // way each one goes null or false.
 //
-// Every variant is CLOSED, like wonky-latlng above, so it can never enter the
-// open candidate set and move anyone's nearby_foodbanks. Each carries a need
-// for B12's sake.
+// Each variant sits at Salisbury's own position, and only its own fields are
+// read, so where it ranks in anyone's nearby_foodbanks doesn't matter. Each
+// carries a need for B12's sake.
 describe("GET /api/2/foodbank/<slug>/ -- a food bank with no published need (github #103)", () => {
   // FORMERLY FROZEN BUG B12. Django 500s here (gfapi2/views.py, the `need`
   // block dereferences latest_need unguarded). A new food bank, or one whose
@@ -962,7 +928,6 @@ describe("GET /api/2/foodbank/<slug>/ -- the fields the apps asked for", () => {
       name: `Variant ${id}`,
       latitude: SALISBURY_LAT,
       longitude: SALISBURY_LNG,
-      isClosed: 1,
       latestNeedId: 700 + id,
       ...overrides,
     });
@@ -1127,7 +1092,7 @@ describe("full_name on the food bank endpoints (github #96)", () => {
 
   it("adds full_name to /api/2/foodbanks/search/", async () => {
     seedSalvationArmy();
-    db.exec("UPDATE foodbank SET latest_need_id = 500 WHERE is_closed = 0");
+    db.exec("UPDATE foodbank SET latest_need_id = 500");
     const body = JSON.parse(await (await get("/api/2/foodbanks/search/?lat_lng=55.9,-3.2")).text()) as Array<Record<string, any>>;
     expect(body[0]).toMatchObject({ slug: "salvation-army", name: "Salvation Army", full_name: "Salvation Army" });
     expect(body.find((fb) => fb.slug === "salisbury")).toMatchObject({ name: "Salisbury", full_name: "Salisbury Foodbank" });
@@ -1150,8 +1115,8 @@ describe("full_name on the food bank endpoints (github #96)", () => {
 // apps would just draw a note the site doesn't, or miss one it does.
 describe("GET /api/2/foodbank/<slug>/ -- school, mobile, in-store only, notes and bank holidays", () => {
   let nextId = 300;
-  // A closed food bank of its own (so it never joins anyone's nearby list),
-  // with whatever locations and donation points the test hands it.
+  // A food bank of its own, with whatever locations and donation points the
+  // test hands it. Only its own fields are read, as with the #83 variants.
   async function variant(opts: {
     foodbank?: Partial<FoodbankSeed>;
     locations?: Array<Partial<LocationSeed>>;
@@ -1165,7 +1130,6 @@ describe("GET /api/2/foodbank/<slug>/ -- school, mobile, in-store only, notes an
       name: `V85 ${id}`,
       latitude: SALISBURY_LAT,
       longitude: SALISBURY_LNG,
-      isClosed: 1,
       latestNeedId: 800 + id,
       ...opts.foodbank,
     });
@@ -1388,7 +1352,7 @@ describe("the round trips", () => {
     await get("/api/2/foodbank/salisbury/");
 
     expect(roundTrips).toHaveLength(3);
-    // Wave 1: the food bank, its need, and the open-food-bank candidate set.
+    // Wave 1: the food bank, its need, and the food-bank candidate set.
     expect(roundTrips[0]).toHaveLength(3);
     // Wave 2: its locations, its donation points, and the ranked neighbours.
     expect(roundTrips[1]).toHaveLength(3);
@@ -1400,13 +1364,13 @@ describe("the round trips", () => {
   // The geojson branch reads no neighbours at all, so the coordinate scan must
   // NOT be batched into its first wave -- hoisting it unconditionally would
   // add a 1,024-row scan to every geojson request to save nothing.
-  it("waits for D1 twice on a geojson request, and never scans the open food banks", async () => {
+  it("waits for D1 twice on a geojson request, and never scans the food banks", async () => {
     await get("/api/2/foodbank/salisbury/?format=geojson");
 
     expect(roundTrips).toHaveLength(2);
     expect(roundTrips[0]).toHaveLength(2);
     expect(roundTrips[1]).toHaveLength(2);
-    expect(prepared.filter((sql) => sql.includes("latitude, longitude FROM foodbank WHERE is_closed = 0"))).toHaveLength(0);
+    expect(prepared.filter((sql) => sql.endsWith("latitude, longitude FROM foodbank"))).toHaveLength(0);
   });
 
   // THE PROJECTION. boundary_geojson is 2.30 MB on one production food bank
@@ -1450,11 +1414,10 @@ describe("the round trips", () => {
 //
 // The window is narrow and real: the candidate scan and the hydration read
 // are two statements, and /admin/'s delete (foodbankAdmin.ts:29) removes the
-// row outright between them. CLOSING a food bank does NOT do this, which is
-// worth saying because it is the intuitive guess -- the hydration query is
-// `SELECT * FROM foodbank WHERE id IN (...)` with no is_closed filter.
+// row outright between them -- and deleting is how a food bank that stops
+// running is retired.
 describe("GET /api/2/foodbanks/search/", () => {
-  // Most tests point every open food bank at need 500 first, a leftover from
+  // Most tests point every food bank at need 500 first, a leftover from
   // frozen bug B12, when the shared fixture's need-less neighbours 500ed the
   // search. The need's CONTENT is irrelevant to them -- the assertion is about
   // which distance is attached to which slug. The last test here is the B12
@@ -1465,17 +1428,17 @@ describe("GET /api/2/foodbanks/search/", () => {
     return (await res.json()) as Array<{ slug: string; distance_m: number }>;
   };
 
-  it("returns the ten nearest open food banks, nearest first", async () => {
-    db.exec("UPDATE foodbank SET latest_need_id = 500 WHERE is_closed = 0");
+  it("returns the ten nearest food banks, nearest first", async () => {
+    db.exec("UPDATE foodbank SET latest_need_id = 500");
 
     const body = await searchBody();
 
     expect(body).toHaveLength(10);
     expect(body[0]!.slug).toBe("salisbury");
     expect(body.map((f) => f.distance_m)).toEqual([...body.map((f) => f.distance_m)].sort((a, b) => a - b));
-    // The closed rows must not appear: shut-foodbank sits nearer than every
-    // neighbour, and wonky-latlng would reorder the whole list.
-    expect(JSON.stringify(body)).not.toContain("shut-foodbank");
+    // The search ranks from the latitude/longitude columns, which put
+    // wonky-latlng past every neighbour; its lat_lng string would put it at
+    // distance 0, level with Salisbury.
     expect(JSON.stringify(body)).not.toContain("wonky-latlng");
   });
 
@@ -1483,7 +1446,7 @@ describe("GET /api/2/foodbanks/search/", () => {
   // row pulled out from under it, so the expectation is the endpoint's own
   // output rather than a transcription of it.
   it("keeps every distance attached to its own food bank when one is deleted mid-request", async () => {
-    db.exec("UPDATE foodbank SET latest_need_id = 500 WHERE is_closed = 0");
+    db.exec("UPDATE foodbank SET latest_need_id = 500");
     const whole = await searchBody();
 
     // Deleting the NEAREST one is what makes this bite: it shifts every
@@ -1536,7 +1499,7 @@ describe("GET /api/2/foodbanks/search/", () => {
 // (geo.py:193-194) raises ValueError on the empty string, uncaught -- a 500.
 // The port used a parseFloat pair that answered NaN, and isUk(51.5074, NaN)
 // is TRUE because its four comparisons are all false against NaN, so the 400
-// never fired either. The caller got 200 and the first ten open food banks in
+// never fired either. The caller got 200 and the first ten food banks in
 // rowid order with `distance_m: null`.
 describe("GET /api/2/foodbanks/search/ -- coordinates the isdigit guard lets through", () => {
   const searchStatus = async (latLng: string): Promise<number> => {
@@ -1551,7 +1514,7 @@ describe("GET /api/2/foodbanks/search/ -- coordinates the isdigit guard lets thr
     [".,1", "a bare point, which strips to nothing"],
     ["-,1", "a bare sign, which strips to nothing"],
   ])("500s on ?lat_lng=%s (%s), where it used to answer 200", async (value) => {
-    db.exec("UPDATE foodbank SET latest_need_id = 500 WHERE is_closed = 0");
+    db.exec("UPDATE foodbank SET latest_need_id = 500");
 
     expect(await searchStatus(value)).toBe(500);
   });
@@ -1586,14 +1549,14 @@ describe("GET /api/2/foodbanks/search/ -- coordinates the isdigit guard lets thr
   // far: a non-numeric one is a 400 at the guard above, which is why that case
   // sits in the other list.
   it("accepts a numeric third comma-separated part, which Django ignores", async () => {
-    db.exec("UPDATE foodbank SET latest_need_id = 500 WHERE is_closed = 0");
+    db.exec("UPDATE foodbank SET latest_need_id = 500");
 
     expect(await searchStatus(`${SALISBURY_LAT},${SALISBURY_LNG},999`)).toBe(200);
   });
 
   // The control: the fix must not have made everything an error.
   it("still ranks a well-formed coordinate", async () => {
-    db.exec("UPDATE foodbank SET latest_need_id = 500 WHERE is_closed = 0");
+    db.exec("UPDATE foodbank SET latest_need_id = 500");
 
     const res = await get(`/api/2/foodbanks/search/?lat_lng=${SALISBURY_LAT},${SALISBURY_LNG}`);
     expect(res.status).toBe(200);

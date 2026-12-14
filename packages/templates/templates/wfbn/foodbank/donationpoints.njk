@@ -14,9 +14,6 @@
   <meta name="geo.position" content="{{ foodbank.lat_lng }}">
   <meta property="place:location:latitude" content="{{ latt }}">
   <meta property="place:location:longitude" content="{{ long }}">
-  {% if foodbank.is_closed %}
-    <meta name="robots" content="noindex">
-  {% endif %}
 {% endblock %}
 
 {% block title %}{% blocktrans %}Donation points{% endblocktrans %} - {{ full_name }} - Give Food{% endblock %}

@@ -8,15 +8,15 @@ import type { AppEnv } from "../types";
 
 // routes/api1.ts -- gfapi1, the DEPRECATED v1 API that is still live and still
 // consumed. Five endpoints, ported verbatim from gfapi1/views.py including its
-// frozen bugs (B4, B6, B8, and B12 until github #103 fixed it), and until now the only thing standing between
+// frozen bugs (B4, B6, and B12 until github #103 fixed it), and until now the only thing standing between
 // a wrong number in one of them and a third party's pipeline was that nobody
 // had changed the file.
 //
 // WHY A WRONG VALUE HERE IS INVISIBLE. Every one of these endpoints answers 200
 // with a well-formed JSON document whatever it puts in it. A `distance_m`
 // computed from the wrong column, a `foodbank_slug` pointing at a URL that
-// 404s, a `created` in the wrong datetime shape, a closed food bank that
-// silently vanished from the list -- none of them changes the status code, the
+// 404s, a `created` in the wrong datetime shape, a food bank that silently
+// vanished from the list -- none of them changes the status code, the
 // shape, or the size of the response. So nothing below asserts a status and
 // stops: every test asserts VALUES, and all six endpoint bodies -- the JSON
 // list, the CSV file, the search, the detail, the needs list and one need --
@@ -47,8 +47,6 @@ import type { AppEnv } from "../types";
 // lib/timesince.ts, lib/geocode.ts, packages/db, packages/models,
 // packages/serialise and packages/geo; 68 killed. A sample, each run rather
 // than imagined:
-//   - getAllFoodbanks gaining `WHERE is_closed = 0` (B8 "harmonised") -- 7
-//   - the candidate scan LOSING `WHERE is_closed = 0` -- 11
 //   - Math.trunc on distance_m becoming Math.round -- 1 (which is why the
 //     expected metres came from Python, to the whole metre)
 //   - R_PYTHON 6367000 -> 6371000, the earthdistance radius -- 2
@@ -226,7 +224,6 @@ interface FoodbankSeed {
   district: string | null;
   charityNumber: string | null;
   network: string | null;
-  isClosed: 0 | 1;
   latestNeedId: number | null;
   lastNeed: string | null;
 }
@@ -238,13 +235,13 @@ function seedFoodbank(s: FoodbankSeed): void {
         network, charity_number, charity_just_foodbank, contact_email, phone_number,
         url, shopping_list_url,
         parliamentary_constituency_id, ward, district,
-        address_is_administrative, is_closed, days_between_needs,
+        address_is_administrative, days_between_needs,
         latest_need_id, last_need, created, modified)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
         ?, ?, 0, ?, ?,
         ?, ?,
         ?, ?, ?,
-        0, ?, 14,
+        0, 14,
         ?, ?, '2019-06-01 09:00:00.000000', '2026-08-14 09:15:00.000000')`,
   ).run(
     s.id,
@@ -268,7 +265,6 @@ function seedFoodbank(s: FoodbankSeed): void {
       : withConstituency(db, "foodbank", { parliamentary_constituency_name: s.parlcon, mp: s.mp, mp_party: s.mpParty }).parliamentary_constituency_id ?? null,
     s.ward,
     s.district,
-    s.isClosed,
     s.latestNeedId,
     s.lastNeed,
   );
@@ -297,18 +293,15 @@ interface LocationSeed {
   postcode: string | null;
   latLng: string;
   phone: string | null;
-  isClosed: 0 | 1;
 }
 
 function seedLocation(l: LocationSeed): void {
   db.prepare(
     `INSERT INTO foodbanklocation
        (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng, latitude, longitude,
-        parliamentary_constituency_id, ward, district,
-        is_closed, is_donation_point, phone_number, email, modified)
+        parliamentary_constituency_id, ward, district, is_donation_point, phone_number, email, modified)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'England', ?, 51.08, -1.82,
-        ?, 'Bemerton LocWard', 'Salisbury LocDistrict',
-        ?, 0, ?, 'loc@salisburyfoodbank.invalid', '2026-08-15 10:00:00.000000')`,
+        ?, 'Bemerton LocWard', 'Salisbury LocDistrict', 0, ?, 'loc@salisburyfoodbank.invalid', '2026-08-15 10:00:00.000000')`,
   ).run(
     l.id,
     `l${String(l.id).padStart(31, "0")}`,
@@ -324,7 +317,6 @@ function seedLocation(l: LocationSeed): void {
       mp: "John Glen",
       mp_party: "Conservative",
     }).parliamentary_constituency_id ?? null,
-    l.isClosed,
     l.phone,
   );
 }
@@ -358,7 +350,6 @@ function seed(): void {
     district: "Perth and Kinross",
     charityNumber: "SC012345",
     network: "IFAN",
-    isClosed: 0,
     latestNeedId: 501,
     lastNeed: null, // -> need_found: null, the one guarded latest_need field
   });
@@ -388,7 +379,6 @@ function seed(): void {
     district: "Wiltshire",
     charityNumber: "1130136",
     network: "Trussell Trust",
-    isClosed: 0,
     latestNeedId: 500,
     lastNeed: "2026-09-01 07:05:00.123456",
   });
@@ -423,7 +413,6 @@ function seed(): void {
     district: null,
     charityNumber: null,
     network: null,
-    isClosed: 0,
     latestNeedId: 512,
     lastNeed: "2026-08-29 12:00:00.000000",
   });
@@ -432,9 +421,9 @@ function seed(): void {
   // PLAN.md §7.2 records that they can and do on real rows, and this endpoint
   // reads BOTH: the ranking reads the columns (getOpenFoodbankCoordinates),
   // while `latt_long` publishes the string. Django's find_foodbanks() ranks
-  // from `foodbank.latt()`/`long()`, which parse the STRING. Seeded closed so
-  // it stays out of every other search assertion; the one test that cares
-  // opens it. Northern Ireland, so charity_register_url takes the NIC-stripping
+  // from `foodbank.latt()`/`long()`, which parse the STRING. Parked out of the
+  // search fixture (see parkOddities); the one search test that cares puts it
+  // back. Northern Ireland, so charity_register_url takes the NIC-stripping
   // branch.
   seedFoodbank({
     id: WONKY_ID,
@@ -457,18 +446,15 @@ function seed(): void {
     district: "Belfast",
     charityNumber: "NIC101234",
     network: "Trussell Trust",
-    isClosed: 1,
     latestNeedId: 530,
     lastNeed: null,
   });
 
-  // CLOSED, AT THE EXACT SEARCH POINT, AND WITH NO LATEST NEED. Three jobs:
-  // it must appear in /foodbanks/ (frozen bug B8 -- v1 lists closed food banks
-  // where v2 does not); it must never rank into a search (if the candidate
-  // query lost its `is_closed = 0` it would be result #1, at distance 0); and
-  // /foodbank/shut-foodbank/ is where B12's unguarded `latest_need` crash was
-  // reachable (fixed in github #103), because the detail endpoint has no
-  // is_closed filter either.
+  // AT THE EXACT SEARCH POINT, AND WITH NO LATEST NEED -- where B12's
+  // unguarded `latest_need` crash was reachable (fixed in github #103), both on
+  // /foodbank/shut-foodbank/ and in a search, where it ranks level with
+  // Salisbury at distance 0. Parked out of the search fixture like Wonky; the
+  // B12 search test puts it back.
   // Isle of Man, the fifth charity_register_url branch.
   seedFoodbank({
     id: SHUT_ID,
@@ -491,7 +477,6 @@ function seed(): void {
     district: "Douglas Borough",
     charityNumber: "1234567",
     network: null,
-    isClosed: 1,
     latestNeedId: null,
     lastNeed: null,
   });
@@ -527,15 +512,14 @@ function seed(): void {
   // food bank. `Foodbank.locations()` is `.order_by("name")` and filtered by
   // food bank; the bystander is named to sort first, so a lost WHERE puts it at
   // the top of Salisbury's list where it cannot be missed.
-  seedLocation({ id: 20, foodbankId: SALISBURY_ID, name: "Wilton Road Centre", address: "12 Wilton Road", postcode: "SP2 7EF", latLng: "51.08,-1.82", phone: "01722 222222", isClosed: 0 });
+  seedLocation({ id: 20, foodbankId: SALISBURY_ID, name: "Wilton Road Centre", address: "12 Wilton Road", postcode: "SP2 7EF", latLng: "51.08,-1.82", phone: "01722 222222" });
   // No phone of its own. gfapi1's api_foodbank publishes `location.phone_number`
   // raw -- NOT FoodbankLocation.phone(), which falls back to the food bank's
   // number -- so this must come back null and not "01722 411900".
-  seedLocation({ id: 21, foodbankId: SALISBURY_ID, name: "Amesbury Library", address: null, postcode: null, latLng: "51.17,-1.78", phone: null, isClosed: 0 });
-  // Closed, and still listed: locations() has no is_closed filter, and a food
-  // bank's location list does include closed locations in production.
-  seedLocation({ id: 22, foodbankId: SALISBURY_ID, name: "Closed Annexe", address: "9 Shut Lane", postcode: "SP1 9ZZ", latLng: "51.09,-1.75", phone: "01722 333333", isClosed: 1 });
-  seedLocation({ id: 23, foodbankId: PERTH_ID, name: "Aardvark Hall", address: "1 Aardvark Way", postcode: "PH2 0AA", latLng: "56.4,-3.44", phone: "01738 111111", isClosed: 0 });
+  seedLocation({ id: 21, foodbankId: SALISBURY_ID, name: "Amesbury Library", address: null, postcode: null, latLng: "51.17,-1.78", phone: null });
+  // A third location, so the .order_by("name") assertions below sort three.
+  seedLocation({ id: 22, foodbankId: SALISBURY_ID, name: "Closed Annexe", address: "9 Shut Lane", postcode: "SP1 9ZZ", latLng: "51.09,-1.75", phone: "01722 333333" });
+  seedLocation({ id: 23, foodbankId: PERTH_ID, name: "Aardvark Hall", address: "1 Aardvark Way", postcode: "PH2 0AA", latLng: "56.4,-3.44", phone: "01738 111111" });
 }
 
 beforeEach(() => {
@@ -716,7 +700,7 @@ const WONKY_LIST_ENTRY = {
   // charity_number itself -- models/foodbank.py does the replace inline in the
   // URL only.
   charity_register_url: "https://www.charitycommissionni.org.uk/charity-search/charity-details-page/?regId=101234",
-  closed: true,
+  closed: false,
   latt_long: "56.396,-3.437",
   network: "Trussell Trust",
   self: `${ORIGIN}/api/1/foodbank/wonky-latlng/`,
@@ -740,7 +724,7 @@ const SHUT_LIST_ENTRY = {
   charity_number: "1234567",
   charity_register_url:
     "https://www.gov.im/about-the-government/offices/attorney-generals-chambers/crown-office/charities/index-of-charities-registered-in-the-isle-of-man/",
-  closed: true,
+  closed: false,
   latt_long: "51.0688,-1.7945",
   network: null,
   self: `${ORIGIN}/api/1/foodbank/shut-foodbank/`,
@@ -749,10 +733,9 @@ const SHUT_LIST_ENTRY = {
 describe("GET /api/1/foodbanks/", () => {
   // THE WHOLE BODY, all five rows, in order. Every field is one a wrong join,
   // a dropped null or a swapped column could change without changing the shape
-  // -- and `closed: true` on two of the five is frozen bug B8 stated as data:
-  // v1 lists closed food banks, v2 does not, and the two must not be
-  // "harmonised".
-  it("returns every food bank, open or closed, field for field", async () => {
+  // -- except `closed`, which is false on every row: food banks are deleted
+  // rather than closed now, and the key stays for v1's consumers.
+  it("returns every food bank, field for field", async () => {
     const res = await get("/api/1/foodbanks/");
 
     expect(res.status).toBe(200);
@@ -766,16 +749,6 @@ describe("GET /api/1/foodbanks/", () => {
       ST_MARYS_LIST_ENTRY,
       SHUT_LIST_ENTRY,
     ]);
-  });
-
-  // Stated separately from the body above because it is the bug, not a detail
-  // of it: if someone "fixes" v1 to match v2's open-only list, the assertion
-  // that fails should say what was lost.
-  it("keeps closed food banks in the list -- frozen bug B8", async () => {
-    const body = (await json("/api/1/foodbanks/")) as Array<{ slug: string; closed: boolean }>;
-
-    expect(body.filter((f) => f.closed).map((f) => f.slug)).toEqual(["wonky-latlng", "shut-foodbank"]);
-    expect(body).toHaveLength(5);
   });
 
   // A food bank with `latest_need_id` NULL is listed here without trouble --
@@ -833,9 +806,9 @@ const CSV_SALISBURY_RECORD = `"Trussell Trust, Salisbury",salisbury,https://sali
 
 const CSV_ST_MARYS_RECORD = `St. Mary's Foodbank,st-marys-foodbank,https://stmarys.invalid/,https://stmarys.invalid/list/,,hello@stmarys.invalid,"St Mary's Hall\r\nChurch Road\r\nSP10 1AA",SP10 1AA,,,,,,England,,,False,"51.2113,-1.4871",\r\n`;
 
-const CSV_WONKY_RECORD = `Wonky (Coordinates) Foodbank!,wonky-latlng,https://wonky.invalid/,https://wonky.invalid/list/,028 9024 0000,info@wonky.invalid,"3 Bridge Street\r\nBelfast\r\nBT1 1AA",BT1 1AA,Belfast South and Mid Down,Claire Hanna,SDLP,Botanic,Belfast,Northern Ireland,NIC101234,https://www.charitycommissionni.org.uk/charity-search/charity-details-page/?regId=101234,True,"56.396,-3.437",Trussell Trust\r\n`;
+const CSV_WONKY_RECORD = `Wonky (Coordinates) Foodbank!,wonky-latlng,https://wonky.invalid/,https://wonky.invalid/list/,028 9024 0000,info@wonky.invalid,"3 Bridge Street\r\nBelfast\r\nBT1 1AA",BT1 1AA,Belfast South and Mid Down,Claire Hanna,SDLP,Botanic,Belfast,Northern Ireland,NIC101234,https://www.charitycommissionni.org.uk/charity-search/charity-details-page/?regId=101234,False,"56.396,-3.437",Trussell Trust\r\n`;
 
-const CSV_SHUT_RECORD = `Shut Foodbank,shut-foodbank,https://shut.invalid/,https://shut.invalid/list/,01624 000000,info@shut.invalid,"Old Depot\r\nDouglas\r\nIM1 1AA",IM1 1AA,,,,Douglas,Douglas Borough,Isle of Man,1234567,https://www.gov.im/about-the-government/offices/attorney-generals-chambers/crown-office/charities/index-of-charities-registered-in-the-isle-of-man/,True,"51.0688,-1.7945",\r\n`;
+const CSV_SHUT_RECORD = `Shut Foodbank,shut-foodbank,https://shut.invalid/,https://shut.invalid/list/,01624 000000,info@shut.invalid,"Old Depot\r\nDouglas\r\nIM1 1AA",IM1 1AA,,,,Douglas,Douglas Borough,Isle of Man,1234567,https://www.gov.im/about-the-government/offices/attorney-generals-chambers/crown-office/charities/index-of-charities-registered-in-the-isle-of-man/,False,"51.0688,-1.7945",\r\n`;
 
 // Header, then the same rowid order the JSON body comes back in -- the CSV
 // branch walks the SAME response_list, so a divergence in order between the two
@@ -870,15 +843,15 @@ describe("GET /api/1/foodbanks/?format=csv", () => {
     expect(body).not.toContain("/api/1/foodbank/salisbury/");
   });
 
-  // `closed` is a real JS boolean by the time it reaches the writer (packages/
-  // db coerces the INTEGER column), and Python's csv.writer renders a bool
-  // through str() -- "False"/"True", capitalised. A 0/1 or a "false" here is a
-  // silent format change for anyone parsing the column.
-  it("renders the booleans as Python's True/False, not 0/1", async () => {
+  // `closed` is the JS boolean false on every row (food banks are deleted
+  // rather than closed now), and Python's csv.writer rendered a bool through
+  // str() -- "False", capitalised. A 0 or a "false" here is a silent format
+  // change for anyone parsing the column.
+  it("renders the closed boolean as Python's False, not 0", async () => {
     const body = await (await get("/api/1/foodbanks/?format=csv")).text();
 
     expect(body).toContain(",False,");
-    expect(body).toContain(",True,");
+    expect(body).not.toContain(",True,");
     expect(body).not.toContain(",false,");
     expect(body).not.toMatch(/,[01],"5/);
   });
@@ -1011,24 +984,28 @@ const PERTH_SEARCH_ENTRY = {
   self: `${ORIGIN}/api/1/foodbank/perth-kinross-foodbank/`,
 };
 
+// THE SEARCH FIXTURE IS THE THREE ORDINARY FOOD BANKS. Wonky and Shut exist
+// to make the list, CSV and detail bodies awkward; in a search they would
+// crowd every ranking (Shut sits at distance 0, Wonky's columns 341 m from the
+// query point), so the search describes park them in a side table, row for
+// row, and the two tests that are about them put them back with unpark().
+function parkOddities(): void {
+  db.exec(`CREATE TABLE parked_foodbank AS SELECT * FROM foodbank WHERE id IN (${WONKY_ID}, ${SHUT_ID})`);
+  db.exec(`DELETE FROM foodbank WHERE id IN (${WONKY_ID}, ${SHUT_ID})`);
+}
+
+function unpark(slug: string): void {
+  db.prepare("INSERT INTO foodbank SELECT * FROM parked_foodbank WHERE slug = ?").run(slug);
+}
+
 describe("GET /api/1/foodbanks/search/", () => {
-  it("returns the nearest open food banks, field for field, nearest first", async () => {
+  beforeEach(parkOddities);
+
+  it("returns the nearest food banks, field for field, nearest first", async () => {
     const res = await get(`/api/1/foodbanks/search/?lattlong=${QUERY_LAT_LNG}`);
 
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual([SALISBURY_SEARCH_ENTRY, ST_MARYS_SEARCH_ENTRY, PERTH_SEARCH_ENTRY]);
-  });
-
-  // THE ROW THAT MUST NOT BE THERE. shut-foodbank sits at distance 0 -- the
-  // same coordinates as the query -- so it would be result #1 if the candidate
-  // query lost its `is_closed = 0`. A search fixture with only open food banks
-  // in it cannot tell a filter that works from one that does nothing.
-  it("never ranks a closed food bank, even one at distance zero", async () => {
-    const body = (await json(`/api/1/foodbanks/search/?lattlong=${QUERY_LAT_LNG}`)) as Array<{ slug: string }>;
-
-    expect(body.map((f) => f.slug)).toEqual(["salisbury", "st-marys-foodbank", "perth-kinross-foodbank"]);
-    expect(JSON.stringify(body)).not.toContain("shut-foodbank");
-    expect(JSON.stringify(body)).not.toContain("wonky-latlng");
   });
 
   // GITHUB #48: THE FAILURE MODE HERE IS A 200 WITH WRONG NUMBERS IN IT, which
@@ -1042,10 +1019,8 @@ describe("GET /api/1/foodbanks/search/", () => {
   // them -- every number wrong, nothing to signal it.
   //
   // The window is narrow and it is not theoretical: /admin/'s food bank delete
-  // (foodbankAdmin.ts:29) removes the row outright. CLOSING one does not do
-  // this, which is worth stating because it is the intuitive guess -- the
-  // hydration query is `SELECT * FROM foodbank WHERE id IN (...)` with no
-  // is_closed filter, so a closed food bank still hydrates fine.
+  // (foodbankAdmin.ts:29) removes the row outright, and deleting is how a food
+  // bank that stops running is retired.
   //
   // Asserted against the SAME REQUEST RUN TWICE, once whole and once with a row
   // pulled out from under it, so the expectation is the endpoint's own output
@@ -1071,18 +1046,18 @@ describe("GET /api/1/foodbanks/search/", () => {
   });
 
   // WP 2.5's whole point, and invisible in the body: the ranking runs against
-  // an id+coordinate projection -- which the production schema has a partial
-  // index for, see packages/db/src/types.ts's queryCoordinates -- and only the
-  // survivors are fetched in full. A revert to `SELECT * FROM foodbank WHERE
-  // is_closed = 0`, 1,000 rows x 79 columns to rank and then discard, is
+  // an id+coordinate projection -- which the production schema has an index
+  // for, see packages/db/src/types.ts's queryCoordinates -- and only the
+  // survivors are fetched in full. A revert to `SELECT * FROM foodbank`,
+  // 1,000 rows x 79 columns to rank and then discard, is
   // byte-identical in the response and was (per that comment, measured against
   // production by whoever wrote it -- not re-measured here) the dominant cost
   // of every uncached search.
   it("ranks against the cheap coordinate projection, not full rows", async () => {
     await get(`/api/1/foodbanks/search/?lattlong=${QUERY_LAT_LNG}`);
 
-    expect(prepared).toContain("SELECT id, latitude, longitude FROM foodbank WHERE is_closed = 0");
-    expect(prepared).not.toContain("SELECT * FROM foodbank_full WHERE is_closed = 0");
+    expect(prepared).toContain("SELECT id, latitude, longitude FROM foodbank");
+    expect(prepared).not.toContain("SELECT * FROM foodbank_full");
     // Full rows for the three survivors come back in ONE `IN (...)` query, and
     // their needs in one more -- not one round trip per result, which is what
     // the Django view's per-row `foodbank.latest_need` access would have been.
@@ -1095,12 +1070,12 @@ describe("GET /api/1/foodbanks/search/", () => {
   // `foodbank.latt()`/`long()`, which parse the lat_lng STRING; this port ranks
   // by the latitude/longitude COLUMNS (getOpenFoodbankCoordinates), and PLAN.md
   // §7.2 records that the two disagree on real rows. The wonky fixture makes
-  // the disagreement 601 km wide: opened up, it ranks SECOND here (341 m by its
+  // the disagreement 601 km wide: put back, it ranks SECOND here (341 m by its
   // columns) where Django would have put it last (601 km by its string) -- and
   // the response then publishes a `distance_m` of 341 next to a `latt_long`
   // 601 km away, which is self-contradictory whichever reading is right.
   it("ranks from the latitude/longitude columns, not the lat_lng string Django used", async () => {
-    db.exec("UPDATE foodbank SET is_closed = 0 WHERE slug = 'wonky-latlng'");
+    unpark("wonky-latlng");
 
     const body = (await json(`/api/1/foodbanks/search/?lattlong=${QUERY_LAT_LNG}`)) as Array<{
       slug: string;
@@ -1125,7 +1100,7 @@ describe("GET /api/1/foodbanks/search/", () => {
   // with the "Unknown" need, the same keys as every other entry, and
   // `updated` dated from foodbank.modified.
   it("answers a search containing a food bank with no latest need, with \"Unknown\" for that one -- B12 fixed", async () => {
-    db.exec("UPDATE foodbank SET is_closed = 0 WHERE slug = 'shut-foodbank'");
+    unpark("shut-foodbank");
 
     const res = await get(`/api/1/foodbanks/search/?lattlong=${QUERY_LAT_LNG}`);
 
@@ -1221,6 +1196,8 @@ describe("GET /api/1/foodbanks/search/", () => {
 });
 
 describe("GET /api/1/foodbanks/search/?address=", () => {
+  beforeEach(parkOddities);
+
   // The outbound request, asserted exactly -- it is the only thing in this file
   // that leaves the machine, and a wrong key parameter or a missing ",UK" is
   // invisible in the response (Google would just return a different place).
@@ -1401,16 +1378,6 @@ describe("GET /api/1/foodbank/<slug>/", () => {
     expect(body).toHaveProperty("need_found");
     expect(body.need_found).toBeNull();
     expect(body.updated).toBe("2026-09-04 10:00:00");
-  });
-
-  // A closed food bank is still servable by slug -- neither Django's
-  // get_object_or_404 nor getFoodbankBySlug filters is_closed. It is only
-  // SEARCH that excludes them.
-  it("serves a closed food bank", async () => {
-    const body = (await json("/api/1/foodbank/wonky-latlng/")) as { closed: boolean; needs: string };
-
-    expect(body.closed).toBe(true);
-    expect(body.needs).toBe("Pasta\r\nRice");
   });
 
   // FORMERLY FROZEN BUG B12 (github #103). Django 500s here: five unguarded

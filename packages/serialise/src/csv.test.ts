@@ -79,7 +79,7 @@ describe("formatCsvRow -- QUOTE_MINIMAL (the gfapi1 dialect)", () => {
       "England",
       null, // charity_number
       null, // charity_register_url
-      false, // closed -- FoodbankRow.is_closed is a real JS boolean
+      false, // closed -- always the JS boolean false now (api1.ts)
       "51.0688,-1.7945",
       "Trussell",
     ];
@@ -317,9 +317,8 @@ describe("formatCsvRow -- empty, null and undefined", () => {
 
 describe("formatCsvRow -- value types", () => {
   it("renders booleans Python-style: True/False, not true/false", () => {
-    // The `closed` column of /api/1/foodbanks/?format=csv. FoodbankRow's
-    // is_closed is a real JS boolean (packages/db/src/foodbank.ts:71), so it
-    // reaches here as `true`/`false` and must come out capitalised the way
+    // The `closed` column of /api/1/foodbanks/?format=csv, now always the JS
+    // boolean `false` (api1.ts), must come out capitalised the way
     // Python's str(bool) does. Anything relying on the exported column --
     // including the site's own regression diffs against the old API --
     // breaks on lowercase.

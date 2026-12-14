@@ -450,9 +450,9 @@ function seedFoodbank(seed: FoodbankSeed = {}): void {
        network, phone_number, contact_email, charity_number, charity_just_foodbank,
        facebook_page, bankuet_slug, url, shopping_list_url,
        rss_url, news_url, donation_points_url, locations_url, contacts_url,
-       delivery_address, network_id, address_is_administrative, is_closed,
+       delivery_address, network_id, address_is_administrative,
        days_between_needs, created, modified
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, '51.0688,-1.7945', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 14, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, '51.0688,-1.7945', ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 14, ?, ?)`,
   ).run(
     seed.id ?? SALISBURY,
     `uuid-${seed.slug ?? "salisbury"}`,
@@ -483,15 +483,15 @@ function seedFoodbank(seed: FoodbankSeed = {}): void {
 
 function seedLocation(seed: { id: number; name: string; slug: string; address?: string | null; postcode?: string | null; foodbankId?: number }): void {
   db.prepare(
-    `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng, is_closed, modified)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'England', '51.0,-1.7', 0, ?)`,
+    `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng, modified)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'England', '51.0,-1.7', ?)`,
   ).run(seed.id, `loc-${seed.id}`, seed.foodbankId ?? SALISBURY, seed.name, seed.slug, seed.address === undefined ? "The Hollows" : seed.address, seed.postcode === undefined ? "SP2 0HR" : seed.postcode, DJANGO_NOW);
 }
 
 function seedDonationPoint(seed: { id: number; name: string; slug: string; address?: string; postcode?: string; foodbankId?: number }): void {
   db.prepare(
-    `INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng, is_closed, in_store_only, modified)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'England', '51.0,-1.7', 0, 0, ?)`,
+    `INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng, in_store_only, modified)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'England', '51.0,-1.7', 0, ?)`,
   ).run(seed.id, `dp-${seed.id}`, seed.foodbankId ?? SALISBURY, seed.name, seed.slug, seed.address ?? "Southampton Road", seed.postcode ?? "SP1 2LB", DJANGO_NOW);
 }
 

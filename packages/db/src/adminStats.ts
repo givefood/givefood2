@@ -99,11 +99,6 @@ export interface EditStats {
 
 // gfadmin/views.py:2389-2422 edit_stats(). Eight COUNT queries plus two
 // ORDER BY ... LIMIT 1 lookups collapse into four statements in one batch.
-// No `is_closed` filter anywhere -- Django counts open and closed food
-// banks, locations and donation points alike, and this page is "how big is
-// the data estate", not "how much is live". Deliberate parity (unlike
-// adminDashboardStats.ts, which does filter is_closed for the dashboard's
-// edit-age numbers).
 export async function getEditStats(session: Session): Promise<EditStats> {
   const results = await session.batch([
     session.prepare(

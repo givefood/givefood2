@@ -8,7 +8,7 @@ import { adminPageContext } from "./pageContext";
 // at all: it builds a five-key config object, JSON-encodes it, and the
 // browser's MapLibre fetches the data itself from the PUBLIC
 // /needs/geo.json feed this Worker already serves (index.ts:178 ->
-// routes/wfbn/geojson.ts). ~8,700 point features: every open food bank,
+// routes/wfbn/geojson.ts). ~8,700 point features: every food bank,
 // location and donation point.
 //
 // `url("wfbn:geojson")` rather than urlForLocale(): gfadmin is mounted

@@ -120,7 +120,6 @@ export const FOODBANK_FIELDS: readonly AdminFieldSpec[] = [
   { name: "locations_url", label: "Locations URL", kind: "url", required: false },
   { name: "contacts_url", label: "Contacts URL", kind: "url", required: false },
   { name: "address_is_administrative", label: "Is the main address just used for administrative purposes?", kind: "checkbox", required: false },
-  { name: "is_closed", label: "Is closed", kind: "checkbox", required: false },
   { name: "is_school", label: "Is school", kind: "checkbox", required: false },
 ] as const;
 

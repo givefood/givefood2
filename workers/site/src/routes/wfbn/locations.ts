@@ -27,7 +27,7 @@ import { CHARITY_DETAIL_COUNTRIES, fullNameLocaleAware } from "@givefood/models"
 //   foodbanklocation l LEFT JOIN foodbank f ON f.id = l.foodbank_id`
 //   (migration 0019_drop_foodbank_cache.sql:68) -- a LEFT join to a PRIMARY
 //   KEY, so exactly one output row per input row, none dropped and none
-//   duplicated. Neither side filters is_closed. Same rows.
+//   duplicated. Same rows.
 //
 //   THE PREDICATE. It is now the SAME SQL TEXT on both sides, not a JS
 //   translation of it: `has_boundary` is `(boundary_geojson IS NOT NULL AND

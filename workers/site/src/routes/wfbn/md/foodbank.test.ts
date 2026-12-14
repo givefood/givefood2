@@ -83,7 +83,8 @@ import type { AppEnv } from "../../../types";
 //   - networkUrl returning null instead of false; fullNameFoodbank losing its
 //     DONT_APPEND_FOOD_BANK check; nonEmptyLines splitting on /\r?\n/ -- 1 each
 //   - getFoodbankBySlug gaining `published = 1`; either candidate scan losing
-//     `is_closed = 0`; a genuinely second D1 session opened -- 1 each
+//     a row filter it has since dropped; a genuinely second D1 session
+//     opened -- 1 each
 //
 // ONE MUTANT SURVIVED AND THE FILE WAS STRENGTHENED FOR IT: feeding the
 // template's sentinel gate the STRIPPED text instead of the raw column. The
@@ -198,7 +199,6 @@ interface FoodbankSeed {
   secondaryPhoneNumber?: string | null;
   facebookPage?: string | null;
   charityName?: string | null;
-  isClosed?: 0 | 1;
   latestNeedId?: number | null;
 }
 
@@ -207,9 +207,9 @@ function seedFoodbank(s: FoodbankSeed): void {
     `INSERT INTO foodbank (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng,
        latitude, longitude, delivery_address, network, charity_number, charity_just_foodbank,
        charity_name, facebook_page, contact_email, phone_number, secondary_phone_number, url,
-       shopping_list_url, address_is_administrative, is_closed,
+       shopping_list_url, address_is_administrative,
        days_between_needs, latest_need_id, created, modified)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?, ?, ?, ?, ?, ?, 0, ?, 14, ?,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, ?, ?, ?, ?, ?, ?, ?, 0, 14, ?,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
@@ -232,7 +232,6 @@ function seedFoodbank(s: FoodbankSeed): void {
     s.secondaryPhoneNumber ?? null,
     s.url ?? `https://${s.slug}.invalid/`,
     `https://${s.slug}.invalid/list/`,
-    s.isClosed ?? 0,
     s.latestNeedId ?? null,
   );
 }
@@ -249,13 +248,13 @@ function seedNeed(o: { id: number; foodbankId: number; changeText: string; exces
   ).run(o.id, String(o.id).padStart(32, "b"), o.foodbankId, o.changeText, o.excess ?? null);
 }
 
-function seedLocation(o: { id: number; foodbankId: number; name: string; slug: string; lat: number; lng: number; isClosed?: 0 | 1 }): void {
+function seedLocation(o: { id: number; foodbankId: number; name: string; slug: string; lat: number; lng: number }): void {
   db.prepare(
     `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country,
-       lat_lng, latitude, longitude, is_closed, modified)
-     VALUES (?, ?, ?, ?, ?, '1 Side Street', 'SP1 1AA', 'England', ?, ?, ?, ?,
+       lat_lng, latitude, longitude, modified)
+     VALUES (?, ?, ?, ?, ?, '1 Side Street', 'SP1 1AA', 'England', ?, ?, ?,
        '2020-01-01 00:00:00.000000')`,
-  ).run(o.id, String(o.id).padStart(32, "e"), o.foodbankId, o.name, o.slug, `${o.lat},${o.lng}`, o.lat, o.lng, o.isClosed ?? 0);
+  ).run(o.id, String(o.id).padStart(32, "e"), o.foodbankId, o.name, o.slug, `${o.lat},${o.lng}`, o.lat, o.lng);
 }
 
 // THE FIXTURE IS BOTH TESTS AT ONCE. Ids 1-5 and every location carry real
@@ -286,16 +285,6 @@ function seedLocation(o: { id: number; foodbankId: number; name: string; slug: s
 //   fb   9 salvation-army  85.163410
 //   fb  11 crlf-town       98.997622
 //
-// And two rows that MUST NEVER APPEAR, both sited ~13 metres from Salisbury so
-// they would rank second and third if the is_closed filters stopped working:
-//
-//   fb   4 closed-bank     is_closed = 1
-//   loc 103 closed-outreach is_closed = 1
-//
-// (fb 10 closed-town is closed too, and sits at 92.080516 mi -- between
-// salvation-army and crlf-town, so its absence from the list is an omission in
-// the MIDDLE of a sequence rather than a missing tail.)
-//
 // What each food bank turns on or off on the INDEX page:
 //
 //   1  salisbury       the full one -- a need list with a blank line in it, an
@@ -311,7 +300,6 @@ function seedLocation(o: { id: number; foodbankId: number; name: string; slug: s
 //   7  truro           change_text "Nothing", network "Independent"
 //   8  fb-town         change_text "Facebook", with a facebook_page
 //   9  salvation-army  a DONT_APPEND_FOOD_BANK name, and no network at all
-//  10  closed-town     is_closed = 1
 //  11  crlf-town       need and excess text with Windows line endings, and a
 //                      network value outside FOODBANK_NETWORK_CHOICES
 function seed(): void {
@@ -343,14 +331,6 @@ function seed(): void {
   seedFoodbank({ id: 3, slug: "andover", name: "Andover", lat: 51.2113, lng: -1.4871, latestNeedId: 103 });
   seedNeed({ id: 103, foodbankId: 3, changeText: "Rice" });
 
-  // Closed, and sited about thirteen metres from Salisbury -- so it is the
-  // second nearest thing in the fixture and would head the nearby list if
-  // `is_closed = 0` ever fell out of getOpenFoodbankCoordinates. It keeps a
-  // page of its own (Django's get_object_or_404 does not filter is_closed),
-  // which is what the closed-subject nearby test below is about.
-  seedFoodbank({ id: 4, slug: "closed-bank", name: "Closed Bank", lat: 51.0689, lng: -1.7946, isClosed: 1, latestNeedId: 104 });
-  seedNeed({ id: 104, foodbankId: 4, changeText: "Nothing" });
-
   seedFoodbank({ id: 5, slug: "shaftesbury", name: "Shaftesbury", lat: 51.0057, lng: -2.1968, latestNeedId: 105 });
   seedNeed({ id: 105, foodbankId: 5, changeText: "Pasta" });
 
@@ -379,15 +359,11 @@ function seed(): void {
   seedFoodbank({ id: 9, slug: "salvation-army", name: "Salvation Army", lat: 52.3, lng: -1.7945, latestNeedId: 109 });
   seedNeed({ id: 109, foodbankId: 9, changeText: "Soup" });
 
-  seedFoodbank({ id: 10, slug: "closed-town", name: "Closed Town", lat: 52.4, lng: -1.7945, isClosed: 1, latestNeedId: 110 });
-  seedNeed({ id: 110, foodbankId: 10, changeText: "Cereal" });
-
   seedFoodbank({ id: 11, slug: "crlf-town", name: "Crlf Town", lat: 52.5, lng: -1.7945, network: "Trussell Trust", latestNeedId: 111 });
   seedNeed({ id: 111, foodbankId: 11, changeText: "Beans\r\n\r\nRice\r\n", excess: "Squash\r\nCoffee" });
 
   seedLocation({ id: 101, foodbankId: 1, name: "Harnham Centre", slug: "harnham", lat: 51.0688, lng: -1.7945 });
   seedLocation({ id: 102, foodbankId: 2, name: "Bemerton Pantry", slug: "bemerton", lat: 51.075, lng: -1.81 });
-  seedLocation({ id: 103, foodbankId: 2, name: "Closed Outreach", slug: "closed-outreach", lat: 51.0689, lng: -1.7946, isClosed: 1 });
   seedLocation({ id: 104, foodbankId: 3, name: "Downton Hub", slug: "downton", lat: 51.0, lng: -1.75 });
   seedLocation({ id: 105, foodbankId: 5, name: "Tisbury Store", slug: "tisbury", lat: 51.062, lng: -2.076 });
 
@@ -1068,29 +1044,6 @@ describe("mdFoodbankNearby -- the list, which is the whole page", () => {
     );
   });
 
-  // THE ROWS THAT ARE NOT THERE, which is the only kind of assertion that can
-  // fail when a filter stops filtering. Both closed rows sit about thirteen
-  // metres from Salisbury, so if `WHERE is_closed = 0` fell out of either
-  // coordinate scan they would be second and third in the list above -- and
-  // this site sending someone to a food bank that has shut is the worst single
-  // thing it can do. Seeding them far away instead would have made this test
-  // pass against a scan with no filter at all.
-  //
-  // closed-town is the third: it is 92.1 miles out, between salvation-army and
-  // crlf-town, so a lost filter shows up as an inserted line in the MIDDLE of
-  // the sequence rather than only at the top.
-  it("excludes closed food banks and closed locations even when they are the nearest things there are", async () => {
-    const rows = await nearbyRows("/md/needs/at/salisbury/nearby/");
-
-    expect(rows.join("\n")).not.toContain("Closed Bank");
-    expect(rows.join("\n")).not.toContain("Closed Outreach");
-    expect(rows.join("\n")).not.toContain("Closed Town");
-    // And the closed pair really are nearer than everything that IS listed --
-    // otherwise the negatives above would hold for a filter that never ran.
-    expect(rows[0]).toBe("- [Harnham Centre](/md/needs/at/salisbury/harnham/) (Salisbury) - 0.0mi away");
-    expect(rows).toHaveLength(12);
-  });
-
   // skip_first=True, the whole reason md_foodbank_nearby calls find_locations
   // with a third argument. Salisbury is at distance zero from itself and is
   // dropped; its own location, on the very same spot, is NOT -- only index 0
@@ -1106,33 +1059,9 @@ describe("mdFoodbankNearby -- the list, which is the whole page", () => {
     expect(rows[0]).toBe("- [Harnham Centre](/md/needs/at/salisbury/harnham/) (Salisbury) - 0.0mi away");
   });
 
-  // SUSPECT, PINNED AS-IS, AND IT IS PARITY RATHER THAN A PORT DEFECT.
-  // skip_first drops index 0 of the ranking on the assumption that index 0 is
-  // the food bank whose page this is. For a CLOSED food bank that assumption
-  // is false: the candidate scans filter is_closed = 0, so the subject is not
-  // in the ranking at all and the item dropped is a real, open neighbour.
-  //
-  // Closed Bank sits thirteen metres from Salisbury, so Salisbury is genuinely
-  // its nearest neighbour -- and is exactly what disappears from its page.
-  // Django does the same: find_locations() filters is_closed=False on both
-  // querysets and then slices [1:], while md_foodbank_nearby's
-  // get_object_or_404 does not filter is_closed. Closed food banks keep their
-  // pages indefinitely, so this is a live state, not a hypothetical.
-  it("SUSPECT: a closed food bank's nearby page silently drops a real neighbour instead of itself", async () => {
-    const rows = await nearbyRows("/md/needs/at/closed-bank/nearby/");
-
-    // Salisbury is the nearest open thing to Closed Bank, and it is gone.
-    expect(rows.some((row) => row.includes("(/md/needs/at/salisbury/)"))).toBe(false);
-    // Its co-located location, one place further down the ranking, survives --
-    // which is what makes the omission look like a rendering quirk rather than
-    // a missing row.
-    expect(rows[0]).toBe("- [Harnham Centre](/md/needs/at/salisbury/harnham/) (Salisbury) - 0.0mi away");
-    expect(rows).toHaveLength(12);
-  });
-
   // The window is TWENTY items after the skip, not nineteen: Django writes it
   // as `first_item = 1; quantity = quantity + 1` then `[first_item:quantity]`,
-  // so the window SHIFTS by one rather than shrinking. Fifteen extra open food
+  // so the window SHIFTS by one rather than shrinking. Fifteen extra food
   // banks strung out due north at 0.01 degrees (~0.69 miles) apart must
   // therefore yield exactly twenty rows -- and the last of them is the
   // twenty-FIRST nearest candidate overall, because Salisbury itself took the
@@ -1262,15 +1191,15 @@ describe("mdFoodbankNearby -- the list, which is the whole page", () => {
   // with no need row has a perfectly good nearby page -- provided it is not
   // also somebody's listed neighbour or somebody's parent.
   //
-  // closed-bank is the fixture row that shows this cleanly: closed, so it is
-  // filtered out of both candidate scans, and childless, so no location drags
-  // it into the parent read either.
+  // A food bank seeded here, in Orkney, shows this cleanly: it heads its own
+  // ranking and is skipped, and it is childless, so no location drags it into
+  // the parent read either.
   it("renders fine for a subject with no need row, because this page never reads one", async () => {
-    db.prepare("UPDATE foodbank SET latest_need_id = NULL WHERE slug = 'closed-bank'").run();
+    seedFoodbank({ id: 12, slug: "kirkwall", name: "Kirkwall", lat: 58.98, lng: -2.96 });
 
-    const res = await get("/md/needs/at/closed-bank/nearby/");
+    const res = await get("/md/needs/at/kirkwall/nearby/");
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain("- [Harnham Centre](/md/needs/at/salisbury/harnham/) (Salisbury) - 0.0mi away");
+    expect(await res.text()).toContain("- [Harnham Centre](/md/needs/at/salisbury/harnham/) (Salisbury) - ");
   });
 
   // SUSPECT, PINNED AS-IS. Nothing validates lat_lng. A value with no comma in
@@ -1291,8 +1220,9 @@ describe("mdFoodbankNearby -- the list, which is the whole page", () => {
   // so the sequence is a property of V8's TimSort on this exact input and
   // would change under a Node upgrade without the behaviour under test
   // changing at all. What IS asserted is everything that stays true
-  // regardless: the NaN mileages, the set of rows, the surviving is_closed
-  // filters, and that the order is not the correct one.
+  // regardless: the NaN mileages, that every row is a distinct candidate, and
+  // that the order is not the correct one. WHICH candidate skip_first drops
+  // rests on that same unpinned order, so it need not be the food bank itself.
   it("SUSPECT: a lat_lng with no comma yields an unranked list of NaNs, still stamped cacheable", async () => {
     const ranked = await nearbyRows("/md/needs/at/salisbury/nearby/");
 
@@ -1306,17 +1236,15 @@ describe("mdFoodbankNearby -- the list, which is the whole page", () => {
 
     const rows = (await res.text()).split("\n").filter((line) => line.startsWith("- "));
     expect(rows.every((row) => row.endsWith(" - NaNmi away"))).toBe(true);
-    // Twelve rows out of thirteen open candidates: the slice still drops
-    // exactly one, and the closed rows are still excluded -- the is_closed
-    // filters run in SQL and are untouched by a junk origin.
+    // Twelve rows out of thirteen candidates: the slice still drops exactly one.
     expect(rows).toHaveLength(12);
-    expect(rows.join("\n")).not.toContain("Closed Bank");
-    expect(rows.join("\n")).not.toContain("Closed Outreach");
-    // The same rows as the good page, in a different order. Compared on the
-    // link targets and sorted, so this says "the set is intact" without
-    // pretending the sequence is meaningful.
+    // Twelve distinct rows, every one of them a real candidate -- the good
+    // page's twelve plus Salisbury itself -- compared on the link targets, in
+    // no meaningful order.
     const href = (row: string) => /\((\/md[^)]*)\)/.exec(row)![1]!;
-    expect(rows.map(href).sort()).toEqual(ranked.map(href).sort());
+    const candidates = [...ranked.map(href), "/md/needs/at/salisbury/"];
+    expect(new Set(rows.map(href)).size).toBe(12);
+    expect(rows.map(href).every((target) => candidates.includes(target))).toBe(true);
     expect(rows.map(href)).not.toEqual(ranked.map(href));
   });
 });
@@ -1398,8 +1326,8 @@ describe("mdFoodbankNearby -- the envelope, and the route that nearly is not one
     expect(prepared.map((p) => [p.sql, p.params])).toEqual([
       ["SELECT * FROM foodbank_full WHERE slug = ?", ["salisbury"]],
       ["SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)", ["salisbury"]],
-      ["SELECT id, latitude, longitude FROM foodbank WHERE is_closed = 0", []],
-      ["SELECT id, latitude, longitude FROM foodbanklocation WHERE is_closed = 0", []],
+      ["SELECT id, latitude, longitude FROM foodbank", []],
+      ["SELECT id, latitude, longitude FROM foodbanklocation", []],
       ["SELECT * FROM foodbank_full WHERE id IN (?, ?, ?, ?, ?, ?, ?, ?)", [2, 3, 5, 6, 7, 8, 9, 11]],
       // ...and their needs, issued WITH that read rather than after it
       // (github #53): the binds are the food bank ids and a subquery finds

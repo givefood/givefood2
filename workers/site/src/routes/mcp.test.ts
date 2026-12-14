@@ -26,18 +26,11 @@ import { INSTRUCTIONS, MCP_TOOLS } from "./mcp";
 //      newer unpublished need sits beside every published one. Every such
 //      column is seeded with a "PRIVATE" canary and every response body this
 //      file sees is checked for it (the CANARY block, and afterAll).
-//   2. NOBODY IS SENT TO A CLOSED FOOD BANK. The coordinate scans filter
-//      is_closed on the place only, so an open location or donation point
-//      under a closed food bank is a real candidate (production had 1 such
-//      donation point on 2026-11-28). The closed food bank here sits nearer
-//      SE1 7PB than anything else, with an open location and an open donation
-//      point nearer still, so a dropped filter puts it FIRST, not somewhere
-//      an assertion might miss it.
-//   3. SAME ANSWER AS THE WEBSITE. The parity blocks run findLocations /
+//   2. SAME ANSWER AS THE WEBSITE. The parity blocks run findLocations /
 //      findLocationsByCategory / findDonationpoints / countMostRequestedItems
 //      against the same database and compare -- run, not reasoned
 //      (TESTING.md).
-//   4. NO THIRD-PARTY CALLS. globalThis.fetch is stubbed to record and throw
+//   3. NO THIRD-PARTY CALLS. globalThis.fetch is stubbed to record and throw
 //      for the whole file; afterEach asserts it was never reached, so a
 //      geocoder call swallowed by some try/catch still fails the test.
 //
@@ -53,20 +46,18 @@ import { INSTRUCTIONS, MCP_TOOLS } from "./mcp";
 // MUTATION-TESTED (TESTING.md's convention). routes/mcp.ts was copied to the
 // scratchpad, never edited in place, and this file was run against it through
 // a vitest alias, one break at a time. All 48 mutants of the first version
-// were caught. They include: dropping the closed-parent filter from each
-// search; get_food_bank keeping closed locations or donation points, or giving
-// needs or reading lists for a closed food bank; spreading a food bank,
+// were caught. They include: spreading a food bank,
 // location or need row into a result; swapping two sentinels; `found` from
 // last_need; sorting or not trimming `needed`; publishing not_needed beside a
 // sentinel; letting a full postcode fall back to places; dropping the sector
 // fallback, the UK check or the 40-character cap; not skipping NULL lat_lng;
-// ignoring the county; dropping other_matches or approximate; no over-fetch;
-// a different limit clamp; unrounded distances; a location linking to its
+// ignoring the county; dropping other_matches or approximate; a different
+// limit clamp; unrounded distances; a location linking to its
 // food bank's page; losing administrative_address; an unnormalised company
 // match; raw blank notes; open_now off the real clock; England's bank holidays
 // for every country; no parent-phone fallback; a charity link outside the four
 // countries; a 60-item cap or a capped total; get_food_bank's exact name not
-// preferred; closed food banks matched by name; blank items kept; the
+// preferred; blank items kept; the
 // Trussell filter ignored; days unchecked; the place or name lookups run one
 // after another instead of together; and a session that bypasses dbSession.
 // The second version's behaviour was mutated the same way: 49 mutants of
@@ -312,7 +303,6 @@ function seedFoodbank(id: number, slug: string, name: string, lat: number, lng: 
     url: `https://${slug}.example/`,
     shopping_list_url: `https://${slug}.example/list/`,
     address_is_administrative: 0,
-    is_closed: 0,
     days_between_needs: 14,
     latest_need_id: null,
     last_need: null,
@@ -383,7 +373,6 @@ function seedLocation(id: number, foodbankId: number, slug: string, name: string
     lat_lng: `${lat},${lng}`,
     latitude: lat,
     longitude: lng,
-    is_closed: 0,
     is_donation_point: 0,
     phone_number: null,
     email: null,
@@ -418,7 +407,6 @@ function seedDonationPoint(id: number, foodbankId: number, slug: string, name: s
     lat_lng: `${lat},${lng}`,
     latitude: lat,
     longitude: lng,
-    is_closed: 0,
     in_store_only: 0,
     phone_number: null,
     url: null,
@@ -452,10 +440,6 @@ function seedPostcode(id: number, pcn: string, latLng: string, county: string): 
 
 // SE1 7PB, the point most searches here are made from.
 const SE17PB = { lat: 51.4986, lng: -0.1123 };
-
-// The closed food bank's slug, and the slugs of the two open places under it
-// that the coordinate scans DO return.
-const CLOSED_SLUGS = ["closedfb", "closedfb-centre", "closedfb-tesco"];
 
 const LAMBETH_NEED = "Tinned Tomatoes\n\nUHT Milk\n   Pasta  \n\n\nTea Bags";
 
@@ -496,9 +480,6 @@ function seed(): void {
   // Open, a donation point, no phone or email of its own: both fall back to
   // the parent's.
   seedLocation(11, 1, "lambeth-centre", "Lambeth Centre", 51.496, -0.11, { is_donation_point: 1 });
-  // Closed, and right on top of SE1 7PB: first in every list if the scan's
-  // is_closed filter goes.
-  seedLocation(12, 1, "lambeth-old-hall", "Lambeth Old Hall", 51.4987, -0.1124, { is_closed: 1, is_donation_point: 1 });
   seedDonationPoint(21, 1, "sainsburys-kennington", "Sainsbury's Kennington", 51.489, -0.105, {
     company: "Sainsbury's",
     company_slug: "sainsburys",
@@ -509,7 +490,6 @@ function seed(): void {
     // Whitespace-only: must publish as null (API 2's github #85 rule).
     notes: "   \n  ",
   });
-  seedDonationPoint(22, 1, "tesco-old-kent", "Tesco Old Kent", 51.4986, -0.1125, { is_closed: 1, company: "Tesco" });
   seedDonationPoint(23, 2, "tesco-vauxhall", "Tesco Vauxhall", 51.486, -0.123, {
     company: "Tesco",
     company_slug: "tesco",
@@ -523,13 +503,6 @@ function seed(): void {
   seedFoodbankWithNeed(3, "nothingfb", "Nothing Town", 51.49, -0.13, "Nothing", {}, { excess_change_text: "Rice" });
   seedFoodbankWithNeed(4, "unknownfb", "Unknown Town", 51.51, -0.12, "Unknown", {}, { excess_change_text: "Rice" });
   seedFoodbankWithNeed(5, "facebookfb", "Facebook Town", 51.485, -0.1, "Facebook", { facebook_page: "FacebookTownFB" }, { excess_change_text: "Rice" });
-
-  // CLOSED, nearer SE1 7PB than anything open, with a categorised need, an
-  // open location (a donation point) and an open donation point nearer still.
-  seedFoodbankWithNeed(6, "closedfb", "Closed Town", 51.4985, -0.1121, "Tinned Tomatoes\nCoffee", { is_closed: 1 });
-  seedChangeLine(106, "Tinned Tomatoes", "Tinned Tomatoes");
-  seedLocation(13, 6, "closedfb-centre", "Closed Town Centre", 51.4985, -0.1122, { is_donation_point: 1 });
-  seedDonationPoint(24, 6, "closedfb-tesco", "Tesco Closed Town", 51.4986, -0.1122, { company: "Tesco" });
 
   // Two names that share a word, for the ambiguous-name path, ~10 km out.
   seedFoodbankWithNeed(7, "newham-north", "Newham North", 51.545, 0.03, "Chopped tomatoes\nRice", { network: "IFAN" });
@@ -571,7 +544,7 @@ function seed(): void {
   });
 
   // --- Truro: one food bank with more places than any cap -------------------
-  // 60 open donation points (production's max is 75) and 25 open locations.
+  // 60 donation points (production's max is 75) and 25 locations.
   seedFoodbankWithNeed(18, "truro", "Truro", 50.2632, -5.051, "Pasta");
   for (let i = 0; i < 60; i++) {
     seedDonationPoint(1000 + i, 18, `truro-dp-${i}`, `Truro Donation Point ${String(i).padStart(2, "0")}`, 50.2632 + 0.001 * (i + 1), -5.051);
@@ -1168,13 +1141,8 @@ describe("near", () => {
 // PARITY WITH THE WEBSITE'S OWN SEARCHES -- run, not reasoned
 // ===========================================================================
 
-// The website's answer with the closed-parent places removed (the one
-// deliberate difference, routes/mcp.ts's point 1), asked for generously so the
-// expectation never depends on routes/mcp.ts's own over-fetch arithmetic.
-function closedFoodbankSlugs(): Set<string> {
-  return new Set((db.prepare("SELECT slug FROM foodbank WHERE is_closed = 1").all() as Array<{ slug: string }>).map((r) => r.slug));
-}
-
+// The website's answer, asked for the same limit: the tools publish the
+// website's own searches, with no filtering of their own.
 describe("parity: find_food_banks vs findLocations (the /needs/ page)", () => {
   it.each([
     ["SE1 7PB", SE17PB, 10],
@@ -1183,8 +1151,7 @@ describe("parity: find_food_banks vs findLocations (the /needs/ page)", () => {
     ["50.2632,-5.051", { lat: 50.2632, lng: -5.051 }, 20],
   ])("near %s, limit %d: same places, same order, distance = round1(distance_mi)", async (q, point, limit) => {
     const r = await ok("find_food_banks", { near: q, limit });
-    const closed = closedFoodbankSlugs();
-    const site = (await findLocations(directSession(), point.lat, point.lng, 100)).filter((x) => !closed.has(x.foodbank_slug)).slice(0, limit);
+    const site = await findLocations(directSession(), point.lat, point.lng, limit);
     expect(r.data.places.length).toBe(site.length);
     expect(
       r.data.places.map((p: any) => [p.type, p.food_bank, p.name, p.distance_miles, p.phone, p.email]),
@@ -1201,26 +1168,6 @@ describe("parity: find_food_banks vs findLocations (the /needs/ page)", () => {
     expect(r.data.places.map((p: any) => p.url)).toEqual(
       site.map((s) => (s.type === "organisation" ? `${ORIGIN}/needs/at/${s.foodbank_slug}/` : `${ORIGIN}/needs/at/${s.foodbank_slug}/${s.slug}/`)),
     );
-  });
-
-  // Point 2 of the header. Asserted on the WEBSITE's answer too, so this test
-  // fails loudly if the seed ever stops putting the closed food bank's places
-  // first -- which is what makes the MCP assertion mean something.
-  it("the closed food bank's open location leads the site's list and is absent from the tool's", async () => {
-    // The food bank row itself is filtered by its own scan (is_closed = 0 on
-    // foodbank); its open location is not, and on the website it comes first.
-    const site = await findLocations(directSession(), SE17PB.lat, SE17PB.lng, 3);
-    expect(site.map((s) => [s.type, s.slug, s.foodbank_slug])).toEqual([
-      ["location", "closedfb-centre", "closedfb"],
-      ["organisation", "lambeth", "lambeth"],
-      ["location", "lambeth-centre", "lambeth"],
-    ]);
-    const r = await ok("find_food_banks", { near: "SE1 7PB", limit: 20 });
-    expect(r.text).not.toContain("closedfb");
-    expect(r.text).not.toContain("Closed Town");
-    // And the closed location under an OPEN food bank never got as far as
-    // either list (the scan's own is_closed filter).
-    expect(r.text).not.toContain("lambeth-old-hall");
   });
 });
 
@@ -1240,16 +1187,13 @@ describe("parity: find_food_banks with item vs findLocationsByCategory", () => {
   it("same places and order, including the 20 km cut", async () => {
     const r = await ok("find_food_banks", { near: "SE1 7PB", item: "tinned tomatoes", limit: 20 });
     expect(r.data.item).toBe("Tinned Tomatoes");
-    const closed = closedFoodbankSlugs();
-    const site = (await findLocationsByCategory(directSession(), SE17PB.lat, SE17PB.lng, "Tinned Tomatoes", 100)).filter(
-      (x) => !closed.has(x.foodbank_slug),
-    );
+    const site = await findLocationsByCategory(directSession(), SE17PB.lat, SE17PB.lng, "Tinned Tomatoes", 20);
     expect(r.data.places.map((p: any) => [p.food_bank, p.name, p.distance_miles])).toEqual(
       site.map((s) => [s.foodbank_slug, s.type === "organisation" ? `${s.foodbank_name} Foodbank` : s.name, round1(s.distance_mi)]),
     );
     // What that list is: lambeth (and its centre) and newham-north. St
-    // Albans needs Tinned Tomatoes too but is ~33 km away; closedfb is
-    // closed; southwark has no need at all.
+    // Albans needs Tinned Tomatoes too but is ~33 km away; southwark has no
+    // need at all.
     expect(new Set(r.data.places.map((p: any) => p.food_bank))).toEqual(new Set(["lambeth", "newham-north"]));
     expect(r.data.search_url).toBe(`${ORIGIN}/needs/?lat_lng=51.4986,-0.1123&item=Tinned%20Tomatoes`);
   });
@@ -1279,19 +1223,10 @@ describe("parity: find_donation_points vs findDonationpoints (the /needs/ donati
     ["50.2632,-5.051", { lat: 50.2632, lng: -5.051 }, 20],
   ])("near %s, limit %d: same places, same order, same distances", async (q, point, limit) => {
     const r = await ok("find_donation_points", { near: q, limit });
-    const closed = closedFoodbankSlugs();
-    const site = (await findDonationpoints(directSession(), point.lat, point.lng, 100)).filter((x) => !closed.has(x.foodbank_slug)).slice(0, limit);
+    const site = await findDonationpoints(directSession(), point.lat, point.lng, limit);
     expect(r.data.places.map((p: any) => [p.type, p.food_bank, p.name, p.distance_miles])).toEqual(
       site.map((s) => [s.type === "donationpoint" ? "donation_point" : "location", s.foodbank_slug, s.name, round1(s.distance_mi)]),
     );
-  });
-
-  it("the closed food bank's open donation point and location lead the site's list and are absent from the tool's", async () => {
-    const site = await findDonationpoints(directSession(), SE17PB.lat, SE17PB.lng, 2);
-    expect(site.map((s) => s.foodbank_slug)).toEqual(["closedfb", "closedfb"]);
-    const r = await ok("find_donation_points", { near: "SE1 7PB", limit: 20 });
-    for (const slug of CLOSED_SLUGS) expect(r.text).not.toContain(slug);
-    expect(r.text).not.toContain("tesco-old-kent");
   });
 });
 
@@ -1324,7 +1259,7 @@ describe("needs", () => {
     expect(await needsOf(slug)).toEqual({ status, needed: [], not_needed: [], found: "2026-12-01" });
   });
 
-  // An open food bank with no published need is ordinary admin state (github
+  // A food bank with no published need is ordinary admin state (github
   // #13), and must not throw.
   it("no published need is unknown with found null", async () => {
     expect(await needsOf("southwark")).toEqual({ status: "unknown", needed: [], not_needed: [], found: null });
@@ -1337,36 +1272,6 @@ describe("needs", () => {
     }
     const d = await ok("find_donation_points", { near: "SE1 7PB" });
     expect(d.data.food_banks.lambeth.needs).toEqual(await needsOf("lambeth"));
-  });
-});
-
-// ===========================================================================
-// CLOSED FOOD BANKS
-// ===========================================================================
-
-describe("closed", () => {
-  it("get_food_bank on a closed food bank: closed, no needs, empty lists, no list reads", async () => {
-    const r = await ok("get_food_bank", { food_bank: "closedfb" });
-    expect(r.data).toMatchObject({
-      slug: "closedfb",
-      closed: true,
-      needs: null,
-      locations: [],
-      locations_total: 0,
-      donation_points: [],
-      donation_points_total: 0,
-    });
-    expect(r.text).not.toContain("Tinned Tomatoes");
-    expect(r.statements.some((s) => s.includes("foodbanklocation_full"))).toBe(false);
-  });
-
-  // The site lists closed children unmarked; the tool must not.
-  it("get_food_bank leaves closed locations and donation points out of lists and totals", async () => {
-    const r = await ok("get_food_bank", { food_bank: "lambeth" });
-    expect(r.data.locations.map((l: any) => l.name)).toEqual(["Lambeth Centre"]);
-    expect(r.data.locations_total).toBe(1);
-    expect(r.data.donation_points.map((d: any) => d.name)).toEqual(["Sainsbury's Kennington"]);
-    expect(r.data.donation_points_total).toBe(1);
   });
 });
 
@@ -1439,20 +1344,19 @@ describe("get_food_bank resolution", () => {
     const r = await call("get_food_bank", { food_bank: "Atlantis" });
     expect(r.isError).toBe(true);
     expect(r.message).toBe(
-      'No open food bank found for "Atlantis". It may be spelled differently, have been renamed or have closed. Use find_food_banks with a postcode or town to find the food banks there.',
+      'No food bank found for "Atlantis". It may be spelled differently, have been renamed or have closed. Use find_food_banks with a postcode or town to find the food banks there.',
     );
   });
 
   // The website applies slug redirects BEFORE the slug itself
   // (middleware/slugRedirect.ts), so a renamed food bank whose old row is
-  // still there -- closed -- leads to its successor. Looking the slug up
-  // first would hand the model the closed predecessor instead.
-  it("a redirect wins over a closed food bank still holding the old slug", async () => {
-    seedFoodbank(40, "lambeth-was", "Lambeth Was", 51.5, -0.11, { is_closed: 1 });
+  // still there leads to its successor. Looking the slug up first would hand
+  // the model the predecessor instead.
+  it("a redirect wins over a food bank still holding the old slug", async () => {
+    seedFoodbank(40, "lambeth-was", "Lambeth Was", 51.5, -0.11);
     insert("slugredirect", { id: 2, old_slug: "lambeth-was", new_slug: "lambeth", created: CREATED, modified: CREATED });
     const r = await ok("get_food_bank", { food_bank: "lambeth-was" });
     expect(r.data.slug).toBe("lambeth");
-    expect(r.data.closed).toBe(false);
     expect(r.data.redirected_from).toBe("lambeth-was");
   });
 
@@ -1486,7 +1390,7 @@ describe("get_food_bank resolution", () => {
     insert("slugredirect", { id: 3, old_slug: "loop-y", new_slug: "loop-x", created: CREATED, modified: CREATED });
     const r = await call("get_food_bank", { food_bank: "loop-x" });
     expect(r.isError).toBe(true);
-    expect(r.message).toMatch(/^No open food bank found for "loop-x"\./);
+    expect(r.message).toMatch(/^No food bank found for "loop-x"\./);
   });
 
   // A redirect whose target has no food bank (deleted since) falls back to
@@ -1496,13 +1400,6 @@ describe("get_food_bank resolution", () => {
     const r = await ok("get_food_bank", { food_bank: "southwark" });
     expect(r.data.slug).toBe("southwark");
     expect(r.data).not.toHaveProperty("redirected_from");
-  });
-
-  // A closed food bank is only reachable by its slug: the name search runs
-  // over open food banks, so a closed one cannot be "matched by name".
-  it("a closed food bank is not matched by name", async () => {
-    const r = await call("get_food_bank", { food_bank: "Closed Town Foodbank" });
-    expect(r.isError).toBe(true);
   });
 });
 
@@ -1694,7 +1591,6 @@ describe("shaping", () => {
       slug: "lambeth",
       name: "Lambeth Foodbank",
       alt_name: "Banc Bwyd Lambeth",
-      closed: false,
       url: `${ORIGIN}/needs/at/lambeth/`,
       website: "https://lambeth.example/?ref=givefood.org.uk",
       shopping_list_url: "https://lambeth.example/list/",
@@ -1842,10 +1738,9 @@ describe("get_most_requested_items", () => {
     const r = await ok("get_most_requested_items", {});
     expect(r.data.days).toBe(30);
     expect(r.data.network).toBe("all");
-    // lambeth, the three sentinels, closedfb (the page does not filter closed
-    // food banks either), newham-north, glasgow-ne, truro. Not stalbans (1
-    // November) and not the food banks with no need.
-    expect(r.data.food_banks_counted).toBe(8);
+    // lambeth, the three sentinels, newham-north, glasgow-ne, truro. Not
+    // stalbans (1 November) and not the food banks with no need.
+    expect(r.data.food_banks_counted).toBe(7);
     // Lambeth's list says "   Pasta  " and Truro's "Pasta": two raw rows of
     // 1 on the page, ONE item of 2 here -- not two rows that both read
     // "Pasta", which a model would read as a duplicate or add up wrongly.
@@ -1853,24 +1748,23 @@ describe("get_most_requested_items", () => {
     expect(counted.itemsSorted.filter((i) => i.item.trim() === "Pasta")).toHaveLength(2);
     expect(counted.itemsSorted.some((i) => i.item.trim() === "")).toBe(true);
     expect(r.data.items.filter((i: { item: string }) => i.item === "Pasta")).toEqual([{ item: "Pasta", food_banks: 2 }]);
-    expect(r.data.items.slice(0, 2)).toEqual(
-      expect.arrayContaining([
-        { item: "Tinned Tomatoes", food_banks: 2 },
-        { item: "Pasta", food_banks: 2 },
-      ]),
-    );
+    // Pasta is the only item on two lists; everything else is on one.
+    expect(r.data.items[0]).toEqual({ item: "Pasta", food_banks: 2 });
+    expect(r.data.items.slice(1).every((i: { food_banks: number }) => i.food_banks === 1)).toBe(true);
     expect(r.data.items.some((i: { item: string }) => i.item.trim() === "" || i.item !== i.item.trim())).toBe(false);
     expect(r.text).not.toContain("Sugar");
     const sixty = await ok("get_most_requested_items", { days: 60 });
     expect(sixty.data.items).toContainEqual({ item: "Sugar", food_banks: 1 });
-    expect(sixty.data.items[0]).toEqual({ item: "Tinned Tomatoes", food_banks: 3 });
+    // St Albans' Tinned Tomatoes joins Lambeth's at 60 days, level with Pasta
+    // and ahead of it on the tie (first seen).
+    expect(sixty.data.items[0]).toEqual({ item: "Tinned Tomatoes", food_banks: 2 });
     const limited = await ok("get_most_requested_items", { limit: 2 });
     expect(limited.data.items).toHaveLength(2);
   });
 
   // The sort comes AFTER the merge: three whitespace variants of "Rice" are
-  // three rows of 1 on the page, below Tinned Tomatoes' 2, but one item of 3
-  // -- the most requested -- here. Sorting before merging would leave it
+  // three rows of 1 on the page, level with every other row and seen last,
+  // but one item of 3 -- the most requested -- here. Sorting before merging would leave it
   // wherever its first variant happened to fall.
   it("merged items are sorted by their merged count", async () => {
     seedFoodbankWithNeed(60, "rice-a", "Rice A", 53, -2, "  Rice");
@@ -1878,7 +1772,7 @@ describe("get_most_requested_items", () => {
     const r = await ok("get_most_requested_items", {});
     expect(r.data.items[0]).toEqual({ item: "Rice", food_banks: 3 });
     const counted = await countMostRequestedItems(directSession(), 30, false, NOW);
-    expect(Math.max(...counted.itemsSorted.filter((i) => i.item.trim() !== "").map((i) => i.count))).toBe(2);
+    expect(Math.max(...counted.itemsSorted.filter((i) => i.item.trim() !== "").map((i) => i.count))).toBe(1);
     expect(counted.itemsSorted.filter((i) => i.item.trim() === "Rice").map((i) => i.count)).toEqual([1, 1, 1]);
   });
 
@@ -1914,7 +1808,6 @@ describe("canary", () => {
       ["get_food_bank", { food_bank: "lambeth-old" }],
       ["get_food_bank", { food_bank: "Lambeth Foodbank" }],
       ["get_food_bank", { food_bank: "https://www.givefood.org.uk/needs/at/lambeth/" }],
-      ["get_food_bank", { food_bank: "closedfb" }],
       ["get_food_bank", { food_bank: "southwark" }],
       ["get_most_requested_items", { days: 365 }],
       ["get_most_requested_items", { network: "Trussell" }],
@@ -1975,10 +1868,9 @@ describe("bounds", () => {
     // get_food_bank reads the redirect map on every call (redirects come
     // before the slug, as on the website), in the SAME wave as the direct
     // slug lookup: one more statement and D1 call than a slug-only lookup,
-    // but no extra wait. By name, the open-names list is a wave of its own
+    // but no extra wait. By name, the names list is a wave of its own
     // after that one.
     ["get_food_bank by slug", "get_food_bank", { food_bank: "lambeth" }, 5, 3, 2],
-    ["get_food_bank, closed", "get_food_bank", { food_bank: "closedfb" }, 3, 2, 1],
     ["get_food_bank by old slug", "get_food_bank", { food_bank: "lambeth-old" }, 7, 4, 3],
     ["get_food_bank by name", "get_food_bank", { food_bank: "Lambeth Foodbank" }, 6, 4, 4],
     ["get_most_requested_items", "get_most_requested_items", {}, 1, 1, 1],

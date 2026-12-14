@@ -178,16 +178,14 @@ function mapNeedRowsById(rows: readonly unknown[]): Map<number, FoodbankChangeRo
 // this join) would also match a food bank whose *past* need had this
 // category but whose current one doesn't. Joining on
 // `foodbank.latest_need_id = foodbankchangeline.need_id` restricts to
-// only each food bank's live need, and `is_closed = 0` mirrors
-// find_locations_by_category's own `Foodbank.objects.filter(is_closed=False, ...)`
-// on the same queryset. Only ever 2 bound params (category, the literal
+// only each food bank's live need. Only ever 2 bound params (category, the literal
 // 'need') -- no per-id IN() list, so no D1 bound-parameter ceiling to hit.
 export async function getFoodbankIdsByCategory(session: Session, category: string): Promise<number[]> {
   const result = await session
     .prepare(
       `SELECT DISTINCT foodbank.id AS foodbank_id
        FROM foodbankchangeline
-       JOIN foodbank ON foodbank.latest_need_id = foodbankchangeline.need_id AND foodbank.is_closed = 0
+       JOIN foodbank ON foodbank.latest_need_id = foodbankchangeline.need_id
        WHERE foodbankchangeline.category = ? AND foodbankchangeline.type = 'need'`,
     )
     .bind(category)

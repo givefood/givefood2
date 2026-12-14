@@ -82,7 +82,7 @@ CREATE TABLE foodbank (
   uuid TEXT NOT NULL,
   name TEXT NOT NULL, slug TEXT NOT NULL,
   postcode TEXT NOT NULL, country TEXT NOT NULL,
-  network TEXT, is_closed INTEGER NOT NULL
+  network TEXT
 );
 CREATE UNIQUE INDEX foodbank_slug_uniq ON foodbank(slug);
 CREATE TABLE foodbankchange (
@@ -173,7 +173,7 @@ afterEach(() => {
 });
 
 function seedFoodbank(id: number, name: string, slug: string, postcode: string, network: string | null): void {
-  db.prepare("INSERT INTO foodbank (id, uuid, name, slug, postcode, country, network, is_closed) VALUES (?, ?, ?, ?, ?, 'England', ?, 0)").run(
+  db.prepare("INSERT INTO foodbank (id, uuid, name, slug, postcode, country, network) VALUES (?, ?, ?, ?, ?, 'England', ?)").run(
     id,
     `uuid-${slug}`,
     name,
@@ -914,7 +914,7 @@ describe("the SELECT/EXPLAIN guard", () => {
   // diagnostic query" PLAN.md:12216 names as the thing being lost with psql,
   // and this guard refuses all of them. Current behaviour, pinned.
   it("refuses a read-only CTE (suspect: WITH ... SELECT cannot write, and is the shape of a real diagnostic query)", async () => {
-    await expectRefused("WITH open AS (SELECT * FROM foodbank WHERE is_closed = 0) SELECT count(*) FROM open");
+    await expectRefused("WITH open AS (SELECT * FROM foodbank WHERE country = 'England') SELECT count(*) FROM open");
   });
 
   // A semicolon inside a string literal is not statement-stacking, but the
@@ -1037,11 +1037,11 @@ describe("SELECT input", () => {
   // caught here rather than in whichever later test happens to notice a row
   // count.
   it("runs the plan first, then the admin's query wrapped in a bound LIMIT", async () => {
-    const { sql } = await runQuery("SELECT name FROM foodbank WHERE is_closed = 0");
+    const { sql } = await runQuery("SELECT name FROM foodbank WHERE country = 'England'");
 
     expect(sql).toEqual([
-      "EXPLAIN QUERY PLAN SELECT name FROM foodbank WHERE is_closed = 0",
-      "SELECT * FROM (SELECT name FROM foodbank WHERE is_closed = 0) LIMIT ?",
+      "EXPLAIN QUERY PLAN SELECT name FROM foodbank WHERE country = 'England'",
+      "SELECT * FROM (SELECT name FROM foodbank WHERE country = 'England') LIMIT ?",
     ]);
     // The cap is a placeholder in the text, so it cannot be the string 500.
     expect(sql[1]).not.toContain("500");
@@ -1060,11 +1060,11 @@ describe("SELECT input", () => {
   // 501 and not 500, because the 501st row is the ONLY evidence there was
   // more to come; the plan carries no bound values at all.
   it("binds exactly one row more than the cap, and binds nothing to the plan", async () => {
-    const { executed } = await runQuery("SELECT name FROM foodbank WHERE is_closed = 0");
+    const { executed } = await runQuery("SELECT name FROM foodbank WHERE country = 'England'");
 
     expect(executed).toEqual([
-      { sql: "EXPLAIN QUERY PLAN SELECT name FROM foodbank WHERE is_closed = 0", params: [] },
-      { sql: "SELECT * FROM (SELECT name FROM foodbank WHERE is_closed = 0) LIMIT ?", params: [501] },
+      { sql: "EXPLAIN QUERY PLAN SELECT name FROM foodbank WHERE country = 'England'", params: [] },
+      { sql: "SELECT * FROM (SELECT name FROM foodbank WHERE country = 'England') LIMIT ?", params: [501] },
     ]);
   });
 

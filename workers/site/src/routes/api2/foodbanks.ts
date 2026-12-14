@@ -104,7 +104,9 @@ api2FoodbanksApp.get("/foodbanks/", async (c) => {
       email: foodbank.contact_email,
       address: fullAddressUnconditional(foodbank.address, foodbank.postcode),
       postcode: foodbank.postcode,
-      closed: foodbank.is_closed,
+      // Always false: a food bank that stops running is deleted, not marked
+      // closed. Kept so API consumers that read it keep working.
+      closed: false,
       country: foodbank.country,
       lat_lng: foodbank.lat_lng,
       network: foodbank.network,
@@ -191,14 +193,12 @@ api2FoodbanksApp.get("/foodbank/:slug/", async (c) => {
   const { foodbank, openCoordinates } = await getFoodbankBySlugWithOpenCoordinates(session, slug, !isGeojson);
   if (!foodbank) return c.notFound();
 
-  // Foodbank.nearby() = find_foodbanks(self.lat_lng, 10, True): ALL open
-  // food banks (this one included, if open), ranked by haversine from
+  // Foodbank.nearby() = find_foodbanks(self.lat_lng, 10, True): ALL
+  // food banks (this one included), ranked by haversine from
   // THIS food bank's own lat_lng using v1's radius (R_PYTHON, not
   // R_EARTHDISTANCE -- verified against foodbank.py:305), then
   // skip_first=True drops index 0 (presumed to be this food bank itself
-  // at distance 0). If this food bank is closed it is absent from the
-  // candidate set and skip_first instead drops the true nearest other
-  // food bank -- a frozen quirk, not special-cased away.
+  // at distance 0).
   // WP 2.5 perf: rank against the cheap id+coordinate candidate set (a
   // covering-index scan over ~1000 rows), not the full open-foodbank
   // row set -- full rows for only the 10 survivors are fetched below.
@@ -351,7 +351,7 @@ api2FoodbanksApp.get("/foodbank/:slug/", async (c) => {
       // the public" note. A boolean, never null -- the column is NULL on 519
       // production rows, which `{% if foodbank.is_school %}` treats as false.
       is_school: foodbank.is_school === true,
-      closed: foodbank.is_closed,
+      closed: false, // always false, see the list endpoint above
       // No top-level "country" here -- frozen bug B9: the detail endpoint
       // omits it even though the list endpoint includes it. Do not add it.
       lat_lng: foodbank.lat_lng,

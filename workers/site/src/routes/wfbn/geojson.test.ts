@@ -143,7 +143,6 @@ interface FoodbankSeed {
   name: string;
   latLng: string;
   constituencyId: number | null;
-  isClosed?: 0 | 1;
   address?: string;
   postcode?: string;
   deliveryAddress?: string | null;
@@ -159,8 +158,8 @@ function seedFoodbank(s: FoodbankSeed): void {
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng,
        delivery_address, delivery_lat_lng, network, charity_just_foodbank, contact_email, url,
-       shopping_list_url, parliamentary_constituency_id, address_is_administrative, is_closed, days_between_needs, created, modified)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'England', ?, ?, ?, 'Trussell Trust', 0, ?, ?, ?, ?, 0, ?, 14,
+       shopping_list_url, parliamentary_constituency_id, address_is_administrative, days_between_needs, created, modified)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'England', ?, ?, ?, 'Trussell Trust', 0, ?, ?, ?, ?, 0, 14,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
@@ -177,7 +176,6 @@ function seedFoodbank(s: FoodbankSeed): void {
     `https://${s.slug}.invalid/`,
     `https://${s.slug}.invalid/list/`,
     s.constituencyId,
-    s.isClosed ?? 0,
   );
 }
 
@@ -195,13 +193,12 @@ function seedLocation(o: {
   address?: string | null;
   postcode?: string | null;
   latLng: string;
-  isClosed?: 0 | 1;
   boundary?: string | null;
 }): void {
   db.prepare(
     `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country,
-       lat_lng, parliamentary_constituency_id, is_closed, boundary_geojson, modified)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'England', ?, ?, ?, ?, '2020-01-01 00:00:00.000000')`,
+       lat_lng, parliamentary_constituency_id, boundary_geojson, modified)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'England', ?, ?, ?, '2020-01-01 00:00:00.000000')`,
   ).run(
     o.id,
     String(o.id).padStart(32, "e"),
@@ -212,7 +209,6 @@ function seedLocation(o: {
     o.postcode ?? null,
     o.latLng,
     o.constituencyId,
-    o.isClosed ?? 0,
     o.boundary ?? null,
   );
 }
@@ -226,12 +222,11 @@ function seedDonationPoint(o: {
   address: string;
   postcode: string;
   latLng: string;
-  isClosed?: 0 | 1;
 }): void {
   db.prepare(
     `INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode, country,
-       lat_lng, parliamentary_constituency_id, is_closed, in_store_only, modified)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'England', ?, ?, ?, 0, '2020-01-01 00:00:00.000000')`,
+       lat_lng, parliamentary_constituency_id, in_store_only, modified)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'England', ?, ?, 0, '2020-01-01 00:00:00.000000')`,
   ).run(
     o.id,
     String(o.id).padStart(32, "d"),
@@ -242,7 +237,6 @@ function seedDonationPoint(o: {
     o.postcode,
     o.latLng,
     o.constituencyId,
-    o.isClosed ?? 0,
   );
 }
 
@@ -278,33 +272,24 @@ const STORED_CONSTITUENCY_BOUNDARY =
 //   41 salisbury  has a stored boundary  (the "b" feature, and ensure_ascii)
 //   42 bath       boundary NULL          (the skip-the-feature branch)
 //
-// Food banks -- note that no two of the six slugs below are reused as a
+// Food banks -- note that no two of the slugs below are reused as a
 // location or donation point slug, so a handler that swapped :slug and
 // :locslug cannot accidentally still resolve:
-//   1 salisbury    "Salisbury"    pc 41  open    7-dp coordinates + a delivery address
-//   2 bath         "Bath"         pc 42  open    whole-number coordinates, no delivery
-//   3 closed-town  "Closed Town"  pc 41  CLOSED  (excluded from the all-items and
-//                                                 constituency feeds, INCLUDED when
-//                                                 asked for by its own slug -- Django's
-//                                                 slug branch has no is_closed filter)
+//   1 salisbury    "Salisbury"    pc 41  7-dp coordinates + a delivery address
+//   2 bath         "Bath"         pc 42  whole-number coordinates, no delivery
 //
 // Locations:
-//   11 amesbury     fb 1  pc 41  open    address + postcode
-//   12 wilton       fb 1  pc 41  CLOSED  (excluded from all-items/constituency,
-//                                         INCLUDED in its food bank's own feed)
-//   13 downton      fb 1  pc 41  open    HAS a stored boundary polygon
-//   14 widcombe     fb 2  pc 42  open    address NULL, postcode only
-//   15 crossborder  fb 1  pc 42  open    parent food bank is in 41, the ROW is in 42
-//   16 st-thomas    fb 1  pc 41  open    NAME AND SLUG SORT DIFFERENTLY -- see below
-//   17 annexe       fb 3  pc 41  open    an OPEN location of the CLOSED food bank
+//   11 amesbury     fb 1  pc 41  address + postcode
+//   13 downton      fb 1  pc 41  HAS a stored boundary polygon
+//   14 widcombe     fb 2  pc 42  address NULL, postcode only
+//   15 crossborder  fb 1  pc 42  parent food bank is in 41, the ROW is in 42
+//   16 st-thomas    fb 1  pc 41  NAME AND SLUG SORT DIFFERENTLY -- see below
 //
 // Donation points:
-//   21 tesco-extra    fb 1  pc 41  open
-//   22 boarded-up     fb 1  pc 41  CLOSED  (as location 12: excluded from the
-//                                           aggregate feeds, kept in its own)
-//   23 aldi-central   fb 1  pc 41  open
-//   24 waitrose-bath  fb 2  pc 42  open
-//   25 iceland        fb 1  pc 41  open    NAME AND SLUG SORT DIFFERENTLY
+//   21 tesco-extra    fb 1  pc 41
+//   23 aldi-central   fb 1  pc 41
+//   24 waitrose-bath  fb 2  pc 42
+//   25 iceland        fb 1  pc 41  NAME AND SLUG SORT DIFFERENTLY
 //
 // THE LAST TWO EXIST TO MAKE ORDERING VISIBLE AT ALL. Slugs are normally
 // slugify(name), so name order and slug order agree and every ordering rule in
@@ -339,10 +324,8 @@ function seed(): void {
   // Whole numbers: Python's repr() prints 51.0, JSON.stringify prints 51, and
   // the UK straddles the 0 meridian so this is not a contrived case.
   seedFoodbank({ id: 2, slug: "bath", name: "Bath", latLng: "51.0,-2.0", constituencyId: 42, address: "2 Milsom Street", postcode: "BA1 1DN" });
-  seedFoodbank({ id: 3, slug: "closed-town", name: "Closed Town", latLng: "52.5,-1.5", constituencyId: 41, isClosed: 1 });
 
   seedLocation({ id: 11, foodbankId: 1, name: "Amesbury Centre", slug: "amesbury", constituencyId: 41, address: "2 Low Street", postcode: "SP4 7HQ", latLng: "51.1662,-1.7827" });
-  seedLocation({ id: 12, foodbankId: 1, name: "Wilton Centre", slug: "wilton", constituencyId: 41, address: "3 Mid Street", postcode: "SP2 0RS", latLng: "51.08,-1.86", isClosed: 1 });
   seedLocation({
     id: 13,
     foodbankId: 1,
@@ -358,16 +341,11 @@ function seed(): void {
   seedLocation({ id: 15, foodbankId: 1, name: "Crossborder Centre", slug: "crossborder", constituencyId: 42, address: "6 Border Road", postcode: "BA3 5AA", latLng: "51.2,-2.0" });
   // Renamed, slug kept: sorts FOURTH by slug and FIRST by name.
   seedLocation({ id: 16, foodbankId: 1, name: "Alderbury Room", slug: "st-thomas", constituencyId: 41, address: "11 Bell Street", postcode: "SP1 6VV", latLng: "51.09,-1.8" });
-  // An OPEN location of the CLOSED food bank 3: every one of these feeds
-  // filters locations on the LOCATION's own is_closed and never on its food
-  // bank's, so this row is on the map while its parent is not.
-  seedLocation({ id: 17, foodbankId: 3, name: "Closed Town Annexe", slug: "annexe", constituencyId: 41, address: "13 Mill Lane", postcode: "SP1 8XX", latLng: "52.51,-1.51" });
 
   seedDonationPoint({ id: 21, foodbankId: 1, name: "Tesco Extra", slug: "tesco-extra", constituencyId: 41, address: "7 Retail Park", postcode: "SP1 3SL", latLng: "51.07,-1.79" });
-  seedDonationPoint({ id: 22, foodbankId: 1, name: "Boarded Up", slug: "boarded-up", constituencyId: 41, address: "8 Empty Row", postcode: "SP1 4TT", latLng: "51.06,-1.78", isClosed: 1 });
   seedDonationPoint({ id: 23, foodbankId: 1, name: "Aldi Central", slug: "aldi-central", constituencyId: 41, address: "9 Market Place", postcode: "SP1 5UU", latLng: "51.05,-1.77" });
   seedDonationPoint({ id: 24, foodbankId: 2, name: "Waitrose Bath", slug: "waitrose-bath", constituencyId: 42, address: "10 Queen Square", postcode: "BA1 2HA", latLng: "51.38,-2.36" });
-  // Renamed, slug kept: sorts THIRD by slug and LAST by name.
+  // Renamed, slug kept: sorts SECOND by slug and LAST by name.
   seedDonationPoint({ id: 25, foodbankId: 1, name: "The Food Warehouse", slug: "iceland", constituencyId: 41, address: "12 Southampton Road", postcode: "SP1 7WW", latLng: "51.04,-1.76" });
 }
 
@@ -475,16 +453,16 @@ describe("wfbnGeojson -- the response envelope", () => {
     await get("/needs/geo.json");
 
     const [foodbanksSql, locationsSql, donationPointsSql] = sqlOf();
-    expect(foodbanksSql).toBe("SELECT * FROM foodbank_full WHERE is_closed = 0");
+    expect(foodbanksSql).toBe("SELECT * FROM foodbank_full");
 
-    expect(locationsSql).toContain("FROM foodbanklocation_full WHERE is_closed = 0");
+    expect(locationsSql).toMatch(/FROM foodbanklocation_full$/);
     expect(locationsSql).toContain("AS has_boundary");
     expect(locationsSql).not.toContain("SELECT *");
     // The blob is named ONLY inside the has_boundary expression -- it is not
     // also selected as a column, which is the whole saving.
     expect(locationsSql).not.toMatch(/boundary_geojson\s*,/);
 
-    expect(donationPointsSql).toContain("FROM foodbankdonationpoint_full WHERE is_closed = 0");
+    expect(donationPointsSql).toMatch(/FROM foodbankdonationpoint_full$/);
     expect(donationPointsSql).not.toContain("SELECT *");
   });
 
@@ -523,11 +501,7 @@ describe("wfbnGeojson -- the body", () => {
   //   * "Crossborder Centre" is a location of food bank 1, so its "foodbank"
   //     property is the RAW name "Salisbury" while the food bank feature's own
   //     "name" is full_name()'s "Salisbury Foodbank"
-  //   * closed rows (Closed Town, Wilton Centre, Boarded Up) are all absent
-  //   * "Closed Town Annexe" IS here, though its food bank is not: the filter
-  //     is `FoodbankLocation.objects.filter(is_closed=False)` on the location's
-  //     own flag, never on the parent's (views.py:246)
-  it("renders every open food bank, location and donation point in Django's json.dumps formatting", async () => {
+  it("renders every food bank, location and donation point in Django's json.dumps formatting", async () => {
     expect(await getBody("/needs/geo.json")).toBe(
       '{"type": "FeatureCollection", "features": [' +
         '{"type": "Feature", "geometry": {"type": "Point", "coordinates": [-1.7946, 51.0688]}, ' +
@@ -546,8 +520,6 @@ describe("wfbnGeojson -- the body", () => {
         '"properties": {"type": "l", "name": "Crossborder Centre", "foodbank": "Salisbury", "url": "/needs/at/salisbury/crossborder/"}}, ' +
         '{"type": "Feature", "geometry": {"type": "Point", "coordinates": [-1.8, 51.09]}, ' +
         '"properties": {"type": "l", "name": "Alderbury Room", "foodbank": "Salisbury", "url": "/needs/at/salisbury/st-thomas/"}}, ' +
-        '{"type": "Feature", "geometry": {"type": "Point", "coordinates": [-1.51, 52.51]}, ' +
-        '"properties": {"type": "l", "name": "Closed Town Annexe", "foodbank": "Closed Town", "url": "/needs/at/closed-town/annexe/"}}, ' +
         '{"type": "Feature", "geometry": {"type": "Point", "coordinates": [-1.79, 51.07]}, ' +
         '"properties": {"type": "d", "name": "Tesco Extra", "foodbank": "Salisbury", "url": "/needs/at/salisbury/donationpoint/tesco-extra/"}}, ' +
         '{"type": "Feature", "geometry": {"type": "Point", "coordinates": [-1.77, 51.05]}, ' +
@@ -557,37 +529,6 @@ describe("wfbnGeojson -- the body", () => {
         '{"type": "Feature", "geometry": {"type": "Point", "coordinates": [-1.76, 51.04]}, ' +
         '"properties": {"type": "d", "name": "The Food Warehouse", "foodbank": "Salisbury", "url": "/needs/at/salisbury/donationpoint/iceland/"}}]}',
     );
-  });
-
-  // The closed rows, stated as their own rule because a fixture of only open
-  // rows passes whether the three `is_closed = 0` clauses survived or not.
-  // The names list is asserted positively first: `not.toContain` alone is also
-  // satisfied by a build that emitted no features at all, and an empty
-  // FeatureCollection is a legitimate response shape for this module.
-  it("drops the closed food bank, the closed location and the closed donation point", async () => {
-    const names = featureNames(await getBody("/needs/geo.json"));
-
-    expect(names).toHaveLength(13);
-    expect(names).toContain("Salisbury Foodbank");
-    expect(names).not.toContain("Closed Town Foodbank");
-    expect(names).not.toContain("Wilton Centre");
-    expect(names).not.toContain("Boarded Up");
-  });
-
-  // ...AND CLOSEDNESS DOES NOT CASCADE. Django filters each of the three
-  // querysets on its OWN is_closed (views.py:245-247) and never joins to the
-  // parent, so a closed food bank's still-open outreach centre stays on the
-  // national map, linking to a page that says the food bank has closed.
-  // Whether that is intended in Django is not recorded anywhere I can find --
-  // what IS certain is that it is the current behaviour on both sides, and
-  // that "fixing" it here (a join on the food bank's is_closed) would delete
-  // live pins. Pinned as parity, so the divergence has to be deliberate.
-  it("keeps an open location of a closed food bank, because the filter never cascades", async () => {
-    const names = featureNames(await getBody("/needs/geo.json"));
-
-    expect(names).toContain("Closed Town Annexe");
-    expect(names).not.toContain("Closed Town Foodbank");
-    expect(await getBody("/needs/geo.json")).toContain('"foodbank": "Closed Town", "url": "/needs/at/closed-town/annexe/"');
   });
 
   // SUSPECTED BUG, pinned rather than fixed, and only visible against a real
@@ -643,14 +584,14 @@ describe("wfbnGeojson -- the body", () => {
     expect(await getBody("/needs/geo.json")).not.toContain("/en/needs/");
   });
 
-  // A site with nothing open is an EMPTY FeatureCollection, not a 404 and not
-  // a 500: buildGeojsonResponse reserves null for the "no such thing" cases,
-  // and this scope has none. The map page would render fine and simply have no
-  // pins on it.
-  it("returns an empty feature list, not a 404, when nothing is open", async () => {
-    db.prepare("UPDATE foodbank SET is_closed = 1").run();
-    db.prepare("UPDATE foodbanklocation SET is_closed = 1").run();
-    db.prepare("UPDATE foodbankdonationpoint SET is_closed = 1").run();
+  // A site with nothing on it is an EMPTY FeatureCollection, not a 404 and
+  // not a 500: buildGeojsonResponse reserves null for the "no such thing"
+  // cases, and this scope has none. The map page would render fine and simply
+  // have no pins on it.
+  it("returns an empty feature list, not a 404, when there is nothing to map", async () => {
+    db.prepare("DELETE FROM foodbankdonationpoint").run();
+    db.prepare("DELETE FROM foodbanklocation").run();
+    db.prepare("DELETE FROM foodbank").run();
 
     const res = await get("/needs/geo.json");
 
@@ -755,36 +696,6 @@ describe("wfbnFoodbankGeojson -- the body", () => {
     expect(await getBody("/needs/geo.json")).toContain('"coordinates": [-1.7946, 51.0688]');
   });
 
-  // CLOSED ROWS BELONG ON THEIR OWN FOOD BANK'S MAP, and this is not an
-  // oversight in the port: views.py:237-239's slug branch filters by
-  // foodbank__slug ALONE, with no is_closed=False anywhere, unlike the
-  // parlcon branch immediately below it (241-243), which has one on all three.
-  // A "harmonising" is_closed = 0 added to either query here would silently
-  // delete pins from a live map.
-  it("keeps closed locations and closed donation points, matching Django's unfiltered slug branch", async () => {
-    const names = featureNames(await getBody("/needs/at/salisbury/geo.json"));
-
-    expect(names).toContain("Wilton Centre");
-    expect(names).toContain("Boarded Up");
-    // ...and the same two rows are absent from the aggregate feed, so this is
-    // the query's own rule and not a fixture in which nothing is closed.
-    const allItems = featureNames(await getBody("/needs/geo.json"));
-    expect(allItems).not.toContain("Wilton Centre");
-    expect(allItems).not.toContain("Boarded Up");
-  });
-
-  // Same rule one level up: Foodbank.objects.filter(slug = slug) has no
-  // is_closed filter either, so a closed food bank still has a working map
-  // page. It is excluded from the all-items feed by contrast, which is what
-  // makes this a rule rather than an artefact.
-  it("serves a closed food bank's own feed while leaving it out of the aggregate", async () => {
-    const res = await get("/needs/at/closed-town/geo.json");
-
-    expect(res.status).toBe(200);
-    expect(featureNames(await res.text())).toEqual(["Closed Town Foodbank", "Closed Town Annexe"]);
-    expect(featureNames(await getBody("/needs/geo.json"))).not.toContain("Closed Town Foodbank");
-  });
-
   // TWO ORDERINGS, ONE FIXTURE, AND THEY DISAGREE. Donation points are sorted
   // by NAME in JS (getDonationPointsByFoodbankId): this view builds its own
   // unordered queryset, but four live per-food-bank responses came back in
@@ -807,16 +718,14 @@ describe("wfbnFoodbankGeojson -- the body", () => {
     expect(names).toEqual([
       "Salisbury Foodbank",
       "Salisbury Foodbank Delivery Address",
-      // slug order: amesbury, crossborder, downton, st-thomas, wilton
+      // slug order: amesbury, crossborder, downton, st-thomas
       "Amesbury Centre",
       "Crossborder Centre",
       "Downton Hall",
       "Alderbury Room",
-      "Wilton Centre",
-      // name order: Aldi Central, Boarded Up, Tesco Extra, The Food Warehouse
-      // (slug order would have put "The Food Warehouse"/iceland third)
+      // name order: Aldi Central, Tesco Extra, The Food Warehouse
+      // (slug order would have put "The Food Warehouse"/iceland second)
       "Aldi Central",
-      "Boarded Up",
       "Tesco Extra",
       "The Food Warehouse",
     ]);
@@ -920,16 +829,6 @@ describe("wfbnFoodbankLocationGeojson", () => {
     expect(await res.text()).not.toContain("FeatureCollection");
   });
 
-  // views.py:229's queryset has no is_closed filter, same as the slug
-  // branch: a closed outreach centre's own page still renders, and its map
-  // still has to have a pin on it.
-  it("still serves a closed location's own feed", async () => {
-    const res = await get("/needs/at/salisbury/wilton/geo.json");
-
-    expect(res.status).toBe(200);
-    expect(featureNames(await res.text())).toEqual(["Wilton Centre"]);
-  });
-
   // The polygon branch on the one-location scope: `includeBoundary` is true
   // for everything except the all-items and country feeds, so this feed is a
   // single "lb" Feature with no Point in it at all -- which is exactly what
@@ -1005,9 +904,6 @@ describe("wfbnConstituencyGeojson", () => {
         '{"type": "Feature", "geometry": {"type": "Point", "coordinates": [-1.8, 51.09]}, ' +
         '"properties": {"type": "l", "name": "Alderbury Room", "foodbank": "Salisbury", ' +
         '"address": "11 Bell Street\\r\\nSP1 6VV", "url": "/needs/at/salisbury/st-thomas/"}}, ' +
-        '{"type": "Feature", "geometry": {"type": "Point", "coordinates": [-1.51, 52.51]}, ' +
-        '"properties": {"type": "l", "name": "Closed Town Annexe", "foodbank": "Closed Town", ' +
-        '"address": "13 Mill Lane\\r\\nSP1 8XX", "url": "/needs/at/closed-town/annexe/"}}, ' +
         '{"type": "Feature", "geometry": {"type": "Point", "coordinates": [-1.79, 51.07]}, ' +
         '"properties": {"type": "d", "name": "Tesco Extra", "foodbank": "Salisbury", ' +
         '"address": "7 Retail Park\\r\\nSP1 3SL", "url": "/needs/at/salisbury/donationpoint/tesco-extra/"}}, ' +
@@ -1020,7 +916,7 @@ describe("wfbnConstituencyGeojson", () => {
     );
   });
 
-  // THE SORT IS THE FOOD BANK SCOPE'S ALONE. The same four donation points,
+  // THE SORT IS THE FOOD BANK SCOPE'S ALONE. The same three donation points,
   // read by constituency instead, come back in the engine's own order with no
   // sortByName anywhere near them -- so "alphabetical" is a property of
   // getDonationPointsByFoodbankId, not of the feature builder, and a sort
@@ -1030,7 +926,7 @@ describe("wfbnConstituencyGeojson", () => {
     const byFoodbank = featureNames(await getBody("/needs/at/salisbury/geo.json"));
 
     expect(byConstituency.slice(-3)).toEqual(["Tesco Extra", "Aldi Central", "The Food Warehouse"]);
-    expect(byFoodbank.slice(-4)).toEqual(["Aldi Central", "Boarded Up", "Tesco Extra", "The Food Warehouse"]);
+    expect(byFoodbank.slice(-3)).toEqual(["Aldi Central", "Tesco Extra", "The Food Warehouse"]);
   });
 
   // The slug is resolved to an id ONCE and the three feeds are read by that
@@ -1039,29 +935,16 @@ describe("wfbnConstituencyGeojson", () => {
   // bindings are asserted: a query bound with the SLUG against an id column
   // matches nothing and returns a boundary with no pins inside it -- a plausible
   // enough map that nobody would report it.
-  it("resolves the slug to an id, then reads all three feeds by that id, excluding closed rows", async () => {
+  it("resolves the slug to an id, then reads all three feeds by that id", async () => {
     await get("/needs/in/constituency/salisbury/geo.json");
 
     expect(sessions).toBe(1);
     expect(prepared.map((p) => [p.sql, p.params])).toEqual([
       ["SELECT * FROM parliamentaryconstituency WHERE slug = ?", ["salisbury"]],
-      ["SELECT * FROM foodbank_full WHERE parliamentary_constituency_id = ? AND is_closed = 0", [41]],
-      ["SELECT * FROM foodbanklocation_full WHERE parliamentary_constituency_id = ? AND is_closed = 0", [41]],
-      ["SELECT * FROM foodbankdonationpoint_full WHERE parliamentary_constituency_id = ? AND is_closed = 0", [41]],
+      ["SELECT * FROM foodbank_full WHERE parliamentary_constituency_id = ?", [41]],
+      ["SELECT * FROM foodbanklocation_full WHERE parliamentary_constituency_id = ?", [41]],
+      ["SELECT * FROM foodbankdonationpoint_full WHERE parliamentary_constituency_id = ?", [41]],
     ]);
-  });
-
-  // views.py:241-243 puts is_closed=False on all three querysets of this
-  // branch -- unlike the slug branch above it, which has none on any of them.
-  // Each closed row is seeded next to an open sibling in the same constituency
-  // so a lost filter shows up as an extra name rather than an empty feed.
-  it("drops closed food banks, locations and donation points", async () => {
-    const names = featureNames(await getBody("/needs/in/constituency/salisbury/geo.json"));
-
-    expect(names).toContain("Salisbury Foodbank");
-    expect(names).not.toContain("Closed Town Foodbank");
-    expect(names).not.toContain("Wilton Centre");
-    expect(names).not.toContain("Boarded Up");
   });
 
   // THE ROW-LEVEL CONSTITUENCY FILTER, stated on its own because it is the
@@ -1133,14 +1016,13 @@ describe("wfbnConstituencyGeojson", () => {
     expect(sqlOf()).toEqual(["SELECT * FROM parliamentaryconstituency WHERE slug = ?"]);
   });
 
-  // A constituency with no open food banks in it is an empty-but-for-the-
-  // boundary feed, not a 404: the outline is exactly what such a page wants to
-  // draw. Salisbury's rows are closed rather than deleted so the constituency
-  // itself still exists.
-  it("returns the boundary alone when the constituency has nothing open in it", async () => {
-    db.prepare("UPDATE foodbank SET is_closed = 1").run();
-    db.prepare("UPDATE foodbanklocation SET is_closed = 1").run();
-    db.prepare("UPDATE foodbankdonationpoint SET is_closed = 1").run();
+  // A constituency with no food banks in it is an empty-but-for-the-boundary
+  // feed, not a 404: the outline is exactly what such a page wants to draw.
+  // The constituency row is its own table, so it outlives the rows deleted here.
+  it("returns the boundary alone when the constituency has nothing in it", async () => {
+    db.prepare("DELETE FROM foodbankdonationpoint").run();
+    db.prepare("DELETE FROM foodbanklocation").run();
+    db.prepare("DELETE FROM foodbank").run();
 
     const body = await getBody("/needs/in/constituency/salisbury/geo.json");
 
@@ -1189,9 +1071,8 @@ describe("wfbnConstituencyGeojson", () => {
 //
 // packages/db (7): the all-items locations query reverted to `SELECT *`;
 // sortByName dropped from getDonationPointsByFoodbankId;
-// getFoodbankLocationBySlugs's two bindings swapped; `AND is_closed = 0` added
-// to the per-food-bank location and donation point queries (the "harmonising"
-// mistake), and removed from the constituency food bank and location queries.
+// getFoodbankLocationBySlugs's two bindings swapped; and four mutants of row
+// filters that have since been removed from the queries altogether.
 // ===========================================================================
 
 describe("the four scopes are actually four different scopes", () => {
@@ -1204,13 +1085,13 @@ describe("the four scopes are actually four different scopes", () => {
     ]);
 
     // The all-items feed spans both food banks and carries no address;
-    // the food bank feed is one food bank's rows INCLUDING the closed ones;
+    // the food bank feed is one food bank's rows, whatever their constituency;
     // the location feed is a single feature;
-    // the constituency feed leads with a boundary and drops the closed rows.
+    // the constituency feed leads with a boundary and holds only its own rows.
     expect(featureNames(all)).toContain("Waitrose Bath");
     expect(featureNames(foodbank)).not.toContain("Waitrose Bath");
-    expect(featureNames(foodbank)).toContain("Wilton Centre");
-    expect(featureNames(constituency)).not.toContain("Wilton Centre");
+    expect(featureNames(foodbank)).toContain("Crossborder Centre");
+    expect(featureNames(constituency)).not.toContain("Crossborder Centre");
     expect(featureNames(location)).toEqual(["Amesbury Centre"]);
     expect(constituency.startsWith('{"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"PCON24CD"')).toBe(true);
     expect(all).not.toContain("address");

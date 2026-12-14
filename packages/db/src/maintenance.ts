@@ -39,8 +39,7 @@ export async function updateDaysBetweenNeeds(session: Session): Promise<void> {
        UPDATE foodbank
           SET days_between_needs = COALESCE(
             (SELECT CAST((CAST(f.elapsed AS INTEGER) + (CAST(f.elapsed AS INTEGER) < f.elapsed)) / 5 AS INTEGER)
-               FROM fifth f WHERE f.foodbank_id = foodbank.id), 0)
-        WHERE is_closed = 0`,
+               FROM fifth f WHERE f.foodbank_id = foodbank.id), 0)`,
     )
     .run();
 }

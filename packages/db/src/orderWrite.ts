@@ -90,29 +90,22 @@ export interface FoodbankOptionRow {
   name: string;
   slug: string;
   country: string;
-  is_closed: number;
 }
 
-// givefood/forms.py:190 -- OrderForm.foodbank's queryset is
-// Foodbank.objects.filter(is_closed=False).order_by('name'). Ordered in JS
+// givefood/forms.py:190 -- OrderForm.foodbank's queryset, every food bank
+// by name. Ordered in JS
 // via sortByName rather than in SQL, per types.ts's collation note (D1's
 // byte-wise default collation reorders mixed-case names against the source
 // Postgres en_US.utf8 ordering).
 export async function getOpenFoodbankOptions(session: Session): Promise<FoodbankOptionRow[]> {
-  const result = await session.prepare("SELECT id, name, slug, country, is_closed FROM foodbank WHERE is_closed = 0").all<FoodbankOptionRow>();
+  const result = await session.prepare("SELECT id, name, slug, country FROM foodbank").all<FoodbankOptionRow>();
   return sortByName(result.results);
 }
 
-// NOT a port -- a fix. Django's queryset above EXCLUDES closed food banks,
-// so opening the edit form for an order whose food bank has since closed
-// renders a <select> that doesn't contain the current selection; the
-// browser then submits the empty option and re-saving silently UNASSIGNS
-// the order (and, via Order.save():102-107, renames it). Fetched
-// separately here and appended to the option list so the existing choice
-// survives a round trip. A *newly chosen* closed food bank is still
-// rejected -- see routes/admin/orderForm.ts's POST validation.
+// One food bank by id: the order form's existence check on a submitted
+// food bank (routes/admin/orderForm.ts's POST validation).
 export async function getFoodbankOptionById(session: Session, id: number): Promise<FoodbankOptionRow | null> {
-  return session.prepare("SELECT id, name, slug, country, is_closed FROM foodbank WHERE id = ?").bind(id).first<FoodbankOptionRow>();
+  return session.prepare("SELECT id, name, slug, country FROM foodbank WHERE id = ?").bind(id).first<FoodbankOptionRow>();
 }
 
 export interface NeedOptionRow {

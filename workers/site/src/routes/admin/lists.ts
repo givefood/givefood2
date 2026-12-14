@@ -196,8 +196,7 @@ function plainDateCell(value: string | null): string {
   return value ? escapeHtml(djangoDate(value, "N j, Y, P")) : "";
 }
 
-// gfadmin/views.py:234-314 foodbanks() -- excludes closed food banks,
-// matching Django. Links each row to the foodbank's own admin detail page
+// gfadmin/views.py:234-314 foodbanks(). Links each row to the foodbank's own admin detail page
 // (WP 6.7), matching Django exactly -- this used to point at the edit
 // form because the detail page didn't exist yet when this list was built
 // (WP 6.5), a now-stale reason since WP 6.7 shipped it.
@@ -221,7 +220,6 @@ export async function adminFoodbanksList(c: Context<AppEnv>): Promise<Response> 
       sortableColumn("Name", "name", current),
       sortableColumn("Postcode", "postcode", current),
       sortableColumn("Country", "country", current),
-      { label: "Closed" },
       sortableColumn("Locations", "no_locations", current),
       sortableColumn("Donation Points", "no_donation_points", current),
       sortableColumn("Network", "network", current),
@@ -237,7 +235,6 @@ export async function adminFoodbanksList(c: Context<AppEnv>): Promise<Response> 
       `<a href="/admin/foodbank/${fb.slug}/">${escapeHtml(fb.name)}</a>`,
       escapeHtml(fb.postcode),
       escapeHtml(fb.country),
-      fb.is_closed ? '<span style="color:red">X</span>' : "",
       String(fb.no_locations),
       String(fb.no_donation_points),
       fb.network ? escapeHtml(fb.network) : "",
@@ -255,16 +252,15 @@ export async function adminFoodbanksList(c: Context<AppEnv>): Promise<Response> 
   });
 }
 
-// gfadmin/views.py:326-337 foodbanks_csv() -- frozen column order: name,
+// gfadmin/views.py:326-337 foodbanks_csv() -- column order: name,
 // postcode, charity_number, country, last_order, last_need, no_locations,
-// network, closed, url, created, modified. ALL food banks (closed
-// included), unlike the list view above.
+// network, url, created, modified.
 export async function adminFoodbanksCsv(c: Context<AppEnv>): Promise<Response> {
   const rows = await getAllFoodbanksForCsv(dbSession(c));
   return csvResponse(
     "foodbanks.csv",
-    ["name", "postcode", "charity_number", "country", "last_order", "last_need", "no_locations", "network", "closed", "url", "created", "modified"],
-    rows.map((fb) => [fb.name, fb.postcode, fb.charity_number, fb.country, fb.last_order, fb.last_need, fb.no_locations, fb.network, fb.is_closed, fb.url, fb.created, fb.modified]),
+    ["name", "postcode", "charity_number", "country", "last_order", "last_need", "no_locations", "network", "url", "created", "modified"],
+    rows.map((fb) => [fb.name, fb.postcode, fb.charity_number, fb.country, fb.last_order, fb.last_need, fb.no_locations, fb.network, fb.url, fb.created, fb.modified]),
   );
 }
 
@@ -313,7 +309,6 @@ export async function adminLocationsList(c: Context<AppEnv>): Promise<Response> 
       { label: "MP ID" },
       { label: "Network" },
       { label: "Country" },
-      { label: "Closed" },
       { label: "Modified" },
       sortableColumn("Edited", "edited", current),
     ],
@@ -326,10 +321,6 @@ export async function adminLocationsList(c: Context<AppEnv>): Promise<Response> 
       loc.mp_parl_id !== null ? String(loc.mp_parl_id) : "",
       escapeHtml(loc.foodbank_network),
       loc.country ? escapeHtml(loc.country) : "",
-      // locations.html:51's bare `{{ location.is_closed }}` on a
-      // BooleanField (givefood/models/foodbank.py:769) -- Django
-      // stringifies the Python bool, so this column reads True/False.
-      loc.is_closed ? "True" : "False",
       plainDateCell(loc.modified),
       plainDateCell(loc.edited),
     ],
@@ -366,7 +357,6 @@ export async function adminDonationPointsList(c: Context<AppEnv>): Promise<Respo
       { label: "Store ID" },
       { label: "Network" },
       { label: "Country" },
-      { label: "Closed" },
       { label: "Modified" },
       sortableColumn("Edited", "edited", current),
     ],
@@ -378,10 +368,6 @@ export async function adminDonationPointsList(c: Context<AppEnv>): Promise<Respo
       dp.store_id ? escapeHtml(dp.store_id) : "",
       escapeHtml(dp.foodbank_network),
       dp.country ? escapeHtml(dp.country) : "",
-      // donationpoints.html:56's bare `{{ donation_point.is_closed }}` on a
-      // BooleanField (givefood/models/foodbank.py:1011) -- True/False, as
-      // Django renders it.
-      dp.is_closed ? "True" : "False",
       plainDateCell(dp.modified),
       plainDateCell(dp.edited),
     ],

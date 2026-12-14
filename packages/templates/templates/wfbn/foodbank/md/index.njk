@@ -1,8 +1,6 @@
 {% autoescape false %}# {{ full_name }}
 
-{% if foodbank.is_closed %}**This food bank is closed.**
-
-{% endif %}{% if foodbank.latest_need_change_text != "Unknown" and foodbank.latest_need_change_text != "Nothing" and foodbank.latest_need_change_text != "Facebook" %}## Items needed
+{% if foodbank.latest_need_change_text != "Unknown" and foodbank.latest_need_change_text != "Nothing" and foodbank.latest_need_change_text != "Facebook" %}## Items needed
 
 {{ foodbank.latest_need_get_change_text }}
 {% if foodbank.latest_need_excess_text %}

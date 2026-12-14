@@ -73,7 +73,7 @@ CREATE TABLE foodbank (
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
-  is_closed INTEGER NOT NULL, is_school INTEGER,
+  is_school INTEGER,
   days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT, last_need TEXT, last_rfi TEXT, last_crawl TEXT,
@@ -102,7 +102,6 @@ CREATE UNIQUE INDEX foodbank_name_uniq   ON foodbank(name);
 CREATE UNIQUE INDEX foodbank_slug_uniq   ON foodbank(slug);
 CREATE INDEX foodbank_modified_idx       ON foodbank(modified);
 CREATE INDEX foodbank_edited_idx         ON foodbank(edited);
-CREATE INDEX foodbank_closed_edited_idx  ON foodbank(is_closed, edited DESC);
 
 CREATE TABLE foodbankhit (
   foodbank_id INTEGER NOT NULL, day TEXT NOT NULL,
@@ -150,17 +149,17 @@ beforeEach(() => {
 // `modified` and `edited` to something NEWER, so a query that reached for
 // the wrong one of the three would come back with an obviously wrong answer
 // rather than the right one by luck.
-function seedFoodbank(opts: { modified: string; created?: string; edited?: string | null; isClosed?: 0 | 1; name?: string }): number {
+function seedFoodbank(opts: { modified: string; created?: string; edited?: string | null; name?: string }): number {
   const id = nextId++;
   const name = opts.name ?? `Food Bank ${id}`;
   db.prepare(
     `INSERT INTO foodbank (
        id, uuid, name, slug, address, postcode, country, lat_lng,
        contact_email, url, shopping_list_url,
-       charity_just_foodbank, address_is_administrative, is_closed,
+       charity_just_foodbank, address_is_administrative,
        days_between_needs,
        created, modified, edited
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, 14, ?, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 14, ?, ?, ?)`,
   ).run(
     id,
     `uuid${id}`,
@@ -173,7 +172,6 @@ function seedFoodbank(opts: { modified: string; created?: string; edited?: strin
     `info@example${id}.org`,
     "https://example.org/",
     "https://example.org/list/",
-    opts.isClosed ?? 0,
     opts.created ?? "2019-01-01 00:00:00.000000",
     opts.modified,
     opts.edited === undefined ? "2099-12-31 23:59:59.999999" : opts.edited,
@@ -261,20 +259,6 @@ describe("getLastModifiedFoodbank", () => {
     await expect(getLastModifiedFoodbank(session)).resolves.toBe("2026-09-05 19:28:08.853000");
   });
 
-  // Django's queryset has no is_closed filter, and /frag/last-updated is a
-  // "when did this site last change" indicator -- closing a food bank IS a
-  // change. Half the queries in this package legitimately carry
-  // `WHERE is_closed = 0`, which makes adding one here a very easy and very
-  // quiet mistake: the fragment would freeze at the last OPEN food bank's
-  // timestamp and drift further behind reality every time a closure was the
-  // most recent edit.
-  it("counts closed food banks", async () => {
-    seedFoodbank({ modified: "2026-09-01 09:00:00.000000", isClosed: 0 });
-    seedFoodbank({ modified: "2026-09-05 19:28:08.853000", isClosed: 1 });
-
-    await expect(getLastModifiedFoodbank(session)).resolves.toBe("2026-09-05 19:28:08.853000");
-  });
-
   // MUTANT KILLED: `FROM foodbank` narrowed to `FROM foodbank WHERE edited
   // IS NOT NULL`. Until this test existed that mutant SURVIVED the whole
   // file, because seedFoodbank() hands every other row a non-null `edited`
@@ -297,15 +281,15 @@ describe("getLastModifiedFoodbank", () => {
   });
 
   // THE WHOLE "ADDED A WHERE CLAUSE" FAMILY, IN ONE TEST. Everything above
-  // catches a predicate on a column the fixture VARIES -- modified, edited,
-  // is_closed. It cannot catch a predicate on a column every seeded row
+  // catches a predicate on a column the fixture VARIES -- modified and
+  // edited. It cannot catch a predicate on a column every seeded row
   // holds the same value for: mutants adding `WHERE country = 'England'`,
   // `WHERE latest_need_id IS NULL` or `WHERE network IS NULL` all survived
   // the rest of this file, because seedFoodbank() leaves those at one
   // constant and a filter that matches every fixture row is a filter that
   // does nothing here while quietly discarding most of production.
   //
-  // So this seeds a winner that is atypical on every axis at once: closed,
+  // So this seeds a winner that is atypical on every axis at once:
   // never edited, not in England, on a named network, carrying a latest
   // need, flagged as a school, with no locations, a charity that does more
   // than run a food bank and an address that is not administrative. Django's
@@ -324,7 +308,7 @@ describe("getLastModifiedFoodbank", () => {
   // both polarities (`= 0` and `IS NULL`) of each are fatal.
   it("is filtered by nothing at all: an atypical food bank still wins", async () => {
     seedFoodbank({ modified: "2026-09-01 09:00:00.000000" });
-    const winner = seedFoodbank({ modified: "2026-09-05 19:28:08.853000", isClosed: 1, edited: null });
+    const winner = seedFoodbank({ modified: "2026-09-05 19:28:08.853000", edited: null });
     db.prepare(
       `UPDATE foodbank
           SET country = ?, network = ?, latest_need_id = ?, is_school = ?,

@@ -104,7 +104,6 @@ CREATE TABLE foodbank (
   parliamentary_constituency_id INTEGER,
   name TEXT NOT NULL, slug TEXT NOT NULL,
   place_id TEXT, place_has_photo INTEGER,
-  is_closed INTEGER NOT NULL DEFAULT 0,
   latest_need_id INTEGER
 );
 
@@ -116,9 +115,9 @@ CREATE VIEW foodbank_full AS
          p.mp_party   AS mp_party,
          p.mp_parl_id AS mp_parl_id,
          (SELECT COUNT(*) FROM foodbanklocation l
-           WHERE l.foodbank_id = f.id AND l.is_closed = 0)      AS no_locations,
+           WHERE l.foodbank_id = f.id)       AS no_locations,
          (SELECT COUNT(*) FROM foodbankdonationpoint d
-           WHERE d.foodbank_id = f.id AND d.is_closed = 0)      AS no_donation_points
+           WHERE d.foodbank_id = f.id)       AS no_donation_points
     FROM foodbank f
     LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
 
@@ -133,8 +132,7 @@ CREATE UNIQUE INDEX foodbank_slug_uniq ON foodbank(slug);
 CREATE TABLE foodbanklocation (
   id INTEGER PRIMARY KEY, foodbank_id INTEGER NOT NULL,
   name TEXT NOT NULL, slug TEXT NOT NULL,
-  place_id TEXT, place_has_photo INTEGER,
-  is_closed INTEGER NOT NULL DEFAULT 0
+  place_id TEXT, place_has_photo INTEGER
 );
 CREATE UNIQUE INDEX loc_fb_name_uniq ON foodbanklocation(foodbank_id, name);
 
@@ -142,7 +140,7 @@ CREATE TABLE foodbankdonationpoint (
   id INTEGER PRIMARY KEY, foodbank_id INTEGER NOT NULL,
   name TEXT NOT NULL, slug TEXT NOT NULL,
   place_id TEXT, place_has_photo INTEGER,
-  is_closed INTEGER NOT NULL DEFAULT 0, in_store_only INTEGER NOT NULL DEFAULT 0
+  in_store_only INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX dp_fb_name_uniq ON foodbankdonationpoint(foodbank_id, name);
 

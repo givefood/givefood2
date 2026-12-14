@@ -174,7 +174,6 @@ function seedPoint(row: Record<string, Bindable> = {}): void {
     address: "2 Low Street",
     postcode: "SP2 2BB",
     lat_lng: "51.0688,-1.7945",
-    is_closed: 0,
     in_store_only: 0,
     company: null,
     modified: "2020-01-01 00:00:00.000000",
@@ -573,24 +572,6 @@ describe("what the page shows", () => {
     expect(html).toContain("<th>Supermarket</th>");
     expect(html).toContain("<th>Number of Donation Points</th>");
     expect(html).toContain("<h1>Supermarket Donation Points</h1>");
-  });
-
-  // CLOSED DONATION POINTS ARE COUNTED. Django applied no is_closed filter here
-  // (gfdash/views.py:427 filters on `company__isnull` and nothing else), so this is
-  // parity rather than an oversight -- the chart is "how many supermarket donation
-  // points have we ever recorded", not "how many are open today". Worth pinning
-  // because foodbankdonationpoint HAS an is_closed column with a partial index
-  // built on it (migration 0001_core.sql:107), so "surely this should exclude
-  // closed ones" is a plausible and quiet change to both the chart and the total.
-  it("counts closed donation points, as Django did", async () => {
-    db.prepare("DELETE FROM foodbankdonationpoint").run();
-    seedPoints(2, { company: "Iceland", is_closed: 1 });
-    seedPoint({ company: "Nisa" });
-
-    const html = await body(PATH);
-
-    expect(bodyRows(html).map((r) => `${r.company}|${r.count}`)).toEqual(["Iceland|2", "Nisa|1"]);
-    expect(footTotal(html)).toBe("3");
   });
 
   // GROUPING IS CASE-SENSITIVE, because SQLite's default collation is BINARY and
@@ -1004,7 +985,8 @@ describe("when a query fails", () => {
 // the templates re-precompiled where a .njk was touched (a template edit is
 // inert until scripts/precompile.ts runs, so without that step a "template
 // mutant" proves nothing), and this file re-run. The count is how many of the 34
-// tests above went red.
+// tests above at the time went red; one of those, on closed donation points, has
+// since gone with the closed flag, as has its `AND is_closed = 0` mutant.
 //
 // In supermarkets.ts itself:
 //   template -> "dash/item_groups.njk"                          18 failed
@@ -1034,7 +1016,6 @@ describe("when a query fails", () => {
 //   counts: ORDER BY dropped entirely                           10 failed
 //   total:  `WHERE company IS NOT NULL` dropped                  8 failed
 //   counts: GROUP BY company COLLATE NOCASE                      6 failed
-//   counts: `AND is_closed = 0` added                            6 failed
 //
 // In dash/supermarkets.njk:
 //   `{{ chart_data_json|safe }}` -> `{{ chart_data_json }}`      9 failed

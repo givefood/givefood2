@@ -234,9 +234,9 @@ export async function upsertLocation(session: Session, params: UpsertLocationPar
            (uuid, foodbank_id,
             name, slug, address, postcode, country, lat_lng, latitude, longitude, place_id,
             plus_code_global, plus_code_compound,
-            is_closed, is_donation_point, is_mobile, boundary_geojson, phone_number, email, parliamentary_constituency_id,
+            is_donation_point, is_mobile, boundary_geojson, phone_number, email, parliamentary_constituency_id,
             modified, edited)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         crypto.randomUUID().replace(/-/g, ""),

@@ -95,9 +95,9 @@ function seedFoodbank(s: FoodbankSeed): void {
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng,
        delivery_address, delivery_lat_lng, network, charity_just_foodbank, contact_email,
-       phone_number, url, shopping_list_url, address_is_administrative, is_closed, days_between_needs, parliamentary_constituency_id, created, modified)
+       phone_number, url, shopping_list_url, address_is_administrative, days_between_needs, parliamentary_constituency_id, created, modified)
      VALUES (?, ?, ?, ?, '1 High Street', 'SP1 1AA', 'England', '51.07,-1.79',
-       ?, ?, ?, 0, ?, '01722 411900', ?, ?, 0, 0, 14, 4001,
+       ?, ?, ?, 0, ?, '01722 411900', ?, ?, 0, 14, 4001,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
@@ -119,7 +119,6 @@ interface DonationPointSeed {
   slug: string;
   name: string;
   latitude: number;
-  isClosed?: 0 | 1;
   phone?: string | null;
   url?: string | null;
   company?: string | null;
@@ -136,13 +135,12 @@ function seedDonationPoint(s: DonationPointSeed): void {
     `INSERT INTO foodbankdonationpoint (id, uuid, foodbank_id, name, slug, address, postcode,
        country, lat_lng, latitude, longitude, place_id, plus_code_compound, plus_code_global,
        place_has_photo, county, district, ward, lsoa, msoa,
-       parliamentary_constituency_id, is_closed, in_store_only, phone_number, url, opening_hours,
+       parliamentary_constituency_id, in_store_only, phone_number, url, opening_hours,
        wheelchair_accessible, company, company_slug, store_id, notes, modified)
      VALUES (?, ?, ?, ?, ?, '12 Castle Street', 'SP1 3TA', 'England', ?, ?, -1.79,
        'ChIJdd4hrwug2EcRmSrV3Vo6llI', 'PLUSCODECOMPOUND', 'PLUSCODEGLOBAL', 1,
        'Wiltshire', 'Salisbury District', 'Bemerton Ward', 'E01032015', 'E02006697',
-       4001,
-       ?, 1, ?, ?, 'Mon-Sat 08:00-20:00', 1, ?, ?, 'STORE-4471',
+       4001, 1, ?, ?, 'Mon-Sat 08:00-20:00', 1, ?, ?, 'STORE-4471',
        'Internal note, never published', '2026-08-14 11:02:03.918000')`,
   ).run(
     s.id,
@@ -152,7 +150,6 @@ function seedDonationPoint(s: DonationPointSeed): void {
     s.slug,
     `${s.latitude},-1.79`,
     s.latitude,
-    s.isClosed ?? 0,
     s.phone === undefined ? "01722 000000" : s.phone,
     s.url === undefined ? "https://tesco.invalid/store/?utm_source=spam" : s.url,
     s.company === undefined ? "Tesco" : s.company,
@@ -160,8 +157,8 @@ function seedDonationPoint(s: DonationPointSeed): void {
   );
 }
 
-// Latitudes DESCEND while ids ascend, so rowid order and the partial
-// dp_open_latlng_idx's order are two different sequences here. The endpoint
+// Latitudes DESCEND while ids ascend, so rowid order and a (latitude,
+// longitude) index's order are two different sequences here. The endpoint
 // has no ORDER BY -- Django's queryset has none either -- so whichever the
 // engine picks is what ~5,700 features come back in, and the whole-body
 // assertions below pin it. A projection narrow enough to change the query
@@ -180,7 +177,6 @@ function seed(): void {
     deliveryLatLng: "51.26,-2.19",
   });
   seedDonationPoint({ id: 11, foodbankId: 1, slug: "tesco-extra", name: "Tesco Extra", latitude: 51.03 });
-  seedDonationPoint({ id: 12, foodbankId: 1, slug: "shut-wilko", name: "Shut Wilko", latitude: 51.02, isClosed: 1 });
   // No url, no phone and no company: `web` falls to Python's literal `False`
   // (not null) through urlWithRefDonationPoint, `telephone` to null, and
   // company/company_slug (github #89) to null.
@@ -214,9 +210,9 @@ const get = async (path: string): Promise<Response> => app.fetch(new Request(`${
 
 describe("api2 donationpoints -- GET /api/2/donationpoints/", () => {
   // THE WHOLE BODY. Every key and every value the endpoint publishes, in
-  // emission order, over a fixture where an open donation point sits either
-  // side of a closed one and a delivery-address food bank follows them.
-  it("publishes every field, for every open donation point, then the delivery addresses", async () => {
+  // emission order, over a fixture of two donation points followed by a
+  // delivery-address food bank.
+  it("publishes every field, for every donation point, then the delivery addresses", async () => {
     const res = await get("/api/2/donationpoints/");
 
     expect(res.status).toBe(200);
@@ -224,10 +220,31 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/", () => {
     expect(JSON.parse(await res.text())).toEqual({
       type: "FeatureCollection",
       features: [
-        // Aldi (latitude 51.01) BEFORE Tesco (51.03) although its id is
-        // higher: the engine answers `is_closed = 0` from the partial
-        // dp_open_latlng_idx, so the feed arrives in latitude order. Pinned,
-        // not tidied -- this is the order ~5,700 live features come back in.
+        // Tesco (id 11) before Aldi (id 13), in rowid order: the scan has
+        // no WHERE and no ORDER BY -- Django's queryset has none either -- so
+        // the engine returns the table as stored. Pinned, not tidied -- this
+        // is the order ~5,700 live features come back in.
+        {
+          type: "Feature",
+          geometry: { type: "Point", coordinates: [-1.79, 51.03] },
+          properties: {
+            name: "Tesco Extra",
+            slug: "tesco-extra",
+            company: "Tesco",
+            company_slug: "tesco",
+            address: "12 Castle Street\r\nSP1 3TA",
+            url: `${ORIGIN}/needs/at/salisbury/donationpoint/tesco-extra/`,
+            network: "Trussell Trust",
+            telephone: "01722 000000",
+            // urlWithRefDonationPoint: utm_* stripped, ref= appended.
+            web: "https://tesco.invalid/store/?ref=givefood.org.uk",
+            foodbank: "Salisbury",
+            foodbank_full_name: "Salisbury Foodbank", // github #96
+            foodbank_slug: "salisbury",
+            foodbank_url: `${ORIGIN}/needs/at/salisbury/`,
+            parliamentary_constituency: "Salisbury",
+          },
+        },
         {
           type: "Feature",
           geometry: { type: "Point", coordinates: [-1.79, 51.01] },
@@ -248,27 +265,6 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/", () => {
             foodbank_full_name: "Westbury Foodbank", // github #96
             foodbank_slug: "westbury",
             foodbank_url: `${ORIGIN}/needs/at/westbury/`,
-            parliamentary_constituency: "Salisbury",
-          },
-        },
-        {
-          type: "Feature",
-          geometry: { type: "Point", coordinates: [-1.79, 51.03] },
-          properties: {
-            name: "Tesco Extra",
-            slug: "tesco-extra",
-            company: "Tesco",
-            company_slug: "tesco",
-            address: "12 Castle Street\r\nSP1 3TA",
-            url: `${ORIGIN}/needs/at/salisbury/donationpoint/tesco-extra/`,
-            network: "Trussell Trust",
-            telephone: "01722 000000",
-            // urlWithRefDonationPoint: utm_* stripped, ref= appended.
-            web: "https://tesco.invalid/store/?ref=givefood.org.uk",
-            foodbank: "Salisbury",
-            foodbank_full_name: "Salisbury Foodbank", // github #96
-            foodbank_slug: "salisbury",
-            foodbank_url: `${ORIGIN}/needs/at/salisbury/`,
             parliamentary_constituency: "Salisbury",
           },
         },
@@ -318,7 +314,6 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/", () => {
       "STORE-4471", // store_id
       "wheelchair_accessible",
       "in_store_only",
-      "is_closed",
       "2026-08-14", // modified
     ]) {
       expect(body).not.toContain(unread);
@@ -343,13 +338,6 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/", () => {
     expect(props("local")).toMatchObject({ company: "Sainsbury's", company_slug: "sainsburys" });
     expect(props("ms")).toMatchObject({ company: "Marks & Spencer", company_slug: "marks-spencer" });
     expect(props("blank")).toMatchObject({ company: null, company_slug: null });
-  });
-
-  it("excludes closed donation points", async () => {
-    const body = await (await get("/api/2/donationpoints/")).text();
-
-    expect(body).not.toContain("shut-wilko");
-    expect(body).not.toContain("Shut Wilko");
   });
 
   // A donation point whose parent row is gone keeps its place in the feed
@@ -416,7 +404,7 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/", () => {
     const queries = prepared.filter((sql) => sql.includes("foodbankdonationpoint"));
     expect(queries).toHaveLength(1);
     expect(queries[0]).not.toContain("SELECT *");
-    expect(queries[0]).toContain("FROM foodbankdonationpoint_full WHERE is_closed = 0");
+    expect(queries[0]).toMatch(/FROM foodbankdonationpoint_full$/);
   });
 });
 
@@ -450,13 +438,12 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/search/ when a row va
     return (await res.json()) as Array<{ slug: string; type: string; distance_m: number }>;
   };
 
-  it("ranks the open donation points and excludes the closed one", async () => {
+  it("ranks both donation points", async () => {
     prepareForSearch();
 
     const body = await search();
 
     expect(body.map((r) => r.slug).sort()).toEqual(["aldi", "tesco-extra"]);
-    expect(JSON.stringify(body)).not.toContain("shut-wilko");
   });
 
   it("drops the vanished donation point and leaves the other with its own distance", async () => {
@@ -517,9 +504,9 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/search/ company field
       UPDATE foodbank SET latest_need_id = 700 WHERE id = 1;
       UPDATE foodbank SET latest_need_id = 701 WHERE id = 2;
       INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng,
-          latitude, longitude, is_closed, is_donation_point, parliamentary_constituency_id, modified, edited)
+          latitude, longitude, is_donation_point, parliamentary_constituency_id, modified, edited)
         VALUES (40, '${"4".repeat(32)}', 1, 'Church Hall', 'church-hall', '10 Church Lane', 'SP2 7RB', 'England',
-          '51.025,-1.79', 51.025, -1.79, 0, 1, 4001, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
+          '51.025,-1.79', 51.025, -1.79, 1, 4001, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
     `);
     seedDonationPoint({ id: 15, foodbankId: 1, slug: "local", name: "Sainsbury's Local", latitude: 51.02, company: "Sainsbury's", companySlug: null });
 
@@ -554,9 +541,9 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/search/ url", () => {
       UPDATE foodbank SET latest_need_id = 700 WHERE id = 1;
       UPDATE foodbank SET latest_need_id = 701 WHERE id = 2;
       INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng,
-          latitude, longitude, is_closed, is_donation_point, parliamentary_constituency_id, modified, edited)
+          latitude, longitude, is_donation_point, parliamentary_constituency_id, modified, edited)
         VALUES (40, '${"4".repeat(32)}', 1, 'Church Hall', 'church-hall', '10 Church Lane', 'SP2 7RB', 'England',
-          '51.025,-1.79', 51.025, -1.79, 0, 1, 4001, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
+          '51.025,-1.79', 51.025, -1.79, 1, 4001, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
     `);
     seedDonationPoint({ id: 15, foodbankId: 1, slug: "blank", name: "Blank Website", latitude: 51.02, url: "" });
 
@@ -591,9 +578,9 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/search/ url", () => {
       UPDATE foodbank SET latest_need_id = 700 WHERE id = 1;
       UPDATE foodbank SET latest_need_id = 701 WHERE id = 2;
       INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng,
-          latitude, longitude, is_closed, is_donation_point, parliamentary_constituency_id, modified, edited)
+          latitude, longitude, is_donation_point, parliamentary_constituency_id, modified, edited)
         VALUES (40, '${"4".repeat(32)}', 1, 'Church Hall', 'church-hall', '10 Church Lane', 'SP2 7RB', 'England',
-          '51.025,-1.79', 51.025, -1.79, 0, 1, 4001, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
+          '51.025,-1.79', 51.025, -1.79, 1, 4001, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
     `);
     seedDonationPoint({ id: 15, foodbankId: 1, slug: "blank", name: "No Hours", latitude: 51.02 });
     db.exec(`UPDATE foodbankdonationpoint SET opening_hours = '' WHERE id = 15`);

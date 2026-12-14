@@ -328,7 +328,6 @@ interface FoodbankSeed {
   name?: string;
   rssUrl?: string | null;
   lastCrawl?: string | null;
-  isClosed?: 0 | 1;
 }
 
 /**
@@ -336,14 +335,14 @@ interface FoodbankSeed {
  * under the full migration set), so a seeded row is one production would
  * actually accept.
  */
-function seedFoodbank({ id, slug, name, rssUrl = null, lastCrawl = null, isClosed = 0 }: FoodbankSeed): void {
+function seedFoodbank({ id, slug, name, rssUrl = null, lastCrawl = null }: FoodbankSeed): void {
   db.prepare(
     `INSERT INTO foodbank (
        id, uuid, name, slug, address, postcode, country, lat_lng,
        charity_just_foodbank, contact_email, url, shopping_list_url, rss_url,
-       address_is_administrative, is_closed, days_between_needs,
+       address_is_administrative, days_between_needs,
        last_crawl, created, modified
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, 14, ?, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, 14, ?, ?, ?)`,
   ).run(
     id,
     `uuid-${slug}`,
@@ -357,7 +356,6 @@ function seedFoodbank({ id, slug, name, rssUrl = null, lastCrawl = null, isClose
     `https://${slug}.example/`,
     `https://${slug}.example/shopping-list/`,
     rssUrl,
-    isClosed,
     lastCrawl,
     "2020-01-01 00:00:00.000000",
     "2026-08-01 09:15:22.412000",
@@ -1209,23 +1207,6 @@ describe("feed-level failures close the crawl item and ack", () => {
     expect(crawlItems()[0]).toMatchObject({ url: null, finish: DJANGO_NOW });
     expect(lastCrawlOf(SALISBURY)).toBe(DJANGO_NOW);
     expect(logs[0]).toContain("articles: fetch failed for null");
-    expect(fake.messages[0]!.ack).toHaveBeenCalledTimes(1);
-  });
-
-  // The cron filters closed food banks out (getFoodbanksWithRss's
-  // `is_closed = 0`, a deliberate divergence from getarticles.py:21) but this
-  // lookup does not, so a food bank closed while its message was in flight is
-  // still crawled once. That is the right failure mode: the alternative is a
-  // thrown "no longer exists" that burns three retries and a dead-letter
-  // message for a food bank that is merely closed.
-  it("still crawls a food bank closed since the message was enqueued", async () => {
-    db.prepare("UPDATE foodbank SET is_closed = 1 WHERE id = ?").run(SALISBURY);
-    feedReplies.set(SALISBURY_FEED, [{ status: 200, body: rss(item("Closing down", "https://salisbury.example/1/")) }]);
-
-    const fake = await run();
-
-    expect(articles()).toHaveLength(1);
-    expect(purgeSend).toHaveBeenCalledTimes(1);
     expect(fake.messages[0]!.ack).toHaveBeenCalledTimes(1);
   });
 });

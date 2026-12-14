@@ -36,8 +36,7 @@ import type { Session } from "./types";
 // RUN AGAINST A REAL DATABASE, NOT A FAKE. Every function here is one SQL
 // statement plus a `.map()`, so a session answering canned rows would be
 // asserting against a second implementation of the query rather than against
-// the query. And every failure mode in this file is SILENT: a dropped
-// `is_closed = 0` publishes shut locations to the API and the sitemap, a
+// the query. And every failure mode in this file is SILENT: a
 // dropped `foodbank_id` predicate leaks one charity's locations into
 // another's page, a `sortByName` added where there is none reorders 2,000
 // geo.json features, an INNER JOIN where the view has a LEFT one loses rows.
@@ -46,9 +45,8 @@ import type { Session } from "./types";
 //
 // THE SCHEMA IS COPIED FROM THE MIGRATIONS, NOT FROM FoodbankLocationRow --
 // the disagreement between the two is exactly what a db-tier test is for, and
-// three are pinned below: CoordinateRow declares `latitude: number` over a
-// NULLABLE column, FoodbankLocationRow declares `is_closed: boolean` where
-// mapLocationRow can yield null, and getAllOpenLocationSlugs declares
+// two are pinned below: CoordinateRow declares `latitude: number` over a
+// NULLABLE column, and getAllOpenLocationSlugs declares
 // `foodbank_slug: string` over a LEFT JOIN that can produce null.
 //
 // 0019 IS REPLAYED, NOT SHORT-CUT. The fixture creates foodbanklocation with
@@ -105,7 +103,7 @@ CREATE TABLE foodbank (
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
-  is_closed INTEGER NOT NULL, is_school INTEGER,
+  is_school INTEGER,
   days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT, last_need TEXT, last_rfi TEXT, last_crawl TEXT,
@@ -124,7 +122,7 @@ CREATE VIEW foodbank_full AS
          -- 0028's location count; this fixture has no donation point table,
          -- so the view's no_donation_points twin is left out.
          (SELECT COUNT(*) FROM foodbanklocation l
-           WHERE l.foodbank_id = f.id AND l.is_closed = 0)      AS no_locations
+           WHERE l.foodbank_id = f.id)      AS no_locations
     FROM foodbank f
     LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
 
@@ -145,9 +143,10 @@ CREATE UNIQUE INDEX foodbank_slug_uniq ON foodbank(slug);
 // than skipped.
 //
 // The indexes come along because three of them are load-bearing claims made in
-// locations.ts's own comments and asserted below: loc_open_latlng_idx and
-// loc_open_dp_latlng_idx are the partial covering indexes the two coordinate
-// queries are written for, and loc_fb_name_uniq is UNIQUE(foodbank_id, name),
+// locations.ts's own comments and asserted below: loc_latlng_idx and
+// loc_dp_latlng_idx (0029, replacing 0001's is_closed partial indexes, which
+// 0030 drops) are the covering indexes the two coordinate queries are written
+// for, and loc_fb_name_uniq is UNIQUE(foodbank_id, name),
 // so a fixture cannot seed two same-named locations under one food bank -- a
 // pair production refuses.
 const SCHEMA_LOCATION = `
@@ -162,7 +161,6 @@ CREATE TABLE foodbanklocation (
   place_id TEXT, plus_code_compound TEXT, plus_code_global TEXT, place_has_photo INTEGER,
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
-  is_closed INTEGER NOT NULL,
   is_donation_point INTEGER, is_mobile INTEGER,
   boundary_geojson TEXT,
   phone_number TEXT, email TEXT,
@@ -171,9 +169,8 @@ CREATE TABLE foodbanklocation (
 CREATE UNIQUE INDEX loc_fb_name_uniq    ON foodbanklocation(foodbank_id, name);
 CREATE INDEX loc_foodbank_slug_idx      ON foodbanklocation(foodbank_id, slug);
 CREATE INDEX loc_uuid_idx               ON foodbanklocation(uuid);
-CREATE INDEX loc_open_latlng_idx        ON foodbanklocation(latitude, longitude) WHERE is_closed = 0;
-CREATE INDEX loc_open_dp_latlng_idx     ON foodbanklocation(latitude, longitude)
-                                        WHERE is_closed = 0 AND is_donation_point = 1;
+CREATE INDEX loc_latlng_idx             ON foodbanklocation(latitude, longitude);
+CREATE INDEX loc_dp_latlng_idx          ON foodbanklocation(latitude, longitude) WHERE is_donation_point = 1;
 
 ALTER TABLE foodbanklocation DROP COLUMN foodbank_name;
 ALTER TABLE foodbanklocation DROP COLUMN foodbank_slug;
@@ -251,7 +248,6 @@ interface FoodbankSeed {
   network?: string | null;
   phoneNumber?: string | null;
   contactEmail?: string;
-  isClosed?: 0 | 1;
 }
 
 // Every NOT NULL column filled, so a seeded parent is one the real schema
@@ -263,16 +259,15 @@ function seedFoodbank({
   network = "Trussell Trust",
   phoneNumber = "01722 411900",
   contactEmail,
-  isClosed = 0,
 }: FoodbankSeed): void {
   db.prepare(
     `INSERT INTO foodbank (
        id, uuid, name, alt_name, slug, address, postcode, country, lat_lng,
        network, charity_number, charity_just_foodbank, contact_email,
        phone_number, url, shopping_list_url,
-       address_is_administrative, is_closed, days_between_needs,
+       address_is_administrative, days_between_needs,
        created, modified
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, ?, 14, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 0, 14, ?, ?)`,
   ).run(
     id,
     `${slug.replace(/-/g, "")}00000000000000000000000000`.slice(0, 32),
@@ -289,7 +284,6 @@ function seedFoodbank({
     phoneNumber,
     `https://${slug}.foodbank.org.uk/`,
     `https://${slug}.foodbank.org.uk/shopping-list/`,
-    isClosed,
     "2020-01-01 00:00:00.000000",
     "2026-08-01 09:15:22.412000",
   );
@@ -301,7 +295,6 @@ interface LocationSeed {
   name: string;
   slug?: string;
   uuid?: string;
-  isClosed?: 0 | 1;
   isDonationPoint?: 0 | 1 | null;
   isMobile?: 0 | 1 | null;
   placeHasPhoto?: 0 | 1 | null;
@@ -327,10 +320,9 @@ function seedLocation(row: LocationSeed): void {
        id, uuid, foodbank_id, name, slug, address, postcode, country,
        lat_lng, latitude, longitude, place_id, plus_code_compound, plus_code_global,
        place_has_photo, county, district, ward, lsoa, msoa,
-       parliamentary_constituency_id,
-       is_closed, is_donation_point, is_mobile, boundary_geojson,
+       parliamentary_constituency_id, is_donation_point, is_mobile, boundary_geojson,
        phone_number, email, modified, edited
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     row.id,
     row.uuid ?? String(row.id).padStart(32, "e"),
@@ -357,7 +349,6 @@ function seedLocation(row: LocationSeed): void {
     "Wiltshire 021A",
     "Wiltshire 021",
     row.pconId === undefined ? SALISBURY_PCON : row.pconId,
-    row.isClosed ?? 0,
     row.isDonationPoint === undefined ? 0 : row.isDonationPoint,
     row.isMobile === undefined ? 0 : row.isMobile,
     row.boundaryGeojson ?? null,
@@ -417,33 +408,31 @@ describe("LOCATION_BOOLEAN_COLUMNS", () => {
   // Exported so constituencies.ts's getFoodbanksForConstituency can coerce the
   // same columns on its narrower, boundary_geojson-excluding row shape without
   // a second copy of the list. Pinned exactly, because the failure of a
-  // FORGOTTEN entry is invisible: add a sixth boolean column to
+  // FORGOTTEN entry is invisible: add a fourth boolean column to
   // FoodbankLocationRow and leave this list alone, and the constituency page
   // silently starts treating the integer 0 as a real value in
   // `{% if location.is_whatever %}` -- true in Nunjucks only by the accident
   // that 0 is falsy in JS, and false for any other spelling of "no".
-  it("lists exactly the four INTEGER flag columns on foodbanklocation", () => {
-    expect([...LOCATION_BOOLEAN_COLUMNS]).toEqual(["place_has_photo", "is_closed", "is_donation_point", "is_mobile"]);
+  it("lists exactly the three INTEGER flag columns on foodbanklocation", () => {
+    expect([...LOCATION_BOOLEAN_COLUMNS]).toEqual(["place_has_photo", "is_donation_point", "is_mobile"]);
   });
 });
 
 describe("mapLocationRow", () => {
-  // D1 has no boolean type, so these four arrive as 0/1/null. Every consumer
+  // D1 has no boolean type, so these three arrive as 0/1/null. Every consumer
   // downstream -- packages/serialise, the templates' `{% if %}` -- treats a
   // truthy value as yes, and the integer 0 is falsy in JS by luck rather than
   // design. The coercion is what makes that luck a contract.
-  it("turns the four INTEGER flag columns into real booleans", () => {
+  it("turns the three INTEGER flag columns into real booleans", () => {
     const row = mapLocationRow({
       id: 401,
       name: "Amesbury",
       place_has_photo: 1,
-      is_closed: 0,
       is_donation_point: 1,
       is_mobile: 0,
     });
 
     expect(row.place_has_photo).toBe(true);
-    expect(row.is_closed).toBe(false);
     expect(row.is_donation_point).toBe(true);
     expect(row.is_mobile).toBe(false);
   });
@@ -469,22 +458,16 @@ describe("mapLocationRow", () => {
   // columns. Pinned because the two spellings differ only for bad data, which
   // is precisely when it matters.
   it("treats any value other than the integer 1 as false", () => {
-    expect(mapLocationRow({ is_closed: "1" }).is_closed).toBe(false);
-    expect(mapLocationRow({ is_closed: 2 }).is_closed).toBe(false);
+    expect(mapLocationRow({ is_donation_point: "1" }).is_donation_point).toBe(false);
+    expect(mapLocationRow({ is_donation_point: 2 }).is_donation_point).toBe(false);
     expect(mapLocationRow({ is_mobile: true as unknown as number }).is_mobile).toBe(false);
   });
 
-  // SUSPECT, PINNED AS-IS. A column absent from the row becomes null, not
-  // undefined -- so the key always exists, but FoodbankLocationRow declares
-  // `is_closed: boolean`, non-nullable, and this is the path by which a null
-  // reaches it. Harmless today only because every caller of this function
-  // selects `*` from a view whose is_closed column is NOT NULL; a future
-  // projected SELECT that omitted it would hand the templates a null that the
-  // type says cannot happen.
-  it("invents the four flag keys as null when the row does not carry them", () => {
+  // A column absent from the row becomes null, not undefined -- so the key
+  // always exists.
+  it("invents the three flag keys as null when the row does not carry them", () => {
     const row = mapLocationRow({ id: 401 });
 
-    expect(row.is_closed).toBeNull();
     expect(row.is_donation_point).toBeNull();
     expect(row.is_mobile).toBeNull();
     expect(row.place_has_photo).toBeNull();
@@ -496,12 +479,12 @@ describe("mapLocationRow", () => {
   // them again; an in-place coercion that ran twice would still be correct,
   // but one that returned the SAME object for two ids would not.
   it("copies the row rather than mutating the one it was given", () => {
-    const raw: Record<string, unknown> = { id: 401, name: "Amesbury", is_closed: 1 };
+    const raw: Record<string, unknown> = { id: 401, name: "Amesbury", is_mobile: 1 };
     const row = mapLocationRow(raw);
 
     expect(row.name).toBe("Amesbury");
-    expect(row.is_closed).toBe(true);
-    expect(raw.is_closed).toBe(1);
+    expect(row.is_mobile).toBe(true);
+    expect(raw.is_mobile).toBe(1);
   });
 });
 
@@ -523,12 +506,12 @@ const DECLARED_COLUMNS: (keyof FoodbankLocationRow)[] = [
   "county", "district", "ward", "lsoa", "msoa",
   "parliamentary_constituency_id", "parliamentary_constituency_name", "parliamentary_constituency_slug",
   "mp", "mp_party", "mp_parl_id",
-  "is_closed", "is_donation_point", "is_mobile", "boundary_geojson",
+  "is_donation_point", "is_mobile", "boundary_geojson",
   "phone_number", "email", "modified", "edited",
 ];
 
 // The same list minus the one column the projected row type drops, DERIVED from
-// it rather than retyped -- two hand-written 38/39-name lists that had to agree
+// it rather than retyped -- two hand-written 37/38-name lists that had to agree
 // would be the very drift this file exists to catch. The predicate's return type
 // is what does the work: `keyof FoodbankLocationRowNarrow` does not include
 // boundary_geojson, so a filter that let it through stops compiling, and the
@@ -626,7 +609,7 @@ describe("foodbanklocation_full", () => {
 // getOpenLocationCoordinates(WithFoodbankId) and
 // getOpenDonationPointLocationCoordinates all moved onto the view and nothing
 // noticed. That is not cosmetic: the two coordinate queries exist ONLY to be
-// answered as covering index scans of a partial index on the base table (WP
+// answered as covering index scans of an index on the base table (WP
 // 2.5), and a view cannot be covered -- every open location in the country
 // gains a per-row lookup into foodbank on every uncached search. The reverse
 // swap, a view-reading query moved to the base table, is the 0019 scar itself:
@@ -694,25 +677,6 @@ describe("getLocationsByFoodbankId", () => {
     seedLocation({ id: 402, foodbankId: WESTBURY, name: "Warminster" });
 
     expect(ids(await getLocationsByFoodbankId(session, SALISBURY))).toEqual([401]);
-  });
-
-  // NO is_closed FILTER, deliberately. Django's `Foodbank.locations()` is
-  // `FoodbankLocation.objects.filter(foodbank = self).order_by("name")`
-  // (givefood/models/foodbank.py:545-546) with no `is_closed` clause, and a
-  // food bank's location list can and does include closed locations even while
-  // the food bank itself is open. Adding the filter that "obviously belongs"
-  // here would quietly empty rows out of /needs/at/<slug>/locations/, out of
-  // the admin's location table and out of gfapi2's foodbank detail -- so this
-  // asserts the ABSENCE of a filter, which no test seeding only open rows can.
-  it("includes CLOSED locations, matching Django's unfiltered queryset", async () => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", isClosed: 0 });
-    seedLocation({ id: 402, foodbankId: SALISBURY, name: "Wilton", isClosed: 1 });
-
-    const rows = await getLocationsByFoodbankId(session, SALISBURY);
-
-    expect(ids(rows)).toEqual([401, 402]);
-    expect(rows.map((r) => r.is_closed)).toEqual([false, true]);
   });
 
   // SORTED IN JS, NOT SQL, and the difference is visible rather than
@@ -829,7 +793,7 @@ describe("getLocationsByFoodbankId", () => {
 
 describe("getLocationsByFoodbankIdFlagged", () => {
   // THE DRIFT DETECTOR, same one the sibling carries and for the same reason:
-  // LOCATION_COLUMNS_NARROW is a hand-maintained 38-name string and the view is
+  // LOCATION_COLUMNS_NARROW is a hand-maintained 37-name string and the view is
   // defined in a migration. Read from the engine's pragma, so the next ALTER
   // TABLE updates the constant or turns this red.
   it("returns every column of foodbanklocation_full except boundary_geojson, plus has_boundary", async () => {
@@ -856,7 +820,7 @@ describe("getLocationsByFoodbankIdFlagged", () => {
     seedFoodbank({ id: WESTBURY, slug: "westbury" });
     seedLocation({ id: 401, foodbankId: SALISBURY, name: "Zeals Outreach", slug: "aaa", boundaryGeojson: '{"type":"Polygon"}' });
     seedLocation({ id: 402, foodbankId: SALISBURY, name: "Amesbury", slug: "zzz", isDonationPoint: null });
-    seedLocation({ id: 403, foodbankId: SALISBURY, name: "Milford", slug: "mmm", isClosed: 1, boundaryGeojson: "" });
+    seedLocation({ id: 403, foodbankId: SALISBURY, name: "Milford", slug: "mmm", boundaryGeojson: "" });
     seedLocation({ id: 404, foodbankId: WESTBURY, name: "Warminster" });
 
     const wide = await getLocationsByFoodbankId(session, SALISBURY);
@@ -890,28 +854,20 @@ describe("getLocationsByFoodbankIdFlagged", () => {
     expect(typeof row!.has_boundary).toBe("number");
   });
 
-  // SCOPED, and CLOSED ROWS KEPT. Both are inherited from the function this
-  // replaces and neither is visible in a fixture of one open location: without
-  // the foodbank_id predicate the first service area in the country would give
-  // every food bank a service-area map, and an `AND is_closed = 0` bolted on
-  // here would silently delete shut branches from ~1,000 location lists AND
-  // change has_service_area for any food bank whose only boundary sits on one.
-  // Django's `Foodbank.locations()` has no is_closed filter
-  // (givefood/models/foodbank.py:546), and neither did hasServiceArea's count.
-  it("returns only this food bank's locations, closed ones included", async () => {
+  // SCOPED. Inherited from the function this replaces and not visible in a
+  // fixture of one location: without the foodbank_id predicate the first
+  // service area in the country would give every food bank a service-area map.
+  it("returns only this food bank's locations", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
     seedFoodbank({ id: WESTBURY, slug: "westbury" });
-    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", isClosed: 0 });
-    seedLocation({ id: 402, foodbankId: SALISBURY, name: "Wilton", isClosed: 1, boundaryGeojson: '{"type":"Polygon"}' });
+    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury" });
+    seedLocation({ id: 402, foodbankId: SALISBURY, name: "Wilton", boundaryGeojson: '{"type":"Polygon"}' });
     seedLocation({ id: 403, foodbankId: WESTBURY, name: "Warminster", boundaryGeojson: '{"type":"Polygon"}' });
 
     const rows = await getLocationsByFoodbankIdFlagged(session, SALISBURY);
 
     expect(ids(rows)).toEqual([401, 402]);
-    expect(rows.map((r) => r.is_closed)).toEqual([false, true]);
-    // The closed row's boundary still counts -- this is the case that kills a
-    // `.filter((l) => !l.is_closed)` in the caller's derivation.
-    expect(rows.some((r) => r.has_boundary === 1)).toBe(true);
+    expect(rows.map((r) => r.has_boundary)).toEqual([0, 1]);
   });
 
   // SORTED IN JS UNDER en-US, not SQLite's byte order -- the same claim
@@ -933,7 +889,7 @@ describe("getLocationsByFoodbankIdFlagged", () => {
     ]);
   });
 
-  it("coerces the four flag columns on every row, and leaves has_boundary alone", async () => {
+  it("coerces the three flag columns on every row, and leaves has_boundary alone", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
     seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", isDonationPoint: null, placeHasPhoto: 0, isMobile: 1 });
     seedLocation({ id: 402, foodbankId: SALISBURY, name: "Bemerton Heath", isMobile: null, boundaryGeojson: '{"type":"Polygon"}' });
@@ -1016,7 +972,7 @@ describe("getLocationsByFoodbankIdFlagged", () => {
 
 describe("getLocationsByFoodbankIdNarrow", () => {
   // THE DRIFT DETECTOR, the same one both Flagged functions carry and for the
-  // same reason: LOCATION_COLUMNS_NARROW is a hand-maintained 38-name string
+  // same reason: LOCATION_COLUMNS_NARROW is a hand-maintained 37-name string
   // and the view is defined in a migration -- two copies of one list, which is
   // exactly what 0019 let drift. Read from the engine's pragma, so the next
   // ALTER TABLE either updates the constant or turns this red.
@@ -1056,7 +1012,7 @@ describe("getLocationsByFoodbankIdNarrow", () => {
     const [row] = await getLocationsByFoodbankIdNarrow(session, SALISBURY);
 
     expect(Object.keys(row!).sort()).toEqual([...DECLARED_COLUMNS_NARROW].sort());
-    expect(DECLARED_COLUMNS_NARROW).toHaveLength(38);
+    expect(DECLARED_COLUMNS_NARROW).toHaveLength(37);
     expect(LOCATION_COLUMNS_NARROW.split(",").map((c) => c.trim())).toEqual([...DECLARED_COLUMNS_NARROW]);
   });
 
@@ -1065,15 +1021,14 @@ describe("getLocationsByFoodbankIdNarrow", () => {
   // spot-check. A projection that quietly dropped five more columns, or a lost
   // boolean coercion, or a different sort, all fail here. Ids, slugs and names
   // each imply a DIFFERENT sequence, so "same rows in the same order" cannot be
-  // satisfied by luck, and one row is closed and one holds a boundary so that
-  // neither of the two behaviours inherited from the wide function is graded on
-  // a fixture where it cannot show.
+  // satisfied by luck, and one row holds a boundary so that the blob's removal
+  // is graded on a fixture where it can show.
   it("returns the same rows, in the same order and with the same values, as getLocationsByFoodbankId minus the blob", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
     seedFoodbank({ id: WESTBURY, slug: "westbury" });
     seedLocation({ id: 401, foodbankId: SALISBURY, name: "Zeals Outreach", slug: "aaa", boundaryGeojson: '{"type":"Polygon"}' });
     seedLocation({ id: 402, foodbankId: SALISBURY, name: "Amesbury", slug: "zzz", isDonationPoint: null });
-    seedLocation({ id: 403, foodbankId: SALISBURY, name: "Milford", slug: "mmm", isClosed: 1, boundaryGeojson: "" });
+    seedLocation({ id: 403, foodbankId: SALISBURY, name: "Milford", slug: "mmm", boundaryGeojson: "" });
     seedLocation({ id: 404, foodbankId: WESTBURY, name: "Warminster" });
 
     const wide = await getLocationsByFoodbankId(session, SALISBURY);
@@ -1167,23 +1122,20 @@ describe("getLocationsByFoodbankIdNarrow", () => {
     expect(narrow).toEqual(rest);
   });
 
-  // SCOPED, AND CLOSED ROWS KEPT -- both inherited from the function this
-  // replaces and neither visible in a fixture of one open location. An
-  // `AND is_closed = 0` bolted on here (the filter that "obviously belongs")
-  // would silently delete shut branches from every markdown location list and
-  // from every /api/1/foodbank/<slug>/ document, and Django's
-  // `Foodbank.locations()` has no such filter (givefood/models/foodbank.py:546).
-  it("returns only this food bank's locations, closed ones included", async () => {
+  // SCOPED. Inherited from the function this replaces and not visible in a
+  // fixture of one location: without the foodbank_id predicate every markdown
+  // location list and every /api/1/foodbank/<slug>/ document would carry the
+  // whole country's locations.
+  it("returns only this food bank's locations", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
     seedFoodbank({ id: WESTBURY, slug: "westbury" });
-    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", isClosed: 0 });
-    seedLocation({ id: 402, foodbankId: SALISBURY, name: "Wilton", isClosed: 1 });
+    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury" });
+    seedLocation({ id: 402, foodbankId: SALISBURY, name: "Wilton" });
     seedLocation({ id: 403, foodbankId: WESTBURY, name: "Warminster" });
 
     const rows = await getLocationsByFoodbankIdNarrow(session, SALISBURY);
 
     expect(ids(rows)).toEqual([401, 402]);
-    expect(rows.map((r) => r.is_closed)).toEqual([false, true]);
   });
 
   // SORTED IN JS UNDER en-US, not SQLite's byte order -- the same claim
@@ -1231,7 +1183,7 @@ describe("getLocationsByFoodbankIdNarrow", () => {
   // the accident that 0 is falsy, and any consumer that writes `=== true` is
   // silently wrong. The tail row is what catches a `.map()` that lost its
   // callback after the first.
-  it("coerces the four flag columns on every row it returns", async () => {
+  it("coerces the three flag columns on every row it returns", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
     seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", isMobile: 0, placeHasPhoto: 1, isDonationPoint: null });
     seedLocation({ id: 402, foodbankId: SALISBURY, name: "Bemerton Heath", isMobile: null });
@@ -1242,7 +1194,6 @@ describe("getLocationsByFoodbankIdNarrow", () => {
     expect(rows.map((r) => r.is_mobile)).toEqual([false, null, true]);
     expect(rows.map((r) => r.place_has_photo)).toEqual([true, true, false]);
     expect(rows[0]!.is_donation_point).toBeNull();
-    expect(rows.map((r) => r.is_closed)).toEqual([false, false, false]);
   });
 
   // Reads the VIEW, and the JOIN stays LEFT: a location whose parent row is
@@ -1336,16 +1287,6 @@ describe("getLocationsByFoodbankIdUnsorted", () => {
     expect(ids(await getLocationsByFoodbankIdUnsorted(session, SALISBURY))).toEqual([401]);
   });
 
-  // Same "no is_closed filter" behaviour as getLocationsByFoodbankId: the
-  // Django queryset at gfwfbn/views.py:237 has none either, so a closed
-  // location still draws its marker on that food bank's own map.
-  it("includes closed locations, matching the source queryset", async () => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", isClosed: 1 });
-
-    expect(ids(await getLocationsByFoodbankIdUnsorted(session, SALISBURY))).toEqual([401]);
-  });
-
   it("coerces the flag columns", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
     seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", isDonationPoint: 1, isMobile: null });
@@ -1386,18 +1327,6 @@ describe("getLocationLatLngsByFoodbankId", () => {
     expect(await getLocationLatLngsByFoodbankId(session, WESTBURY)).toEqual(["51.2050,-2.1810"]);
   });
 
-  // NO is_closed FILTER, and Django's is the same shape: donationPoint.ts's
-  // duplicate check is a port of FoodbankDonationPoint.clean()
-  // (models/foodbank.py:1247-1256), which compares against `locations()` --
-  // all of them, closed included. Adding the filter would let an admin place a
-  // donation point on top of a closed location's marker.
-  it("includes closed locations", async () => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", isClosed: 1, latLng: "51.1725,-1.7825" });
-
-    expect(await getLocationLatLngsByFoodbankId(session, SALISBURY)).toEqual(["51.1725,-1.7825"]);
-  });
-
   // Two locations sharing a lat_lng yield two entries. The dedupe is the
   // caller's (`new Set(...)` in donationPoint.ts:88) and mapImage.ts wants the
   // duplicates, since two markers at one point is a real thing to draw.
@@ -1432,38 +1361,24 @@ describe("getLocationLatLngsByFoodbankId", () => {
 // ---------------------------------------------------------------------------
 
 describe("getAllOpenLocations", () => {
-  // The filter that keeps shut locations off gfapi2's /locations/ feed and out
-  // of every unscoped geo.json. A filter that does nothing passes any test
-  // that seeds only open rows, so the closed row here is the entire point.
-  it("excludes closed locations", async () => {
+  // UNSCOPED: every location in the country, across food banks, feeds
+  // gfapi2's /locations/ and every unscoped geo.json. The second food bank is
+  // what catches a stray foodbank_id predicate.
+  it("returns every location, across food banks", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", isClosed: 0 });
-    seedLocation({ id: 402, foodbankId: SALISBURY, name: "Wilton", isClosed: 1 });
-    seedLocation({ id: 403, foodbankId: SALISBURY, name: "Bemerton Heath", isClosed: 0 });
+    seedFoodbank({ id: WESTBURY, slug: "westbury" });
+    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury" });
+    seedLocation({ id: 402, foodbankId: SALISBURY, name: "Wilton" });
+    seedLocation({ id: 403, foodbankId: WESTBURY, name: "Warminster" });
 
-    expect(asc(ids(await getAllOpenLocations(session)))).toEqual([401, 403]);
-  });
-
-  // THE LOCATION'S OWN is_closed, NOT THE PARENT'S. The ETL derives the
-  // child's flag from the parent (0019's closing comment), but the queryset
-  // this ports -- `FoodbankLocation.objects.filter(is_closed = False)` in
-  // givefood/utils/cache.py:76 -- filters the child's column and joins nothing.
-  // A "tidier" `AND f.is_closed = 0` on the view would drop open locations
-  // whose parent food bank has since closed, and would also drop every
-  // orphaned row, since NULL = 0 is never true.
-  it("keeps an open location whose parent food bank is closed", async () => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury", isClosed: 1 });
-    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", isClosed: 0 });
-
-    expect(ids(await getAllOpenLocations(session))).toEqual([401]);
+    expect(asc(ids(await getAllOpenLocations(session)))).toEqual([401, 402, 403]);
   });
 
   // UNSORTED, unlike getLocationsByFoodbankId -- the Django queryset has no
   // `.order_by()`, and the callers (buildGeojson.ts, gfapi2's locations view)
   // emit rows in whatever order arrives. Asserted as "not alphabetical" rather
   // than as an exact sequence because the row order here is the engine's scan
-  // order (SQLite answers `is_closed = 0` from the partial loc_open_latlng_idx,
-  // so rows come back in latitude order, not rowid order) and pinning a query
+  // order (which may be rowid order or an index's order) and pinning a query
   // plan is not this function's contract. What IS its contract is that no
   // sortByName crept in: adding one would reorder every feature in the
   // national geo.json for no reason.
@@ -1479,7 +1394,7 @@ describe("getAllOpenLocations", () => {
     expect([...names(rows)].sort()).toEqual(["Amesbury", "Milford", "Zeals Outreach"]);
   });
 
-  it("keeps an open location whose parent food bank is missing", async () => {
+  it("keeps a location whose parent food bank is missing", async () => {
     seedLocation({ id: 404, foodbankId: 999, name: "Orphaned Outreach" });
 
     const rows = await getAllOpenLocations(session);
@@ -1494,7 +1409,6 @@ describe("getAllOpenLocations", () => {
 
     const [row] = await getAllOpenLocations(session);
 
-    expect(row!.is_closed).toBe(false);
     expect(row!.is_donation_point).toBeNull();
     expect(row!.place_has_photo).toBe(false);
   });
@@ -1526,7 +1440,7 @@ describe("getAllOpenLocations", () => {
 describe("getAllOpenLocationsFlagged", () => {
   // THE DRIFT DETECTOR, ported from constituencies.test.ts:961-969 (the
   // header of that test explains why it exists). LOCATION_COLUMNS_NARROW in
-  // locations.ts is a hand-maintained 38-name string and the view is defined
+  // locations.ts is a hand-maintained 37-name string and the view is defined
   // in a migration; those are two copies of one list and they drift -- which
   // is exactly what 0019 did to four other queries. Comparing the returned
   // row's keys against the view's ACTUAL columns means the next ALTER TABLE
@@ -1555,7 +1469,6 @@ describe("getAllOpenLocationsFlagged", () => {
     seedLocation({ id: 401, foodbankId: SALISBURY, name: "Zeals Outreach", latitude: 51.03, isDonationPoint: 1 });
     seedLocation({ id: 402, foodbankId: WESTBURY, name: "Amesbury", latitude: 51.02, placeHasPhoto: null });
     seedLocation({ id: 403, foodbankId: SALISBURY, name: "Milford", latitude: 51.01, boundaryGeojson: '{"type":"Polygon"}' });
-    seedLocation({ id: 404, foodbankId: SALISBURY, name: "Shut Hall", latitude: 51.0, isClosed: 1 });
 
     const wide = await getAllOpenLocations(session);
     const flagged = await getAllOpenLocationsFlagged(session);
@@ -1597,7 +1510,7 @@ describe("getAllOpenLocationsFlagged", () => {
   // LOCATION_BOOLEAN_COLUMNS, deliberately. 0/1 is falsy/truthy in both JS
   // and Nunjucks exactly as the raw string was, and coercing it would be a
   // second, needless divergence from the column it stands in for.
-  it("coerces the four flag columns but leaves has_boundary as 0/1", async () => {
+  it("coerces the three flag columns but leaves has_boundary as 0/1", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
     seedLocation({
       id: 401,
@@ -1610,7 +1523,6 @@ describe("getAllOpenLocationsFlagged", () => {
 
     const [row] = await getAllOpenLocationsFlagged(session);
 
-    expect(row!.is_closed).toBe(false);
     expect(row!.is_donation_point).toBeNull();
     expect(row!.place_has_photo).toBe(false);
     expect(row!.has_boundary).toBe(1);
@@ -1620,19 +1532,19 @@ describe("getAllOpenLocationsFlagged", () => {
   // TWO SURVIVORS, NOT ONE -- the same `results.slice(0, 1)` mutant
   // getAllOpenLocationSlugs's own test exists to kill. It would cut
   // /api/2/locations/ from ~1,960 entries to one and still return a 200.
-  it("excludes closed locations and returns every open one, not just the first", async () => {
+  it("returns every location, not just the first", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", isClosed: 0, latitude: 51.01 });
-    seedLocation({ id: 402, foodbankId: SALISBURY, name: "Wilton", isClosed: 1, latitude: 51.02 });
-    seedLocation({ id: 403, foodbankId: SALISBURY, name: "Bemerton Heath", isClosed: 0, latitude: 51.03 });
+    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", latitude: 51.01 });
+    seedLocation({ id: 402, foodbankId: SALISBURY, name: "Wilton", latitude: 51.02 });
+    seedLocation({ id: 403, foodbankId: SALISBURY, name: "Bemerton Heath", latitude: 51.03 });
 
-    expect(asc(ids(await getAllOpenLocationsFlagged(session)))).toEqual([401, 403]);
+    expect(asc(ids(await getAllOpenLocationsFlagged(session)))).toEqual([401, 402, 403]);
   });
 
   // Reads the VIEW, and the JOIN stays LEFT: a location whose parent row is
   // gone keeps its place in the feed with NULL parent fields, rather than
   // disappearing. Same case getAllOpenLocations pins above.
-  it("keeps an open location whose parent food bank is missing", async () => {
+  it("keeps a location whose parent food bank is missing", async () => {
     seedLocation({ id: 404, foodbankId: 999, name: "Orphaned Outreach" });
 
     const rows = await getAllOpenLocationsFlagged(session);
@@ -1651,7 +1563,7 @@ describe("getAllOpenLocationsFlagged", () => {
 
     const sql = prepared[0]!;
     expect(sql).not.toContain("SELECT *");
-    expect(sql).toContain("FROM foodbanklocation_full WHERE is_closed = 0");
+    expect(sql).toMatch(/ FROM foodbanklocation_full$/);
     // boundary_geojson appears ONLY inside the has_boundary expression, never
     // as a selected column of its own.
     expect(sql.match(/boundary_geojson/g)).toEqual(["boundary_geojson", "boundary_geojson"]);
@@ -1682,20 +1594,20 @@ describe("getAllOpenLocationSlugs", () => {
     expect(Object.keys(rows[0]!).sort()).toEqual(["foodbank_slug", "slug"]);
   });
 
-  // TWO SURVIVORS, NOT ONE. Seeding a single open row makes "excludes the
-  // closed one" and "returns only the first row" indistinguishable, and the
-  // second is a mutant this suite used to let through: `results.slice(0, 1)`
-  // here passed every assertion in the file while cutting the XML sitemap from
-  // ~2,000 URLs to one. Latitudes ascend with the ids so the expectation holds
-  // whether SQLite scans by rowid or through the partial loc_open_latlng_idx.
-  it("excludes closed locations and returns every open one, not just the first", async () => {
+  // MORE THAN ONE ROW. A single seeded row cannot tell a working query from
+  // `results.slice(0, 1)`, a mutant this suite used to let through: it passed
+  // every assertion in the file while cutting the XML sitemap from ~2,000 URLs
+  // to one. Latitudes ascend with the ids so the expectation holds whether
+  // SQLite scans by rowid or through an index on (latitude, longitude).
+  it("returns every location, not just the first", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", slug: "amesbury", isClosed: 0, latitude: 51.01 });
-    seedLocation({ id: 402, foodbankId: SALISBURY, name: "Wilton", slug: "wilton", isClosed: 1, latitude: 51.02 });
-    seedLocation({ id: 403, foodbankId: SALISBURY, name: "Bemerton Heath", slug: "bemerton", isClosed: 0, latitude: 51.03 });
+    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", slug: "amesbury", latitude: 51.01 });
+    seedLocation({ id: 402, foodbankId: SALISBURY, name: "Wilton", slug: "wilton", latitude: 51.02 });
+    seedLocation({ id: 403, foodbankId: SALISBURY, name: "Bemerton Heath", slug: "bemerton", latitude: 51.03 });
 
     expect(await getAllOpenLocationSlugs(session)).toEqual([
       { foodbank_slug: "salisbury", slug: "amesbury" },
+      { foodbank_slug: "salisbury", slug: "wilton" },
       { foodbank_slug: "salisbury", slug: "bemerton" },
     ]);
   });
@@ -1731,18 +1643,18 @@ describe("getAllOpenLocationSlugs", () => {
   // No mapLocationRow, on purpose -- there are no boolean columns in a
   // two-column projection to coerce, and the raw D1 rows go straight to the
   // template. Pinned so a well-meaning `.map(mapLocationRow)` added "for
-  // consistency" fails here rather than quietly adding four null flag keys to
+  // consistency" fails here rather than quietly adding three null flag keys to
   // 2,000 sitemap rows.
   it("returns raw rows with no invented flag keys", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
     seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", slug: "amesbury" });
 
-    expect(Object.keys((await getAllOpenLocationSlugs(session))[0]!)).not.toContain("is_closed");
+    expect(Object.keys((await getAllOpenLocationSlugs(session))[0]!)).not.toContain("is_mobile");
   });
 });
 
 describe("getAllOpenLocationSlugsWithNames", () => {
-  // Three columns, not two and not all thirty-nine: sitemap.md needs the name
+  // Three columns, not two and not all thirty-eight: sitemap.md needs the name
   // as link text, which the XML sitemap has no use for. Same narrow-projection
   // reasoning as above -- and the reason there are two functions rather than
   // one, since widening the cheaper one would pull an extra column through
@@ -1759,14 +1671,15 @@ describe("getAllOpenLocationSlugsWithNames", () => {
   // Same two-survivor seed as the XML sitemap's, and for the same mutant: a
   // `slice(0, 1)` here truncated sitemap.md to a single link and no assertion
   // in this file noticed.
-  it("excludes closed locations and returns every open one, not just the first", async () => {
+  it("returns every location, not just the first", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", slug: "amesbury", isClosed: 0, latitude: 51.01 });
-    seedLocation({ id: 402, foodbankId: SALISBURY, name: "Wilton", slug: "wilton", isClosed: 1, latitude: 51.02 });
-    seedLocation({ id: 403, foodbankId: SALISBURY, name: "Bemerton Heath", slug: "bemerton", isClosed: 0, latitude: 51.03 });
+    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", slug: "amesbury", latitude: 51.01 });
+    seedLocation({ id: 402, foodbankId: SALISBURY, name: "Wilton", slug: "wilton", latitude: 51.02 });
+    seedLocation({ id: 403, foodbankId: SALISBURY, name: "Bemerton Heath", slug: "bemerton", latitude: 51.03 });
 
     expect(await getAllOpenLocationSlugsWithNames(session)).toEqual([
       { foodbank_slug: "salisbury", slug: "amesbury", name: "Amesbury" },
+      { foodbank_slug: "salisbury", slug: "wilton", name: "Wilton" },
       { foodbank_slug: "salisbury", slug: "bemerton", name: "Bemerton Heath" },
     ]);
   });
@@ -1790,23 +1703,22 @@ describe("getAllOpenLocationSlugsWithNames", () => {
 // ---------------------------------------------------------------------------
 
 describe("getOpenDonationPointLocations", () => {
-  // Both halves of the predicate matter and each hides the other's absence, so
-  // the seed carries a closed donation-point location AND an open
-  // non-donation-point one. Ports
+  // The predicate needs a non-donation-point row in the seed, or a missing
+  // WHERE clause passes. Ports Django's
   // `FoodbankLocation.objects.filter(is_closed = False,
-  // is_donation_point = True)` (givefood/utils/geo.py:423) -- the candidate set
-  // for the location branch of donationpoint_search.
+  // is_donation_point = True)` (givefood/utils/geo.py:423) minus the closed
+  // half, which went with the column in 0030 -- the candidate set for the
+  // location branch of donationpoint_search.
   // TWO ROWS SURVIVE THE FILTER, deliberately. With a single survivor this
   // test could not tell a working WHERE clause from `results.slice(0, 1)` --
   // a mutant that passed the whole file and would have cut the
   // donationpoint_search candidate set to one location nationwide, silently
   // returning "no donation points near you" everywhere but one street.
-  it("returns only open locations that are donation points, and all of them", async () => {
+  it("returns only locations that are donation points, and all of them", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", isClosed: 0, isDonationPoint: 1, latitude: 51.01 });
-    seedLocation({ id: 402, foodbankId: SALISBURY, name: "Wilton", isClosed: 1, isDonationPoint: 1, latitude: 51.02 });
-    seedLocation({ id: 403, foodbankId: SALISBURY, name: "Bemerton Heath", isClosed: 0, isDonationPoint: 0, latitude: 51.03 });
-    seedLocation({ id: 404, foodbankId: SALISBURY, name: "Coombe Bissett", isClosed: 0, isDonationPoint: 1, latitude: 51.04 });
+    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", isDonationPoint: 1, latitude: 51.01 });
+    seedLocation({ id: 403, foodbankId: SALISBURY, name: "Bemerton Heath", isDonationPoint: 0, latitude: 51.03 });
+    seedLocation({ id: 404, foodbankId: SALISBURY, name: "Coombe Bissett", isDonationPoint: 1, latitude: 51.04 });
 
     expect(asc(ids(await getOpenDonationPointLocations(session)))).toEqual([401, 404]);
   });
@@ -1834,7 +1746,6 @@ describe("getOpenDonationPointLocations", () => {
     const [row] = await getOpenDonationPointLocations(session);
 
     expect(row!.is_donation_point).toBe(true);
-    expect(row!.is_closed).toBe(false);
     expect(row!.is_mobile).toBeNull();
     expect(row!.foodbank_slug).toBe("salisbury");
   });
@@ -1846,7 +1757,7 @@ describe("getOpenDonationPointLocations", () => {
 
 describe("getOpenLocationCoordinates", () => {
   // THREE COLUMNS, NOT `SELECT *`. WP 2.5's measurement was that fetching
-  // every column of every open row -- ~2,000 locations, 39 columns each, one
+  // every column of every open row -- ~2,000 locations, 38 columns each, one
   // of them a boundary GeoJSON blob -- to rank by distance and then discard
   // all but 20 dominated the cost of every uncached search. If someone
   // "simplifies" this to reuse getAllOpenLocations the site still works and
@@ -1862,28 +1773,27 @@ describe("getOpenLocationCoordinates", () => {
     expect(row).toEqual({ id: 401, latitude: 51.1725, longitude: -1.7825 });
   });
 
-  // Two open rows, one closed. The second open row is what separates a live
-  // `is_closed = 0` from `queryCoordinates` returning `results.slice(0, 1)` --
-  // and that mutant survived this file, leaving nearest() a candidate set of
-  // one location for the entire country. Every search result would still
-  // render, just with the wrong locations in it.
-  it("excludes closed locations but keeps every open one in the candidate set", async () => {
+  // More than one row. The second row is what separates a working query from
+  // `queryCoordinates` returning `results.slice(0, 1)` -- and that mutant
+  // survived this file, leaving nearest() a candidate set of one location for
+  // the entire country. Every search result would still render, just with the
+  // wrong locations in it.
+  it("keeps every location in the candidate set", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", isClosed: 0, latitude: 51.01 });
-    seedLocation({ id: 402, foodbankId: SALISBURY, name: "Wilton", isClosed: 1, latitude: 51.02 });
-    seedLocation({ id: 403, foodbankId: SALISBURY, name: "Bemerton Heath", isClosed: 0, latitude: 51.03 });
+    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", latitude: 51.01 });
+    seedLocation({ id: 402, foodbankId: SALISBURY, name: "Wilton", latitude: 51.02 });
+    seedLocation({ id: 403, foodbankId: SALISBURY, name: "Bemerton Heath", latitude: 51.03 });
 
-    expect(asc(ids(await getOpenLocationCoordinates(session)))).toEqual([401, 403]);
+    expect(asc(ids(await getOpenLocationCoordinates(session)))).toEqual([401, 402, 403]);
   });
 
-  // The comment on this function claims it is "covered entirely by
-  // loc_open_latlng_idx". That is a claim about a query plan, so it is checked
-  // by asking the engine for the plan rather than by believing the comment.
-  // D1 is SQLite, and the index is the partial `(latitude, longitude) WHERE
-  // is_closed = 0` from 0001_core.sql:80 -- add a column to this SELECT and
-  // the plan stops saying COVERING, at which point the query starts touching
-  // the table (boundary_geojson blob and all) for every open location on every
-  // uncached search.
+  // The comment on this function claims it is covered entirely by an index.
+  // That is a claim about a query plan, so it is checked by asking the engine
+  // for the plan rather than by believing the comment. D1 is SQLite, and the
+  // index is loc_latlng_idx `(latitude, longitude)` from 0029 -- add a column
+  // to this SELECT and the plan stops saying COVERING, at which point the
+  // query starts touching the table (boundary_geojson blob and all) for every
+  // location on every uncached search.
   //
   // THE PLAN IS TAKEN FROM prepared[0], i.e. from the statement this function
   // really issued. An earlier version of this test planned a hand-typed copy
@@ -1897,7 +1807,7 @@ describe("getOpenLocationCoordinates", () => {
 
     await getOpenLocationCoordinates(session);
 
-    expect(planFor(prepared[0]!)).toEqual(["SCAN foodbanklocation USING COVERING INDEX loc_open_latlng_idx"]);
+    expect(planFor(prepared[0]!)).toEqual(["SCAN foodbanklocation USING COVERING INDEX loc_latlng_idx"]);
   });
 
   // SUSPECT, PINNED AS-IS. latitude/longitude are NULLABLE (0001_core.sql:64)
@@ -1907,7 +1817,7 @@ describe("getOpenLocationCoordinates", () => {
   // haversine arithmetic, so it ranks as if it stood at 0°N 0°E, ~5,000 km off
   // Salisbury: never a winner, never an error, never visible. The identical
   // gap exists on the donation-point side.
-  it("returns open rows with NULL coordinates, contradicting CoordinateRow's types", async () => {
+  it("returns rows with NULL coordinates, contradicting CoordinateRow's types", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
     seedLocation({ id: 401, foodbankId: SALISBURY, name: "Ungeocoded Hub", latitude: null, longitude: null });
 
@@ -1933,10 +1843,9 @@ describe("getOpenDonationPointLocationCoordinates", () => {
   // coordinate query: one survivor cannot distinguish a working WHERE clause
   // from a truncating `.slice(0, 1)`. The exact-object assertion stays, since
   // it is what pins the three-column projection.
-  it("projects exactly id, latitude and longitude for every open donation-point location", async () => {
+  it("projects exactly id, latitude and longitude for every donation-point location", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
     seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", isDonationPoint: 1, latitude: 51.1725, longitude: -1.7825 });
-    seedLocation({ id: 402, foodbankId: SALISBURY, name: "Wilton", isDonationPoint: 1, isClosed: 1, latitude: 51.08 });
     seedLocation({ id: 403, foodbankId: SALISBURY, name: "Bemerton Heath", isDonationPoint: 0, latitude: 51.09 });
     seedLocation({ id: 404, foodbankId: SALISBURY, name: "Coombe Bissett", isDonationPoint: 1, latitude: 51.21, longitude: -1.75 });
 
@@ -1958,18 +1867,18 @@ describe("getOpenDonationPointLocationCoordinates", () => {
     expect(ids(await getOpenDonationPointLocationCoordinates(session))).toEqual([401]);
   });
 
-  // The second half of the same query-plan claim: a SEPARATE partial index
-  // (0001_core.sql:81-82) exists for exactly this two-predicate candidate set.
-  // If the WHERE clause is ever reordered or a predicate reworded, SQLite
-  // silently falls back to loc_open_latlng_idx plus a table lookup per row --
-  // still correct, quietly slower on every donation-point search.
-  it("is answered as a covering scan of the two-predicate partial index", async () => {
+  // The second half of the same query-plan claim: a SEPARATE partial index,
+  // loc_dp_latlng_idx `(latitude, longitude) WHERE is_donation_point = 1`
+  // (0029), exists for exactly this candidate set. If the predicate is ever
+  // reworded, SQLite silently falls back to loc_latlng_idx plus a table lookup
+  // per row -- still correct, quietly slower on every donation-point search.
+  it("is answered as a covering scan of the donation-point partial index", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
     seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", isDonationPoint: 1 });
 
     await getOpenDonationPointLocationCoordinates(session);
 
-    expect(planFor(prepared[0]!)).toEqual(["SCAN foodbanklocation USING COVERING INDEX loc_open_dp_latlng_idx"]);
+    expect(planFor(prepared[0]!)).toEqual(["SCAN foodbanklocation USING COVERING INDEX loc_dp_latlng_idx"]);
   });
 });
 
@@ -2008,28 +1917,21 @@ describe("getOpenLocationCoordinatesWithFoodbankId", () => {
     expect(byId.get(402)).toBe(WESTBURY);
   });
 
-  it("excludes closed locations", async () => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", isClosed: 0, latitude: 51.01 });
-    seedLocation({ id: 402, foodbankId: SALISBURY, name: "Wilton", isClosed: 1, latitude: 51.02 });
-
-    expect(ids(await getOpenLocationCoordinatesWithFoodbankId(session))).toEqual([401]);
-  });
-
   // The function's own comment states this is "not a covering-index scan the
-  // way the plain coordinate query is (foodbank_id isn't in
-  // loc_open_latlng_idx)". Executed rather than believed, and asserted as the
-  // exact plan so that the day someone adds foodbank_id to that index -- which
-  // WOULD make it covering -- this test says so instead of the comment quietly
-  // becoming false.
-  it("still uses the partial index but is NOT a covering scan", async () => {
+  // way the plain coordinate query is" (foodbank_id isn't in the
+  // (latitude, longitude) index). Executed rather than believed, and asserted
+  // as the exact plan. With 0029's plain loc_latlng_idx there is no WHERE
+  // clause for an index to answer, so SQLite reads the table itself; the day
+  // someone adds foodbank_id to that index -- which WOULD make it covering --
+  // this test says so instead of the comment quietly becoming false.
+  it("is a plain table scan, NOT a covering index scan", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
     seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury" });
 
     await getOpenLocationCoordinatesWithFoodbankId(session);
     const plan = planFor(prepared[0]!);
 
-    expect(plan).toEqual(["SCAN foodbanklocation USING INDEX loc_open_latlng_idx"]);
+    expect(plan).toEqual(["SCAN foodbanklocation"]);
     expect(plan[0]).not.toContain("COVERING");
   });
 });
@@ -2096,41 +1998,10 @@ describe("hasServiceArea", () => {
     expect(await hasServiceArea(session, WESTBURY)).toBe(false);
   });
 
-  // NO is_closed FILTER, matching Django's `.filter(foodbank = self)` exactly:
-  // a closed location's boundary still counts. That is the ported behaviour,
-  // not an oversight -- the flag it feeds is "this food bank has a service-area
-  // map to show", and the map still draws.
-  it("counts a CLOSED location's boundary, matching the Django queryset", async () => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", isClosed: 1, boundaryGeojson: BOUNDARY });
-
-    expect(await hasServiceArea(session, SALISBURY)).toBe(true);
-  });
-
   it("is false for a food bank with no locations at all", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
 
     expect(await hasServiceArea(session, SALISBURY)).toBe(false);
-  });
-
-  // Django's has_service_area() opens with `if self.no_locations == 0: return
-  // False` (models/foodbank.py:296-298), a short-circuit this function does NOT
-  // carry -- it needs the parent's location counter and this one is given only
-  // an id. It lives with whoever holds that counter: since github #52 item 3 that
-  // is foodbank.ts's getFoodbankBySlugWithServiceArea, whose slug-keyed twin of
-  // the statement below is the spelling all three WFBN page routes now use.
-  // Pinned here so the split stays deliberate and visible: called directly on a
-  // food bank whose only location is closed (no_locations 0, since 0028 counts
-  // open ones), this function answers from the rows and says true, where
-  // Django -- and that other spelling -- would have said false.
-  it("answers from the rows, not from the parent's no_locations count", async () => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", boundaryGeojson: BOUNDARY, isClosed: 1 });
-
-    expect(
-      (db.prepare("SELECT no_locations AS n FROM foodbank_full WHERE id = ?").get(SALISBURY) as { n: number }).n,
-    ).toBe(0);
-    expect(await hasServiceArea(session, SALISBURY)).toBe(true);
   });
 
   // Returns a real boolean, not the count row SQLite hands back. The template
@@ -2216,18 +2087,6 @@ describe("getLocationsByIds", () => {
     seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury" });
 
     expect(ids(await getLocationsByIds(session, [401, 401]))).toEqual([401, 401]);
-  });
-
-  // NO is_closed FILTER: the ids came from a candidate set that already
-  // filtered on it, and re-filtering here would be dead weight -- but it also
-  // means this function will happily return a closed location if handed its
-  // id. Pinned so the division of labour between the ranking query and the
-  // fetch is a decision on record rather than an omission.
-  it("returns a closed location when explicitly asked for it by id", async () => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", isClosed: 1 });
-
-    expect(ids(await getLocationsByIds(session, [401]))).toEqual([401]);
   });
 
   it("maps the flag columns and carries the parent's fields", async () => {
@@ -2358,20 +2217,6 @@ describe("getFoodbankLocationBySlugs", () => {
     expect(await getFoodbankLocationBySlugs(session, "salisbury", "wilton")).toBeNull();
   });
 
-  // NO is_closed FILTER: a closed location keeps its own page and its own
-  // geo.json, which is what the admin needs (foodbankLocation.ts:31 loads the
-  // row it is about to edit through this function -- filtering closed rows
-  // would make a closed location uneditable, and therefore unreopenable).
-  it("finds a CLOSED location, which the admin edit form depends on", async () => {
-    seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", slug: "amesbury", isClosed: 1 });
-
-    const row = await getFoodbankLocationBySlugs(session, "salisbury", "amesbury");
-
-    expect(row!.id).toBe(401);
-    expect(row!.is_closed).toBe(true);
-  });
-
   // The single row goes through mapLocationRow, unlike the raw `.first()`
   // results elsewhere in this package -- the location detail page reads
   // `location.is_mobile` and the admin form checkboxes read all four flags
@@ -2422,24 +2267,22 @@ describe("getFoodbankLocationBySlugs", () => {
 // ---------------------------------------------------------------------------
 
 describe("getOpenLocationsByConstituencyId", () => {
-  // Both halves of the predicate matter and each hides the other's absence:
-  // seed a closed location inside the constituency and an open one outside it,
-  // so dropping either clause changes the result. Ports
-  // `ParliamentaryConstituency.location_obj()`
-  // (givefood/models/political.py:94-96), which filters on the FK plus
-  // is_closed = False.
-  // Four rows, TWO of which survive: a constituency with a single location
-  // cannot tell the filters from `results.slice(0, 1)`, and that mutant
+  // A location outside the constituency is seeded, so dropping the FK clause
+  // changes the result. Ports `ParliamentaryConstituency.location_obj()`
+  // (givefood/models/political.py:94-96), which filtered on the FK plus
+  // is_closed = False; the closed half went with the column in 0030.
+  // Four rows, THREE of which survive: a constituency with a single location
+  // cannot tell the filter from `results.slice(0, 1)`, and that mutant
   // survived this file -- /constituency/<slug>/ would have drawn one marker
   // where a city has six, with no error and no missing page.
-  it("returns open locations in that constituency only, and all of them", async () => {
+  it("returns locations in that constituency only, and all of them", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", pconId: SALISBURY_PCON, isClosed: 0, latitude: 51.01 });
-    seedLocation({ id: 402, foodbankId: SALISBURY, name: "Wilton", pconId: SALISBURY_PCON, isClosed: 1, latitude: 51.02 });
-    seedLocation({ id: 403, foodbankId: SALISBURY, name: "Warminster", pconId: SOUTH_WEST_WILTS_PCON, isClosed: 0, latitude: 51.03 });
-    seedLocation({ id: 404, foodbankId: SALISBURY, name: "Bemerton Heath", pconId: SALISBURY_PCON, isClosed: 0, latitude: 51.04 });
+    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", pconId: SALISBURY_PCON, latitude: 51.01 });
+    seedLocation({ id: 402, foodbankId: SALISBURY, name: "Wilton", pconId: SALISBURY_PCON, latitude: 51.02 });
+    seedLocation({ id: 403, foodbankId: SALISBURY, name: "Warminster", pconId: SOUTH_WEST_WILTS_PCON, latitude: 51.03 });
+    seedLocation({ id: 404, foodbankId: SALISBURY, name: "Bemerton Heath", pconId: SALISBURY_PCON, latitude: 51.04 });
 
-    expect(asc(ids(await getOpenLocationsByConstituencyId(session, SALISBURY_PCON)))).toEqual([401, 404]);
+    expect(asc(ids(await getOpenLocationsByConstituencyId(session, SALISBURY_PCON)))).toEqual([401, 402, 404]);
   });
 
   // parliamentary_constituency_id is nullable -- a location outside the
@@ -2485,7 +2328,6 @@ describe("getOpenLocationsByConstituencyId", () => {
     const [row] = await getOpenLocationsByConstituencyId(session, SALISBURY_PCON);
 
     expect(row!.is_donation_point).toBeNull();
-    expect(row!.is_closed).toBe(false);
     expect(row!.foodbank_name).toBe("Salisbury Foodbank");
   });
 });
@@ -2496,20 +2338,21 @@ describe("getOpenLocationsByConstituencyId", () => {
 
 describe("getOpenLocationsByCountry", () => {
   // Ports `FoodbankLocation.objects.filter(country = country_name,
-  // is_closed = False)` (givefood/views.py:302-305). Both predicates seeded
-  // against a row that would survive dropping either one.
-  // England keeps TWO of its three rows. A one-row answer would be produced
+  // is_closed = False)` (givefood/views.py:302-305), minus the closed half,
+  // which went with the column in 0030. A Scottish row is seeded against
+  // dropping the country predicate.
+  // England has THREE rows. A one-row answer would be produced
   // just as happily by `results.slice(0, 1)`, which survived this file until
   // this seed grew: England's geo.json holds ~1,700 features, and that mutant
   // reduces it to one without touching Scotland's or raising anything.
-  it("returns open locations in that country only, and all of them", async () => {
+  it("returns locations in that country only, and all of them", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury" });
-    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", country: "England", isClosed: 0, latitude: 51.01 });
-    seedLocation({ id: 402, foodbankId: SALISBURY, name: "Wilton", country: "England", isClosed: 1, latitude: 51.02 });
-    seedLocation({ id: 403, foodbankId: SALISBURY, name: "Leith Hub", country: "Scotland", isClosed: 0, latitude: 51.03 });
-    seedLocation({ id: 404, foodbankId: SALISBURY, name: "Bemerton Heath", country: "England", isClosed: 0, latitude: 51.04 });
+    seedLocation({ id: 401, foodbankId: SALISBURY, name: "Amesbury", country: "England", latitude: 51.01 });
+    seedLocation({ id: 402, foodbankId: SALISBURY, name: "Wilton", country: "England", latitude: 51.02 });
+    seedLocation({ id: 403, foodbankId: SALISBURY, name: "Leith Hub", country: "Scotland", latitude: 51.03 });
+    seedLocation({ id: 404, foodbankId: SALISBURY, name: "Bemerton Heath", country: "England", latitude: 51.04 });
 
-    expect(asc(ids(await getOpenLocationsByCountry(session, "England")))).toEqual([401, 404]);
+    expect(asc(ids(await getOpenLocationsByCountry(session, "England")))).toEqual([401, 402, 404]);
     expect(ids(await getOpenLocationsByCountry(session, "Scotland"))).toEqual([403]);
   });
 
@@ -2590,7 +2433,6 @@ describe("getOpenLocationsByCountry", () => {
 
     const [row] = await getOpenLocationsByCountry(session, "England");
 
-    expect(row!.is_closed).toBe(false);
     expect(row!.is_donation_point).toBe(true);
     expect(row!.is_mobile).toBeNull();
     expect(row!.place_has_photo).toBe(false);

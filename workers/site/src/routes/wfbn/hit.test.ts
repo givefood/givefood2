@@ -60,7 +60,7 @@ import type { AppEnv } from "../../types";
 // CONFLICT` upsert, adding @never_cache's Cache-Control or Expires, adding an
 // Origin check, folding the query string into the index, `app.all` in place of
 // `app.post`, mounting the route under the locale prefixes, and -- in
-// packages/db -- `SELECT *`, an `AND is_closed = 0`, and `OR 1 = 1`.
+// packages/db -- `SELECT *` and `OR 1 = 1`.
 //
 // The mutant worth calling out is "lowercase the slug before the lookup",
 // which looks equivalent (every slug in the table is slugified, so the value
@@ -146,7 +146,6 @@ function env(): AppEnv["Bindings"] {
 
 const SALISBURY = "salisbury";
 const BATH = "bath";
-const CLOSED = "closed-town";
 // Django's URL converter is `<slug:slug>`, i.e. [-a-zA-Z0-9_]+, so an
 // underscore and a digit are both legal in a real slug and both have to survive
 // into the index unchanged -- see "the slug reaches the data point verbatim".
@@ -156,18 +155,18 @@ const ODD = "st_marys-2";
 // endpoint never reads is left NULL on purpose, so that a future version of
 // hit.ts that started reading one of them fails here rather than silently
 // beaconing a null.
-function seedFoodbank(id: number, slug: string, isClosed: 0 | 1 = 0): void {
+function seedFoodbank(id: number, slug: string): void {
   db.prepare(
     `INSERT INTO foodbank
        (id, uuid, name, slug, address, postcode, country, lat_lng,
         charity_just_foodbank, contact_email, url, shopping_list_url,
-        address_is_administrative, is_closed, days_between_needs,
+        address_is_administrative, days_between_needs,
         created, modified)
      VALUES (?, ?, ?, ?, '1 High St', 'SP1 1AA', 'England', '51.06,-1.79',
         0, 'mail@example.org', 'https://example.org/', 'https://example.org/list/',
-        0, ?, 14,
+        0, 14,
         '2019-06-01 09:00:00.000000', '2026-08-14 09:15:00.000000')`,
-  ).run(id, `uuid-${id}`.padEnd(32, "0"), `Food bank ${id}`, slug, isClosed);
+  ).run(id, `uuid-${id}`.padEnd(32, "0"), `Food bank ${id}`, slug);
 }
 
 // SEEDED IN EVERY TEST, DELIBERATELY, AND NEVER VARIED.
@@ -417,19 +416,6 @@ describe("an unknown slug", () => {
 
     expect(res.status).toBe(404);
     expect(points).toEqual([]);
-  });
-
-  it("still counts a CLOSED food bank, whose page is still served", async () => {
-    // Django filters on slug alone -- no is_closed clause (gfwfbn/views.py:1210)
-    // -- and the closed food bank's page is still rendered and still fires the
-    // beacon. Adding the `is_closed = 0` that most other queries in
-    // packages/db carry would be a plausible "harmonisation" that silently
-    // stops counting a whole class of page.
-    seedFoodbank(90, CLOSED, 1);
-    const res = await beacon(`/needs/at/${CLOSED}/hit/`);
-
-    expect(res.status).toBe(204);
-    expect(points).toEqual([{ indexes: [CLOSED], blobs: [CLOSED, "GB"], doubles: [1] }]);
   });
 
   it("counts food bank 0, rather than reporting it missing", async () => {

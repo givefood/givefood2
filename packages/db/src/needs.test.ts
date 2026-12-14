@@ -40,9 +40,9 @@ import type { Session } from "./types";
 // executed and found to be EQUIVALENT under this schema, and are recorded
 // here so nobody spends the afternoon rediscovering them:
 //
-//   * `published = 1` -> `published <> 0`, and `is_closed = 0` ->
-//     `is_closed IS NOT 1`. Both columns are NOT NULL and only ever hold
-//     Django's 0/1, so the two spellings cannot disagree on reachable data.
+//   * `published = 1` -> `published <> 0`. The column is NOT NULL and only
+//     ever holds Django's 0/1, so the two spellings cannot disagree on
+//     reachable data.
 //   * `latest_need_id = need_id` -> `IS`, and `category = ?` -> `IS ?`. The
 //     `IS NOT ?` vs `!= ?` family has bitten this repo before, but not here:
 //     foodbankchangeline.need_id, .category and .type are all NOT NULL
@@ -135,7 +135,6 @@ interface FoodbankSeed {
   alt_name?: string | null;
   slug?: string;
   network?: string | null;
-  is_closed?: number;
   latest_need_id?: number | null;
 }
 
@@ -149,11 +148,11 @@ function seedFoodbank(fb: FoodbankSeed): void {
     `INSERT INTO foodbank (
        id, uuid, name, alt_name, slug, network, address, postcode, country, lat_lng,
        charity_just_foodbank, contact_email, url, shopping_list_url,
-       address_is_administrative, is_closed, days_between_needs,
+       address_is_administrative, days_between_needs,
        created, modified, latest_need_id
      ) VALUES (?, ?, ?, ?, ?, ?, 'Address', 'SP2 9DY', 'England', '51.06,-1.79',
        0, 'info@example.org', 'https://example.org/', 'https://example.org/list/',
-       0, ?, 7,
+       0, 7,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000', ?)`,
   ).run(
     fb.id,
@@ -162,7 +161,6 @@ function seedFoodbank(fb: FoodbankSeed): void {
     fb.alt_name === undefined ? null : fb.alt_name,
     fb.slug ?? `foodbank-${fb.id}`,
     fb.network === undefined ? "Trussell Trust" : fb.network,
-    fb.is_closed ?? 0,
     fb.latest_need_id === undefined ? null : fb.latest_need_id,
   );
 }
@@ -1076,19 +1074,6 @@ describe("getFoodbankIdsByCategory", () => {
     seedNeed({ id: 504, foodbank_id: 3, created: at(5) });
     seedLine({ id: 4, need_id: 503, item: "Fusilli", category: "Pasta" });
     seedLine({ id: 5, need_id: 504, item: "Soup", category: "Tinned Soup" });
-
-    expect(await getFoodbankIdsByCategory(session, "Pasta")).toEqual([1]);
-  });
-
-  // `is_closed = 0` lives in the JOIN's ON clause, mirroring
-  // find_locations_by_category's own `is_closed=False` on the same
-  // queryset. Moving it to the WHERE clause would be equivalent here (an
-  // inner join), but dropping it entirely would put shut food banks on the
-  // "who needs pasta near me" map.
-  it("excludes closed food banks", async () => {
-    seedFoodbank({ id: 4, name: "Closed Foodbank", slug: "closed", latest_need_id: 505, is_closed: 1 });
-    seedNeed({ id: 505, foodbank_id: 4, created: at(5) });
-    seedLine({ id: 6, need_id: 505, item: "Spaghetti", category: "Pasta" });
 
     expect(await getFoodbankIdsByCategory(session, "Pasta")).toEqual([1]);
   });

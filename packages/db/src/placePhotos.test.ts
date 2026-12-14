@@ -161,12 +161,12 @@ function seedFoodbank(
        id, uuid, name, slug, address, postcode, country, lat_lng,
        place_id, place_has_photo,
        charity_just_foodbank, contact_email, url, shopping_list_url,
-       address_is_administrative, is_closed, days_between_needs,
+       address_is_administrative, days_between_needs,
        created, modified
      ) VALUES (?, ?, ?, ?, 'Address', 'SP2 9DY', 'England', '51.06,-1.79',
        ?, ?,
        0, 'info@example.org', 'https://example.org/', 'https://example.org/list/',
-       0, 0, 7, ?, ?)`,
+       0, 7, ?, ?)`,
   ).run(id, `uuid-fb-${id}`, name, slug, placeId, hasPhoto, DJANGO_EPOCH, DJANGO_EPOCH);
 }
 
@@ -183,8 +183,8 @@ function seedLocation(db: DatabaseSync, { id, foodbankId, name, slug, placeId, h
   db.prepare(
     `INSERT INTO foodbanklocation (
        id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng,
-       place_id, place_has_photo, is_closed, modified
-     ) VALUES (?, ?, ?, ?, ?, 'Address', 'SP2 9DY', 'England', '51.06,-1.79', ?, ?, 0, ?)`,
+       place_id, place_has_photo, modified
+     ) VALUES (?, ?, ?, ?, ?, 'Address', 'SP2 9DY', 'England', '51.06,-1.79', ?, ?, ?)`,
   ).run(id, `uuid-loc-${id}`, foodbankId, name, slug, placeId, hasPhoto, DJANGO_EPOCH);
 }
 
@@ -192,8 +192,8 @@ function seedDonationPoint(db: DatabaseSync, { id, foodbankId, name, slug, place
   db.prepare(
     `INSERT INTO foodbankdonationpoint (
        id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng,
-       place_id, place_has_photo, is_closed, in_store_only, modified
-     ) VALUES (?, ?, ?, ?, ?, 'Address', 'SP2 9DY', 'England', '51.06,-1.79', ?, ?, 0, 0, ?)`,
+       place_id, place_has_photo, in_store_only, modified
+     ) VALUES (?, ?, ?, ?, ?, 'Address', 'SP2 9DY', 'England', '51.06,-1.79', ?, ?, 0, ?)`,
   ).run(id, `uuid-dp-${id}`, foodbankId, name, slug, placeId, hasPhoto, DJANGO_EPOCH);
 }
 

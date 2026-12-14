@@ -17,11 +17,8 @@ import type { AppEnv } from "../../types";
 //
 //   * the whole page hangs off find_locations(lat_lng, 20, True) --
 //     skip_first=True. The item dropped is index 0 of a GLOBAL ranking, not
-//     "the food bank itself"; those are the same thing only while the food
-//     bank is in the candidate set at all, which a CLOSED one is not;
-//   * the candidate scans filter is_closed = 0 on both tables. A filter that
-//     stopped working would put shut food banks back on the page, which is
-//     the single worst thing this site can tell someone;
+//     "the food bank itself"; those are the same thing only because the food
+//     bank is in the candidate set, at distance zero from its own page;
 //   * the list interleaves two row KINDS with different markup and different
 //     URL shapes -- an organisation links to /needs/at/<slug>/, a location to
 //     /needs/at/<foodbank_slug>/<slug>/ and additionally prints its parent's
@@ -149,7 +146,6 @@ interface FoodbankSeed {
   country?: string;
   charityName?: string | null;
   charityNumber?: string | null;
-  isClosed?: 0 | 1;
   latestNeedId?: number | null;
 }
 
@@ -157,10 +153,10 @@ function seedFoodbank(s: FoodbankSeed): void {
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, alt_name, slug, address, postcode, country, lat_lng,
        latitude, longitude, network, charity_number, charity_just_foodbank, charity_name,
-       contact_email, url, shopping_list_url, address_is_administrative, is_closed,
+       contact_email, url, shopping_list_url, address_is_administrative,
        days_between_needs, latest_need_id, created, modified)
      VALUES (?, ?, ?, ?, ?, '12 High Street\r\nHarnham', 'SP2 8LZ', ?, ?, ?, ?, NULL, ?, 0, ?, ?,
-       ?, ?, 0, ?, 14, ?,
+       ?, ?, 0, 14, ?,
        '2020-01-01 00:00:00.000000', '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
@@ -177,7 +173,6 @@ function seedFoodbank(s: FoodbankSeed): void {
     `info@${s.slug}.invalid`,
     `https://${s.slug}.invalid/`,
     `https://${s.slug}.invalid/list/`,
-    s.isClosed ?? 0,
     s.latestNeedId ?? null,
   );
 }
@@ -201,13 +196,12 @@ function seedLocation(o: {
   slug: string;
   lat: number;
   lng: number;
-  isClosed?: 0 | 1;
   boundary?: string | null;
 }): void {
   db.prepare(
     `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country,
-       lat_lng, latitude, longitude, is_closed, boundary_geojson, phone_number, email, modified)
-     VALUES (?, ?, ?, ?, ?, '1 Side Street', 'SP1 1AA', 'England', ?, ?, ?, ?, ?, NULL, NULL,
+       lat_lng, latitude, longitude, boundary_geojson, phone_number, email, modified)
+     VALUES (?, ?, ?, ?, ?, '1 Side Street', 'SP1 1AA', 'England', ?, ?, ?, ?, NULL, NULL,
        '2020-01-01 00:00:00.000000')`,
   ).run(
     o.id,
@@ -218,7 +212,6 @@ function seedLocation(o: {
     `${o.lat},${o.lng}`,
     o.lat,
     o.lng,
-    o.isClosed ?? 0,
     o.boundary ?? null,
   );
 }
@@ -242,12 +235,6 @@ function seedLocation(o: {
 //   loc 105 tisbury         12.245657
 //   fb  3 andover           16.587269
 //   fb  5 shaftesbury       18.034474
-//
-// And two rows that MUST NEVER APPEAR, both sited ~9 metres from Salisbury so
-// they would rank second and third if the is_closed filters stopped working:
-//
-//   fb  4 closed-bank       is_closed = 1
-//   loc 103 closed-outreach is_closed = 1
 function seed(): void {
   seedFoodbank({
     id: 1,
@@ -280,14 +267,6 @@ function seed(): void {
   seedFoodbank({ id: 3, slug: "andover", name: "Andover", lat: 51.2113, lng: -1.4871, latestNeedId: 103 });
   seedNeed({ id: 103, foodbankId: 3, changeText: "Rice" });
 
-  // Closed, and sited about nine metres from Salisbury -- so it is the second
-  // nearest thing in the fixture and would head the list if `is_closed = 0`
-  // ever fell out of getOpenFoodbankCoordinates. It also has a nearby page of
-  // its own (Django's get_object_or_404 does not filter is_closed), which is
-  // what the skip_first test below is about.
-  seedFoodbank({ id: 4, slug: "closed-bank", name: "Closed Bank", lat: 51.0689, lng: -1.7946, isClosed: 1, latestNeedId: 104 });
-  seedNeed({ id: 104, foodbankId: 4, changeText: "Nothing" });
-
   // Jersey is outside CHARITY_DETAIL_COUNTRIES, so has_charity_details is
   // false here and true for Salisbury -- the one context value this handler
   // computes that nothing else on the page can produce.
@@ -319,7 +298,6 @@ function seed(): void {
     lng: -1.81,
     boundary: '{"type":"Polygon","coordinates":[]}',
   });
-  seedLocation({ id: 103, foodbankId: 2, name: "Closed Outreach", slug: "closed-outreach", lat: 51.0689, lng: -1.7946, isClosed: 1 });
   seedLocation({ id: 104, foodbankId: 3, name: "Downton Hub", slug: "downton", lat: 51.0, lng: -1.75 });
   seedLocation({ id: 105, foodbankId: 5, name: "Tisbury Store", slug: "tisbury", lat: 51.062, lng: -2.076 });
 }
@@ -473,8 +451,8 @@ describe("wfbnFoodbankNearby -- the response envelope", () => {
       ["SELECT * FROM foodbank_full WHERE slug = ?", ["salisbury"]],
       ["SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)", ["salisbury"]],
       // The two candidate scans, issued concurrently and bound to nothing.
-      ["SELECT id, latitude, longitude FROM foodbank WHERE is_closed = 0", []],
-      ["SELECT id, latitude, longitude FROM foodbanklocation WHERE is_closed = 0", []],
+      ["SELECT id, latitude, longitude FROM foodbank", []],
+      ["SELECT id, latitude, longitude FROM foodbanklocation", []],
       // Wave two: the ranked winners, by id, in ranked order. Three food banks
       // and four locations out of a five-and-five candidate set.
       ["SELECT * FROM foodbank_full WHERE id IN (?, ?, ?)", [2, 3, 5]],
@@ -622,23 +600,6 @@ describe("wfbnFoodbankNearby -- the list, which is the whole page", () => {
     ]);
   });
 
-  // THE ROW THAT IS NOT THERE, which is the only kind of assertion that can
-  // fail when a filter stops filtering. Both closed rows sit about nine metres
-  // from Salisbury, so if `WHERE is_closed = 0` fell out of either coordinate
-  // scan they would be second and third in the list above -- and this site
-  // sending someone to a food bank that has shut is the worst single thing it
-  // can do. Seeding them far away instead would have made this test pass
-  // against a scan with no filter at all.
-  it("excludes closed food banks and closed locations even when they are the nearest things there are", async () => {
-    const html = await body("/needs/at/salisbury/nearby/");
-
-    expect(html).not.toContain("Closed Bank");
-    expect(html).not.toContain("closed-outreach");
-    // And they really are nearer than everything that IS listed -- otherwise
-    // the negatives above would hold for a filter that never ran.
-    expect(rowsOf(html)[0]).toBe("/needs/at/salisbury/harnham/|Harnham Centre|Salisbury|0.0mi away");
-  });
-
   // skip_first=True, the whole reason this page calls find_locations with a
   // third argument. Salisbury is at distance zero from itself and is dropped;
   // its own location, on the very same spot, is NOT -- only index 0 goes.
@@ -652,31 +613,6 @@ describe("wfbnFoodbankNearby -- the list, which is the whole page", () => {
     expect(rows).not.toContain("/needs/at/salisbury/|Salisbury||0.0mi away");
     expect(rows.some((row) => row.startsWith("/needs/at/salisbury/|"))).toBe(false);
     expect(rows[0]).toBe("/needs/at/salisbury/harnham/|Harnham Centre|Salisbury|0.0mi away");
-  });
-
-  // SUSPECT, PINNED AS-IS, AND IT IS PARITY RATHER THAN A PORT DEFECT.
-  // skip_first drops index 0 of the ranking, on the assumption that index 0 is
-  // the food bank whose page this is. For a CLOSED food bank that assumption is
-  // false: the candidate scans filter is_closed = 0, so the subject is not in
-  // the ranking at all and the item dropped is a real, open neighbour.
-  //
-  // Closed Bank sits nine metres from Salisbury, so Salisbury is genuinely its
-  // nearest neighbour -- and is exactly what disappears from its page. Django
-  // does the same: find_locations() filters is_closed=False on both querysets
-  // and then slices [1:], while foodbank_nearby's get_object_or_404 does not
-  // filter is_closed. Closed food banks keep their pages indefinitely (the
-  // `is_closed` banner is the point of them), so this is a live state, not a
-  // hypothetical.
-  it("SUSPECT: a closed food bank's page silently drops a real neighbour instead of itself", async () => {
-    const rows = await nearbyRows("/needs/at/closed-bank/nearby/");
-
-    // Salisbury is the nearest open thing to Closed Bank, and it is gone.
-    expect(rows.some((row) => row.startsWith("/needs/at/salisbury/|"))).toBe(false);
-    // Its co-located location, one place further down the ranking, survives --
-    // which is what makes the omission look like a rendering quirk rather than
-    // a missing row.
-    expect(rows[0]).toBe("/needs/at/salisbury/harnham/|Harnham Centre|Salisbury|0.0mi away");
-    expect(rows).toHaveLength(7);
   });
 
   // The window is TWENTY items after the skip, not nineteen: Django writes it
@@ -711,7 +647,7 @@ describe("wfbnFoodbankNearby -- the list, which is the whole page", () => {
     expect(rows[19]).toBe("/needs/at/filler-212/|Filler 212||89.9mi away");
   });
 
-  // THE ONLY-CANDIDATE CASE. Reachable in production for the last open food
+  // THE ONLY-CANDIDATE CASE. Reachable in production for the last food
   // bank in a region, and for every food bank at once during a bad ETL run. It
   // must render the page, not 500 and not print a stray empty row.
   //
@@ -821,13 +757,13 @@ describe("wfbnFoodbankNearby -- the list, which is the whole page", () => {
   // provided it is not also somebody's listed neighbour or somebody's parent,
   // which is what the test above covers.
   //
-  // Closed Bank is the fixture row that can show this cleanly: closed, so it is
-  // filtered out of both candidate scans, and childless, so no location drags
-  // it into the parent read either.
+  // A food bank seeded here, in Orkney, shows this cleanly: it heads its own
+  // ranking and is skipped, nobody else's page is read, and it is childless,
+  // so no location drags it into the parent read either.
   it("renders fine for a subject with no need row, because this page never reads one", async () => {
-    db.prepare("UPDATE foodbank SET latest_need_id = NULL WHERE slug = 'closed-bank'").run();
+    seedFoodbank({ id: 6, slug: "kirkwall", name: "Kirkwall", lat: 58.98, lng: -2.96 });
 
-    const res = await get("/needs/at/closed-bank/nearby/");
+    const res = await get("/needs/at/kirkwall/nearby/");
     expect(res.status).toBe(200);
     expect((await res.text()).includes("Harnham Centre")).toBe(true);
   });
@@ -918,7 +854,10 @@ describe("wfbnFoodbankNearby -- map_config, the string the map JS parses", () =>
   // sequence is a property of V8's TimSort on this exact input and would change
   // under a Node upgrade without the behaviour under test changing at all. What
   // IS asserted is everything that stays true regardless: the null centre, the
-  // NaN mileages, the set of rows, and that the order is not the correct one.
+  // NaN mileages, that every row is a distinct candidate, and that the order is
+  // not the correct one. WHICH candidate skip_first drops rests on that same
+  // unpinned order, so it need not be the food bank itself: on this fixture
+  // Salisbury currently lists itself and a real neighbour goes missing.
   it("SUSPECT: a lat_lng with no comma yields a null map centre and an unranked list of NaNs", async () => {
     const ranked = (await nearbyRows("/needs/at/salisbury/nearby/")).map((row) => row.split("|")[0]);
 
@@ -935,16 +874,14 @@ describe("wfbnFoodbankNearby -- map_config, the string the map JS parses", () =>
 
     const rows = rowsOf(html);
     expect(rows.every((row) => row.endsWith("|NaNmi away"))).toBe(true);
-    // Seven rows out of eight open candidates: the slice still drops exactly
-    // one, and the closed pair are still excluded -- the is_closed filters run
-    // in SQL and are untouched by a junk origin.
+    // Seven rows out of eight candidates: the slice still drops exactly one.
     expect(rows).toHaveLength(7);
-    expect(html).not.toContain("Closed Bank");
-    expect(html).not.toContain("closed-outreach");
-    // The same rows as the good page, in a different order. Sorted, so this
-    // says "the set is intact" without pretending the sequence is meaningful.
+    // Seven distinct rows, every one of them a real candidate -- the good
+    // page's seven plus Salisbury itself -- in no meaningful order.
     const hrefs = rows.map((row) => row.split("|")[0]);
-    expect([...hrefs].sort()).toEqual([...ranked].sort());
+    const candidates = [...ranked, "/needs/at/salisbury/"];
+    expect(new Set(hrefs).size).toBe(7);
+    expect(hrefs.every((href) => candidates.includes(href))).toBe(true);
     expect(hrefs).not.toEqual(ranked);
   });
 });
@@ -1068,16 +1005,6 @@ describe("wfbnFoodbankNearby -- identity, locale and the page furniture", () => 
     expect(html).toContain('<a class="is-active" href="/needs/at/salisbury/nearby/">Nearby</a>');
     expect(html).toContain('<a href="/needs/at/salisbury/">Details</a>');
     expect(html).toContain('href="/needs/at/salisbury/locations/">Locations</a>');
-  });
-
-  // is_closed drives two independent things: the robots meta here and the
-  // banner on the detail page. Losing the meta alone leaves a closed food
-  // bank's nearby page in the index indefinitely, with no visible symptom at
-  // all -- and this page has no closure banner of its own to give the game
-  // away, unlike /needs/at/<slug>/.
-  it("marks a closed food bank's nearby page noindex", async () => {
-    expect(await body("/needs/at/closed-bank/nearby/")).toContain('<meta name="robots" content="noindex">');
-    expect(await body("/needs/at/salisbury/nearby/")).not.toContain('content="noindex"');
   });
 
   // DIVERGENCE FROM DJANGO, pinned as the current behaviour. Django's

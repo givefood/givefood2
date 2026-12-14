@@ -120,7 +120,7 @@ const LOCATION_COLUMNS_NARROW =
   "id, uuid, foodbank_id, foodbank_name, foodbank_slug, foodbank_network, foodbank_phone_number, foodbank_email, " +
   "name, slug, address, postcode, country, lat_lng, latitude, longitude, place_id, plus_code_compound, plus_code_global, " +
   "place_has_photo, county, district, ward, lsoa, msoa, parliamentary_constituency_id, parliamentary_constituency_name, " +
-  "parliamentary_constituency_slug, mp, mp_party, mp_parl_id, is_closed, is_donation_point, is_mobile, phone_number, " +
+  "parliamentary_constituency_slug, mp, mp_party, mp_parl_id, is_donation_point, is_mobile, phone_number, " +
   "email, modified, edited";
 
 // `ParliamentaryConstituency.foodbanks()` -- concatenates the food-bank
@@ -140,9 +140,9 @@ export async function getFoodbanksForConstituency(
   constituencyId: number,
 ): Promise<{ foodbanks: FoodbankRow[]; locations: FoodbankLocationRowNarrow[] }> {
   const results = await session.batch([
-    session.prepare("SELECT * FROM foodbank_full WHERE parliamentary_constituency_id = ? AND is_closed = 0").bind(constituencyId),
+    session.prepare("SELECT * FROM foodbank_full WHERE parliamentary_constituency_id = ?").bind(constituencyId),
     session
-      .prepare(`SELECT ${LOCATION_COLUMNS_NARROW} FROM foodbanklocation_full WHERE parliamentary_constituency_id = ? AND is_closed = 0`)
+      .prepare(`SELECT ${LOCATION_COLUMNS_NARROW} FROM foodbanklocation_full WHERE parliamentary_constituency_id = ?`)
       .bind(constituencyId),
   ]);
   // batch() always returns one result per input statement, in the same

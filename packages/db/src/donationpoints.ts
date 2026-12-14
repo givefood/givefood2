@@ -1,7 +1,7 @@
 import { coerceBooleans, queryCoordinates, sortByName, type CoordinateRow, type Session } from "./types";
 import { normalizeUuid } from "./uuid";
 
-const BOOLEAN_COLUMNS = ["place_has_photo", "is_closed", "in_store_only", "wheelchair_accessible"] as const;
+const BOOLEAN_COLUMNS = ["place_has_photo", "in_store_only", "wheelchair_accessible"] as const;
 
 export interface DonationPointRow {
   id: number;
@@ -33,7 +33,6 @@ export interface DonationPointRow {
   mp: string | null;
   mp_party: string | null;
   mp_parl_id: number | null;
-  is_closed: boolean;
   in_store_only: boolean;
   phone_number: string | null;
   url: string | null;
@@ -55,10 +54,7 @@ export function mapDonationPointRow(raw: Record<string, unknown>): DonationPoint
 // AND by gfwfbn `geojson`'s slug-only branch (WP 3.6). That model method
 // is `FoodbankDonationPoint.objects.filter(foodbank =
 // self).order_by("name")` (givefood/models/foodbank.py:552) -- explicitly
-// sorted at the Postgres end. No `is_closed` filter, same as
-// `getLocationsByFoodbankId` -- see PLAN.md §7.2's note that a food
-// bank's own donation-point list is not filtered even when the food bank
-// itself is open. Sorted in JS, not SQL -- see sortByName's comment in
+// sorted at the Postgres end. Sorted in JS, not SQL -- see sortByName's comment in
 // types.ts.
 //
 // The geojson view (gfwfbn/views.py:239) actually builds its own
@@ -188,7 +184,7 @@ const DONATION_POINT_COLUMNS_NARROW =
 
 export async function getAllOpenDonationPoints(session: Session): Promise<DonationPointRowNarrow[]> {
   const result = await session
-    .prepare(`SELECT ${DONATION_POINT_COLUMNS_NARROW} FROM foodbankdonationpoint_full WHERE is_closed = 0`)
+    .prepare(`SELECT ${DONATION_POINT_COLUMNS_NARROW} FROM foodbankdonationpoint_full`)
     .all();
   return result.results as unknown as DonationPointRowNarrow[];
 }
@@ -209,7 +205,7 @@ export async function getAllOpenDonationPoints(session: Session): Promise<Donati
 export async function getAllOpenDonationPointSlugs(
   session: Session,
 ): Promise<Array<{ foodbank_slug: string; slug: string }>> {
-  const result = await session.prepare("SELECT foodbank_slug, slug FROM foodbankdonationpoint_full WHERE is_closed = 0").all();
+  const result = await session.prepare("SELECT foodbank_slug, slug FROM foodbankdonationpoint_full").all();
   return result.results as unknown as Array<{ foodbank_slug: string; slug: string }>;
 }
 
@@ -220,16 +216,16 @@ export async function getAllOpenDonationPointSlugsWithNames(
   session: Session,
 ): Promise<Array<{ foodbank_slug: string; slug: string; name: string }>> {
   const result = await session
-    .prepare("SELECT foodbank_slug, slug, name FROM foodbankdonationpoint_full WHERE is_closed = 0")
+    .prepare("SELECT foodbank_slug, slug, name FROM foodbankdonationpoint_full")
     .all();
   return result.results as unknown as Array<{ foodbank_slug: string; slug: string; name: string }>;
 }
 
 // WP 2.5 perf: the id+coordinate candidate set for ranking
 // `donationpoint_search`'s donation-point branch -- see queryCoordinates's
-// own comment in types.ts. Covered entirely by `dp_open_latlng_idx`.
+// own comment in types.ts. Covered entirely by `dp_latlng_idx`.
 export async function getOpenDonationPointCoordinates(session: Session): Promise<CoordinateRow[]> {
-  return queryCoordinates(session, "SELECT id, latitude, longitude FROM foodbankdonationpoint WHERE is_closed = 0");
+  return queryCoordinates(session, "SELECT id, latitude, longitude FROM foodbankdonationpoint");
 }
 
 // gfwfbn `geojson`'s parlcon_slug branch (WP 3.6) -- the donation-point
@@ -245,7 +241,7 @@ export async function getOpenDonationPointsByConstituencyId(
   constituencyId: number,
 ): Promise<DonationPointRow[]> {
   const result = await session
-    .prepare("SELECT * FROM foodbankdonationpoint_full WHERE parliamentary_constituency_id = ? AND is_closed = 0")
+    .prepare("SELECT * FROM foodbankdonationpoint_full WHERE parliamentary_constituency_id = ?")
     .bind(constituencyId)
     .all();
   return result.results.map(mapDonationPointRow);
@@ -259,7 +255,7 @@ export async function getOpenDonationPointsByConstituencyId(
 // instead of a constituency id.
 export async function getOpenDonationPointsByCountry(session: Session, countryName: string): Promise<DonationPointRow[]> {
   const result = await session
-    .prepare("SELECT * FROM foodbankdonationpoint_full WHERE country = ? AND is_closed = 0")
+    .prepare("SELECT * FROM foodbankdonationpoint_full WHERE country = ?")
     .bind(countryName)
     .all();
   return result.results.map(mapDonationPointRow);

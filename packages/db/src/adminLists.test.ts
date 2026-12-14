@@ -49,8 +49,8 @@ import type { Session } from "./types";
 // SHAPE of its queries with a fake session, and says in its own header why
 // that is all it can do. That works there because those functions are
 // one-row existence checks. It would prove nothing here: an ORDER BY that
-// sorts the wrong way, a LEFT JOIN silently degraded to INNER, a `WHERE
-// is_closed = 0` that was deleted, a window function partitioned on the
+// sorts the wrong way, a LEFT JOIN silently degraded to INNER, a WHERE
+// clause that was deleted, a window function partitioned on the
 // wrong column -- none of those change the shape of anything. They change
 // which rows come back, and only an engine can tell you that.
 //
@@ -101,7 +101,7 @@ CREATE TABLE foodbank (
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
   address_is_administrative INTEGER NOT NULL,
-  is_closed INTEGER NOT NULL, is_school INTEGER,
+  is_school INTEGER,
   days_between_needs INTEGER NOT NULL,
   latest_need_id INTEGER,
   last_order TEXT, last_need TEXT, last_rfi TEXT, last_crawl TEXT,
@@ -118,9 +118,9 @@ CREATE VIEW foodbank_full AS
          p.mp_party   AS mp_party,
          p.mp_parl_id AS mp_parl_id,
          (SELECT COUNT(*) FROM foodbanklocation l
-           WHERE l.foodbank_id = f.id AND l.is_closed = 0)      AS no_locations,
+           WHERE l.foodbank_id = f.id)      AS no_locations,
          (SELECT COUNT(*) FROM foodbankdonationpoint d
-           WHERE d.foodbank_id = f.id AND d.is_closed = 0)      AS no_donation_points
+           WHERE d.foodbank_id = f.id)      AS no_donation_points
     FROM foodbank f
     LEFT JOIN parliamentaryconstituency p ON p.id = f.parliamentary_constituency_id;
 CREATE UNIQUE INDEX foodbank_name_uniq ON foodbank(name);
@@ -136,7 +136,7 @@ CREATE TABLE foodbanklocation (
   place_id TEXT, plus_code_compound TEXT, plus_code_global TEXT, place_has_photo INTEGER,
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
-  is_closed INTEGER NOT NULL,
+  
   is_donation_point INTEGER, is_mobile INTEGER,
   boundary_geojson TEXT,
   phone_number TEXT, email TEXT,
@@ -154,7 +154,7 @@ CREATE TABLE foodbankdonationpoint (
   place_id TEXT, plus_code_compound TEXT, plus_code_global TEXT, place_has_photo INTEGER,
   county TEXT, district TEXT, ward TEXT, lsoa TEXT, msoa TEXT,
   parliamentary_constituency_id INTEGER,
-  is_closed INTEGER NOT NULL, in_store_only INTEGER NOT NULL,
+  in_store_only INTEGER NOT NULL,
   phone_number TEXT, url TEXT, opening_hours TEXT,
   wheelchair_accessible INTEGER,
   company TEXT, company_slug TEXT, store_id TEXT, notes TEXT,
@@ -378,7 +378,6 @@ function seedFoodbank(row: Record<string, unknown>): void {
     url: "https://example.org/",
     shopping_list_url: "https://example.org/list/",
     address_is_administrative: 0,
-    is_closed: 0,
     days_between_needs: 7,
     created: "2020-01-01 00:00:00.000000",
     modified: "2020-01-01 00:00:00.000000",
@@ -391,7 +390,6 @@ function seedLocation(row: Record<string, unknown>): void {
     uuid: nextUuid(),
     country: "England",
     lat_lng: "51.0,-1.8",
-    is_closed: 0,
     modified: "2020-01-01 00:00:00.000000",
     ...row,
   });
@@ -404,7 +402,6 @@ function seedDonationPoint(row: Record<string, unknown>): void {
     postcode: "SP1 1AA",
     country: "England",
     lat_lng: "51.0,-1.8",
-    is_closed: 0,
     in_store_only: 0,
     modified: "2020-01-01 00:00:00.000000",
     ...row,
@@ -479,20 +476,6 @@ describe("totalPages", () => {
 
 // ===========================================================================
 describe("getFoodbanksPage", () => {
-  // gfadmin/views.py:293's `.exclude(is_closed=True)`. A filter that does
-  // nothing passes every test that seeds only matching rows, so the closed
-  // food bank here is the entire point: it must be absent from the ROWS and
-  // absent from the TOTAL, because the pager is built from the total and a
-  // count that disagrees with the rows produces a last page that is empty.
-  it("excludes closed food banks from both the rows and the total", async () => {
-    seedFoodbank({ id: 1, name: "Open A", slug: "open-a", is_closed: 0 });
-    seedFoodbank({ id: 2, name: "Closed B", slug: "closed-b", is_closed: 1 });
-    seedFoodbank({ id: 3, name: "Open C", slug: "open-c", is_closed: 0 });
-
-    const page = await getFoodbanksPage(session, "name", "asc", 1, 100);
-    expect(page.rows.map((r) => r.slug)).toEqual(["open-a", "open-c"]);
-    expect(page.total).toBe(2);
-  });
 
   // Django's default sort is `edited` ASCENDING (views.py:258 -- "edited" is
   // in sort_options, "-edited" is a separate entry), and adminLists.ts's own
@@ -650,13 +633,14 @@ describe("getFoodbanksPage", () => {
   // mapFoodbankRow runs over the raw row, so the D1 0/1 integers become real
   // booleans before a template ever sees them. Skipping the mapper -- a
   // plausible "simplification", since this query already selects f.* -- would
-  // make `{% if foodbank.is_closed %}` true for the 0 case in some engines
-  // and would change the JSON shape of anything reusing these rows.
-  it("hands back mapped rows: is_closed is a boolean, hits is a number", async () => {
-    seedFoodbank({ id: 1, name: "Open", slug: "open", is_closed: 0, is_school: null });
+  // make `{% if foodbank.address_is_administrative %}` true for the 0 case
+  // in some engines and would change the JSON shape of anything reusing these
+  // rows.
+  it("hands back mapped rows: 0/1 columns are booleans, hits is a number", async () => {
+    seedFoodbank({ id: 1, name: "Open", slug: "open", is_school: null });
 
     const row = (await getFoodbanksPage(session, "name", "asc", 1, 100)).rows[0]!;
-    expect(row.is_closed).toBe(false);
+    expect(row.address_is_administrative).toBe(false);
     expect(row.is_school).toBeNull();
     expect(row.hits_last_28_days).toBe(0);
   });
@@ -678,17 +662,6 @@ describe("getFoodbanksPage", () => {
 
 // ===========================================================================
 describe("getAllFoodbanksForCsv", () => {
-  // views.py:328 is `Foodbank.objects.all().order_by("-created")` -- ALL,
-  // where the list view above excludes closed. The two live three lines apart
-  // in adminLists.ts and the filter is one clause; copying it across would
-  // quietly drop every closed food bank from an export real people paste into
-  // spreadsheets.
-  it("includes closed food banks, unlike the list view", async () => {
-    seedFoodbank({ id: 1, name: "Open", slug: "open", is_closed: 0, created: "2021-01-01 00:00:00.000000" });
-    seedFoodbank({ id: 2, name: "Closed", slug: "closed", is_closed: 1, created: "2022-01-01 00:00:00.000000" });
-
-    expect((await getAllFoodbanksForCsv(session)).map((r) => r.slug)).toEqual(["closed", "open"]);
-  });
 
   // `-created`, newest first, and the two same-day values are the ticket #9
   // case: bytewise TEXT comparison only gets this right because both are in
@@ -797,28 +770,13 @@ describe("getLocationsPage", () => {
   // false -- "we do not know" and "no" are different answers on this column.
   it("coerces the 0/1 columns to booleans and leaves a NULL as null", async () => {
     seedFoodbank({ id: 9, name: "Salisbury", slug: "salisbury" });
-    seedLocation({ id: 1, foodbank_id: 9, name: "Loc", slug: "loc", is_closed: 0, is_donation_point: 1, is_mobile: null });
+    seedLocation({ id: 1, foodbank_id: 9, name: "Loc", slug: "loc", is_donation_point: 1, is_mobile: null });
 
     const row = (await getLocationsPage(session, "name", "asc", 1, 100)).rows[0]!;
-    expect({ is_closed: row.is_closed, is_donation_point: row.is_donation_point, is_mobile: row.is_mobile }).toEqual({
-      is_closed: false,
+    expect({ is_donation_point: row.is_donation_point, is_mobile: row.is_mobile }).toEqual({
       is_donation_point: true,
       is_mobile: null,
     });
-  });
-
-  // Deliberately NO is_closed filter, unlike getFoodbanksPage: Django's
-  // locations() is a bare `FoodbankLocation.objects.all()`. Adding the filter
-  // "for consistency" would hide closed locations from the only screen an
-  // admin can reopen them from.
-  it("does not filter closed locations", async () => {
-    seedFoodbank({ id: 9, name: "Salisbury", slug: "salisbury" });
-    seedLocation({ id: 1, foodbank_id: 9, name: "Open", slug: "open", is_closed: 0 });
-    seedLocation({ id: 2, foodbank_id: 9, name: "Shut", slug: "shut", is_closed: 1 });
-
-    const page = await getLocationsPage(session, "name", "asc", 1, 100);
-    expect(page.rows.map((r) => r.slug)).toEqual(["open", "shut"]);
-    expect(page.total).toBe(2);
   });
 
   // THE MUTANT THIS KILLS, run not imagined: `${direction === "desc" ?
@@ -948,12 +906,9 @@ describe("getDonationPointsPage", () => {
   // Four rows over pages of two, so the final page is exactly full -- the
   // `hasNext: result.results.length === pageSize` mutant described in
   // getLocationsPage's paging test, which a three-row seed cannot catch.
-  // The closed donation point is in here too: Django's donationpoints() is a
-  // bare `.all()`, and adding an is_closed filter "for consistency" with the
-  // food bank list would hide the rows an admin came to reopen.
-  it("pages to a full final page, and does not filter closed donation points", async () => {
+  it("pages to a full final page", async () => {
     seedFoodbank({ id: 9, name: "Salisbury", slug: "salisbury" });
-    seedDonationPoint({ id: 1, foodbank_id: 9, name: "A", slug: "a", is_closed: 1 });
+    seedDonationPoint({ id: 1, foodbank_id: 9, name: "A", slug: "a" });
     seedDonationPoint({ id: 2, foodbank_id: 9, name: "B", slug: "b" });
     seedDonationPoint({ id: 3, foodbank_id: 9, name: "C", slug: "c" });
     seedDonationPoint({ id: 4, foodbank_id: 9, name: "D", slug: "d" });
@@ -1081,11 +1036,11 @@ describe("getParlconCsvRows", () => {
 
   // No WHERE clause on either half: `get_all_foodbanks()` is
   // `Foodbank.objects.all()` (givefood/utils/cache.py:37-45) and locations is
-  // a bare `.all()`. A closed food bank, and a row whose lookup never ran,
-  // both still occupy a line in the export -- real people diff this file
-  // between exports, so a row silently disappearing is worse than a blank.
-  it("includes closed food banks and rows whose constituency was never looked up", async () => {
-    seedFoodbank({ id: 1, name: "Closed", slug: "closed", is_closed: 1, parliamentary_constituency_name: "Somewhere", mp_parl_id: 1 });
+  // a bare `.all()`. A row whose lookup never ran still occupies a line in
+  // the export -- real people diff this file between exports, so a row
+  // silently disappearing is worse than a blank.
+  it("includes rows whose constituency was never looked up", async () => {
+    seedFoodbank({ id: 1, name: "Looked Up", slug: "looked-up", parliamentary_constituency_name: "Somewhere", mp_parl_id: 1 });
     seedFoodbank({ id: 2, name: "Unlooked", slug: "unlooked", parliamentary_constituency_name: null, mp: null, mp_party: null, mp_parl_id: null });
 
     const rows = await getParlconCsvRows(session);
@@ -1909,19 +1864,6 @@ describe("getFoodbanksWithoutNeedPage", () => {
     seedNeed({ id: 1, need_id: "stray", foodbank_id: null, published: 1, created: "2026-09-09 00:00:00.000000" });
 
     expect((await getFoodbanksWithoutNeedPage(session, 1, 100)).rows[0]!.latest_need_id).toBeNull();
-  });
-
-  // Django's `Foodbank.objects.all()` (views.py:3099) -- no is_closed filter,
-  // unlike getFoodbanksPage twenty lines up the page. A closed food bank with
-  // no need is not a problem to chase, but the port matches Django rather
-  // than improving on it, and the total has to agree.
-  it("includes closed food banks", async () => {
-    seedFoodbank({ id: 1, name: "Open", slug: "open", is_closed: 0 });
-    seedFoodbank({ id: 2, name: "Shut", slug: "shut", is_closed: 1 });
-
-    const page = await getFoodbanksWithoutNeedPage(session, 1, 100);
-    expect(page.rows.map((r) => r.slug)).toEqual(["open", "shut"]);
-    expect(page.total).toBe(2);
   });
 
   // Ordering, plus the exactly-full final page that the `hasNext:

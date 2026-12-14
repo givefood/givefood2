@@ -45,8 +45,8 @@ export async function getAdminDashboardStats(session: Session, now: Date): Promi
   const yesterday = pyDatetime(new Date(now.getTime() - 24 * 60 * 60 * 1000));
 
   const [oldestEdit, latestEdit, needCount24h, crawlCounts, oldestNeedCheck, latestNeedCheck, latestNeedCrawlSet] = await Promise.all([
-    session.prepare("SELECT name, slug, edited FROM foodbank WHERE is_closed = 0 ORDER BY edited ASC LIMIT 1").first<FoodbankEditRow>(),
-    session.prepare("SELECT name, slug, edited FROM foodbank WHERE is_closed = 0 ORDER BY edited DESC LIMIT 1").first<FoodbankEditRow>(),
+    session.prepare("SELECT name, slug, edited FROM foodbank ORDER BY edited ASC LIMIT 1").first<FoodbankEditRow>(),
+    session.prepare("SELECT name, slug, edited FROM foodbank ORDER BY edited DESC LIMIT 1").first<FoodbankEditRow>(),
     session.prepare("SELECT COUNT(*) AS c FROM foodbankchangeline WHERE created >= ?").bind(yesterday).first<{ c: number }>(),
     session
       .prepare("SELECT crawl_type, COUNT(*) AS c FROM crawlitem WHERE finish >= ? GROUP BY crawl_type")
@@ -56,10 +56,10 @@ export async function getAdminDashboardStats(session: Session, now: Date): Promi
     // banks are known never to have a real need-check URL, so they'd
     // permanently squat "oldest" otherwise.
     session
-      .prepare("SELECT name, slug, last_need_check FROM foodbank WHERE is_closed = 0 AND (shopping_list_url IS NULL OR shopping_list_url NOT LIKE '%facebook.com%') ORDER BY last_need_check ASC LIMIT 1")
+      .prepare("SELECT name, slug, last_need_check FROM foodbank WHERE (shopping_list_url IS NULL OR shopping_list_url NOT LIKE '%facebook.com%') ORDER BY last_need_check ASC LIMIT 1")
       .first<FoodbankNeedCheckRow>(),
     session
-      .prepare("SELECT name, slug, last_need_check FROM foodbank WHERE is_closed = 0 AND last_need_check IS NOT NULL ORDER BY last_need_check DESC LIMIT 1")
+      .prepare("SELECT name, slug, last_need_check FROM foodbank WHERE last_need_check IS NOT NULL ORDER BY last_need_check DESC LIMIT 1")
       .first<FoodbankNeedCheckRow>(),
     session.prepare("SELECT id FROM crawlset WHERE crawl_type = 'need' ORDER BY start DESC LIMIT 1").first<{ id: number }>(),
   ]);
@@ -86,6 +86,6 @@ export async function getAdminDashboardStats(session: Session, now: Date): Promi
 // query as this file's own oldestEdit stat, standalone since that one is
 // read-only display and this needs just the slug to redirect with.
 export async function getOldestEditedFoodbankSlug(session: Session): Promise<string | null> {
-  const row = await session.prepare("SELECT slug FROM foodbank WHERE is_closed = 0 ORDER BY edited ASC LIMIT 1").first<{ slug: string }>();
+  const row = await session.prepare("SELECT slug FROM foodbank ORDER BY edited ASC LIMIT 1").first<{ slug: string }>();
   return row?.slug ?? null;
 }

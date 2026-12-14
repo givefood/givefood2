@@ -43,7 +43,7 @@ import type { Session } from "./types";
 // seventeen are a SQL statement and nothing else.
 //
 // WHY A REAL DATABASE. Nothing in this module can throw on a wrong query. A
-// dropped `WHERE is_closed = 0` still returns food banks. A `LIMIT` bound in
+// `LIMIT` bound in
 // the wrong position still returns needs. An INSERT whose column list and
 // VALUES tuple have drifted apart by one still writes a row -- with the
 // address in the place_id column, which is github #34 in this package's own
@@ -54,9 +54,6 @@ import type { Session } from "./types";
 //
 // The failures this file is built to catch, each of them silent:
 //
-//   * getOpenFoodbankOptions losing `WHERE is_closed = 0` -- a closed food
-//     bank back in the <select>, and orderForm.ts only rejects the choice
-//     when it is NOT the order's existing one.
 //   * sortByName replaced by a SQL `ORDER BY name` -- D1's byte-wise
 //     collation puts every capital before every lowercase, so "bermondsey"
 //     lands after "Zebedee" in a list an admin scans by eye.
@@ -83,7 +80,7 @@ import type { Session } from "./types";
 // MUTATION-TESTED, in two passes. The module was copied into a scratchpad,
 // broken 157 different ways across every one of its 23 exported symbols, and
 // this file re-run against each -- the evidence that these tests are
-// load-bearing rather than decoration. Caught: the dropped `is_closed` filter,
+// load-bearing rather than decoration. Caught:
 // sortByName replaced by a SQL ORDER BY, the (foodbankId, limit)
 // transposition, `ORDER BY created` losing its DESC, the unconditional
 // `id != ?` on a create, the conflict check without its provider clause,
@@ -120,12 +117,11 @@ import type { Session } from "./types";
 // Each is now killed -- by a fixture where the two orderings genuinely differ
 // where one exists, and otherwise by pinning the clause on the statement
 // itself, which is where the guarantee lives when the plan is free to change.
-// Three mutants remain alive and are EQUIVALENT, not holes: `is_closed = 0` ->
-// `IS NOT 1` (the column is INTEGER NOT NULL), `ORDER BY id` -> `id DESC` on
-// the calories lookup (orderitem_name_uniq forbids a second row), and dropping
-// `category IS NOT NULL` from the first category fallback (`NULL != ''` is
-// UNKNOWN, so the != alone already excludes it). All three are pinned and
-// explained where they occur below.
+// Two mutants remain alive and are EQUIVALENT, not holes: `ORDER BY id` ->
+// `id DESC` on the calories lookup (orderitem_name_uniq forbids a second
+// row), and dropping `category IS NOT NULL` from the first category fallback
+// (`NULL != ''` is UNKNOWN, so the != alone already excludes it). Both are
+// pinned and explained where they occur below.
 //
 // Facts the real DDL supplies that a transcription would plausibly get wrong:
 //   * the table is `orders`, not `order` (`order` collides with ORDER BY).
@@ -241,7 +237,6 @@ function d1Session(db: SqliteDb): { session: Session; sent: Recorded[]; batches:
 // has to fail rather than happen to agree.
 const SALISBURY = 7;
 const BRIXTON = 8;
-const CLOSED = 9;
 const NEED_ROW = 41;
 const OTHER_NEED_ROW = 42;
 const CHRISTMAS = 3;
@@ -305,7 +300,7 @@ function readRow(table: string, id: number): Record<string, unknown> {
 // Every NOT NULL column 0001_core.sql declares on `foodbank`. Spelt out rather
 // than trimmed to the interesting few because the real DDL is what the fixture
 // applies, and a shorter INSERT simply will not run.
-function seedFoodbank(row: { id: number; name: string; slug: string; country?: string; is_closed?: number; last_order?: string | null; edited?: string | null }): void {
+function seedFoodbank(row: { id: number; name: string; slug: string; country?: string; last_order?: string | null; edited?: string | null }): void {
   insert("foodbank", {
     id: row.id,
     uuid: `uuid-${row.id}`,
@@ -320,7 +315,6 @@ function seedFoodbank(row: { id: number; name: string; slug: string; country?: s
     url: "https://example.org/",
     shopping_list_url: "https://example.org/list/",
     address_is_administrative: 0,
-    is_closed: row.is_closed ?? 0,
     days_between_needs: 7,
     last_order: row.last_order ?? null,
     created: EARLIER,
@@ -636,24 +630,9 @@ describe("slugifyProvider", () => {
 });
 
 // ===========================================================================
-// getOpenFoodbankOptions -- forms.py:190,
-// Foodbank.objects.filter(is_closed=False).order_by('name')
+// getOpenFoodbankOptions -- forms.py:190, every food bank by name
 // ===========================================================================
 describe("getOpenFoodbankOptions", () => {
-  // THE FILTER, tested with a row that MUST be absent. A filter that does
-  // nothing passes every test that only seeds matching rows. This one matters
-  // because orderForm.ts:294 lets a closed food bank through when it is the
-  // one the order already had -- so a closed food bank appearing in the list
-  // is not caught downstream, it is simply selectable.
-  it("excludes closed food banks", async () => {
-    seedFoodbank({ id: SALISBURY, name: "Salisbury Foodbank", slug: "salisbury" });
-    seedFoodbank({ id: CLOSED, name: "Andover Foodbank", slug: "andover", is_closed: 1 });
-
-    const options = await getOpenFoodbankOptions(session);
-    expect(options.map((o) => o.slug)).toEqual(["salisbury"]);
-    expect(options.map((o) => o.name)).not.toContain("Andover Foodbank");
-  });
-
   // THE COLLATION DIVERGENCE types.ts:28-37 exists for, executed. D1's default
   // TEXT collation is byte-wise -- every capital sorts before every lowercase
   // and every non-ASCII byte after both -- while the source Postgres sorts
@@ -684,18 +663,18 @@ describe("getOpenFoodbankOptions", () => {
     ]);
   });
 
-  // Exactly the five columns the form needs. `foodbank` has 70-odd columns
+  // Exactly the four columns the form needs. `foodbank` has 70-odd columns
   // including charity_objectives and boundary data; `SELECT *` here would pull
-  // all of them into the template context for every open food bank on every
+  // all of them into the template context for every food bank on every
   // render of the order form.
-  it("selects only the five columns the form uses", async () => {
+  it("selects only the four columns the form uses", async () => {
     seedFoodbank({ id: SALISBURY, name: "Salisbury Foodbank", slug: "salisbury", country: "England" });
 
     const options = await getOpenFoodbankOptions(session);
-    expect(options).toEqual([{ id: SALISBURY, name: "Salisbury Foodbank", slug: "salisbury", country: "England", is_closed: 0 }]);
+    expect(options).toEqual([{ id: SALISBURY, name: "Salisbury Foodbank", slug: "salisbury", country: "England" }]);
   });
 
-  // `country` is on the row because orderForm.ts:306 denormalises it onto the
+  // `country` is on the row because orderForm.ts:289 denormalises it onto the
   // order (orders.py:125-128). Losing it from this SELECT would store "" as
   // every assigned order's country -- silently, because the column is NOT NULL
   // and "" satisfies it.
@@ -706,34 +685,20 @@ describe("getOpenFoodbankOptions", () => {
     expect((await getOpenFoodbankOptions(session)).map((o) => o.country)).toEqual(["Scotland", "England"]);
   });
 
-  it("returns an empty array when every food bank is closed", async () => {
-    seedFoodbank({ id: CLOSED, name: "Andover Foodbank", slug: "andover", is_closed: 1 });
+  it("returns an empty array when there are no food banks", async () => {
     expect(await getOpenFoodbankOptions(session)).toEqual([]);
   });
 });
 
 // ===========================================================================
-// getFoodbankOptionById -- NOT a port, a fix. See the module comment: without
-// it, editing an order whose food bank has since closed renders a <select>
-// with no matching option, the browser submits the empty one, and the save
-// silently UNASSIGNS the order and renames it.
+// getFoodbankOptionById -- the order form's existence check on a submitted
+// food bank (orderForm.ts's POST validation).
 // ===========================================================================
 describe("getFoodbankOptionById", () => {
-  // The whole reason the function is separate from getOpenFoodbankOptions.
-  // Add `AND is_closed = 0` here -- which looks like a consistency fix -- and
-  // the bug the function was written to close comes straight back.
-  it("returns a CLOSED food bank, which is the entire point of it", async () => {
-    seedFoodbank({ id: CLOSED, name: "Andover Foodbank", slug: "andover", is_closed: 1 });
-
-    expect(await getFoodbankOptionById(session, CLOSED)).toEqual({ id: CLOSED, name: "Andover Foodbank", slug: "andover", country: "England", is_closed: 1 });
-  });
-
-  // is_closed has to arrive as the number, not a boolean and not coerced away:
-  // orderForm.ts:294 branches on it to reject a NEWLY chosen closed food bank
-  // while allowing the order's existing one.
-  it("returns is_closed as the raw 0/1 the branch reads", async () => {
+  it("returns the four option columns for the food bank", async () => {
     seedFoodbank({ id: SALISBURY, name: "Salisbury Foodbank", slug: "salisbury" });
-    expect((await getFoodbankOptionById(session, SALISBURY))!.is_closed).toBe(0);
+
+    expect(await getFoodbankOptionById(session, SALISBURY)).toEqual({ id: SALISBURY, name: "Salisbury Foodbank", slug: "salisbury", country: "England" });
   });
 
   it("selects by id, and returns null for an id nothing holds", async () => {
@@ -741,7 +706,7 @@ describe("getFoodbankOptionById", () => {
     seedFoodbank({ id: BRIXTON, name: "Brixton Foodbank", slug: "brixton" });
 
     expect((await getFoodbankOptionById(session, BRIXTON))!.slug).toBe("brixton");
-    // A client-supplied FK that no longer exists -- orderForm.ts:289 turns
+    // A client-supplied FK that no longer exists -- orderForm.ts:276 turns
     // this null into "Unknown food bank." rather than a 500.
     expect(await getFoodbankOptionById(session, 999)).toBeNull();
   });
@@ -828,7 +793,7 @@ describe("getNeedOptionsForFoodbank", () => {
   // THE FILTER, with rows that must be excluded. An order form that offered
   // another food bank's needs would let an admin attach a Salisbury delivery
   // to a Brixton need -- and nothing downstream checks the pair, because
-  // orderForm.ts:296 only asks whether the need EXISTS.
+  // orderForm.ts:279 only asks whether the need EXISTS.
   it("excludes other food banks' needs, and unassigned ones", async () => {
     seedThreeSalisburyNeeds();
     seedFoodbank({ id: BRIXTON, name: "Brixton Foodbank", slug: "brixton" });
@@ -891,7 +856,7 @@ describe("getNeedOptionsForFoodbank", () => {
     expect(needs.map((n) => n.foodbank_name)).toEqual([null, null]);
   });
 
-  // The cap, and the reason orderForm.ts:210 can say "the list was capped":
+  // The cap, and the reason orderForm.ts:199 can say "the list was capped":
   // it compares `needs.length >= NEED_OPTION_LIMIT`, so an off-by-one or an
   // unbound LIMIT changes what the help text claims as well as what is shown.
   it("caps the list at `limit`, keeping the newest", async () => {
@@ -1070,7 +1035,7 @@ describe("findConflictingOrder", () => {
   // SQLite's `id != NULL` is UNKNOWN rather than true, so it filters out every
   // row and turns a check into a no-op -- github #12's whole failure mode.
   // This function dodges it by OMITTING the clause instead of binding NULL,
-  // and orderForm.ts:300 passes `order?.id`, which is `undefined` (not null)
+  // and orderForm.ts:283 passes `order?.id`, which is `undefined` (not null)
   // on a create. Pinned so that "make this consistent with the other checks"
   // cannot quietly become `id != NULL` on the create path.
   it("omits the exclusion entirely on a create, rather than binding NULL to `id != ?`", async () => {
@@ -1110,7 +1075,7 @@ describe("findConflictingOrder", () => {
   // None -- base.py:1556-1568 again -- so an admin may legally create two
   // Salisbury orders for 2026-09-05 with the provider left blank. The port
   // builds `delivery_provider IS NULL`, which MATCHES the existing row, and
-  // orderForm.ts:301 refuses the save with "Order with this Foodbank,
+  // orderForm.ts:284 refuses the save with "Order with this Foodbank,
   // Delivery date and Delivery provider already exists."
   //
   // The module's own comment says "SQL treats NULLs as distinct, so this can
@@ -1340,7 +1305,7 @@ describe("upsertOrder", () => {
   });
 
   // RETURNING, not a follow-up SELECT. The primary key is what
-  // orderForm.ts:361 needs to build a new unassigned order's real order_id,
+  // orderForm.ts:344 needs to build a new unassigned order's real order_id,
   // and what the queue message carries -- an insert that could not report its
   // own id would need a second round trip on the request's critical path.
   it("returns the id SQLite assigned, via RETURNING", async () => {
@@ -1475,7 +1440,7 @@ describe("upsertOrder", () => {
 
   // SUSPECT, pinned rather than fixed. The UPDATE branch neither checks nor
   // reports how many rows it changed, so an existingId that no longer exists
-  // is a silent no-op: the caller gets `{id, order_id}` back, orderForm.ts:381
+  // is a silent no-op: the caller gets `{id, order_id}` back, orderForm.ts:364
   // redirects to /admin/order/<order_id>/, and THAT page 404s. Reachable --
   // orderActions.ts's delete and this form's save are two tabs on the same
   // order -- though narrow. Contrast the INSERT branch, which does throw when
@@ -1517,7 +1482,7 @@ describe("setOrderId", () => {
     expect(readRow("orders", ORDER_ROW)).toMatchObject({ modified: "2026-08-02 09:00:00.000000", created: LATER });
   });
 
-  // The `temp-order-<uuid4>` placeholder orderForm.ts:321 writes exists only
+  // The `temp-order-<uuid4>` placeholder orderForm.ts:304 writes exists only
   // because the real id embeds the primary key, which the insert has to
   // produce first. If this statement ever silently missed, the placeholder
   // would be the order's permanent public id -- so the round trip is pinned
@@ -1540,7 +1505,7 @@ describe("setOrderId", () => {
       actualCost: null,
     });
 
-    // orderForm.ts:361, with slugifyProvider(null) supplying the "none".
+    // orderForm.ts:344, with slugifyProvider(null) supplying the "none".
     await setOrderId(session, created.id, `gf-unassigned-${created.id}-${slugifyProvider(null)}-2026-09-05`);
 
     expect(readRow("orders", created.id).order_id).toBe(`gf-unassigned-${created.id}-none-2026-09-05`);
@@ -1731,7 +1696,7 @@ describe("recomputeFoodbankLastOrder", () => {
   });
 
   // An edit that moved an order between food banks calls this twice, once per
-  // side (orderForm.ts:368-369) -- Django does neither, leaving the PREVIOUS
+  // side (orderForm.ts:351-352) -- Django does neither, leaving the PREVIOUS
   // food bank advertising a delivery it no longer has. Both halves in one
   // test, because the fix is only a fix if both run.
   it("brings both sides of a moved order up to date", async () => {
@@ -1977,7 +1942,7 @@ describe("getOrderForLineParse", () => {
   });
 
   // BY ROW ID, not by the human order_id -- the queue message carries
-  // `saved.id` (orderForm.ts:376) precisely so a save that regenerated the
+  // `saved.id` (orderForm.ts:359) precisely so a save that regenerated the
   // order_id cannot leave the job looking for a string that no longer exists.
   // `orders.id` has INTEGER affinity, so a bound numeric STRING is converted
   // and still matches; it is only a non-numeric order_id that returns nothing.
@@ -2509,7 +2474,7 @@ describe("the site-then-jobs split, end to end", () => {
     const reloaded = (await getOrderForEdit(session, realId))!;
     expect(reloaded.id).toBe(created.id);
 
-    // The edit. orderForm.ts:322-326: neither the assigned branch nor the
+    // The edit. orderForm.ts:305-309: neither the assigned branch nor the
     // temp-order branch fires, so the id it saves under is the one it already
     // has -- and the admin URL survives.
     await upsertOrder(
