@@ -5,7 +5,7 @@ export default defineConfig({
 		name: "givefood2",
 		compatibilityDate: "2026-12-01",
 		entrypoint: "./src/index.ts",
-		previewUrls: true,
+		previewUrls: false,
 		limits: {
 			cpuMs: 30000,
 		},

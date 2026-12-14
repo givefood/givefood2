@@ -342,7 +342,10 @@
   // so this is skipped. (No Hyperdrive-behind-Postgres interim at any
   // point; see PLAN.md §4, §6 D3.)
 
-  "preview_urls": true,
+  // OFF (Dec 2026 security audit): preview URLs served every uploaded
+  // version, old ones included, on production D1/R2/secrets and outside the
+  // zone's WAF, and Workers Builds posts each one on the public repo's PRs.
+  "preview_urls": false,
 
   "tail_consumers": []
 }
