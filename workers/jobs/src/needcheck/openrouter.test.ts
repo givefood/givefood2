@@ -694,49 +694,57 @@ describe("replies that do not parse", () => {
     expect(outcome).not.toHaveProperty("need");
   });
 
-  it("throws a SyntaxError out of the function on a 200 that is not JSON at all", async () => {
-    // SUSPECT, PINNED NOT FIXED (and already noted in
-    // queues/needcheckRender.test.ts). `await res.json()` is the one call on
-    // the 2xx path with no try/catch around it, so a proxy's HTML error page
-    // or a truncated body served with a 200 escapes as a SyntaxError instead
-    // of being classified.
-    //
-    // Two consequences, both invisible: the second attempt that this whole
-    // loop exists for never happens, and the consumer's catch logs a parser
-    // message rather than the S5 one -- so the DLQ record says "Unexpected
-    // token <" and names neither OpenRouter nor the food bank's problem.
-    const fetchMock = stubFetch(raw("<html>502 Bad Gateway</html>", 200));
+  // These three were once pinned as SUSPECT: `await res.json()` sat outside
+  // any try/catch, so each escaped as an exception, skipped the second
+  // attempt and left a log line naming a parser error instead of OpenRouter.
+  // An unreadable body is now a failed attempt like an unparseable one.
+  const unreadable: [string, Reply][] = [
+    ["a 200 that is not JSON at all", raw("<html>502 Bad Gateway</html>", 200)],
+    // `json.choices` once dereferenced a literal `null` body.
+    ["a 200 whose whole body is `null`", raw("null", 200)],
+    // `res.ok` is true for a 204, so it reaches the body read.
+    ["a 2xx with an empty body", raw(null, 204)],
+  ];
 
-    await expect(extractNeed(envWith(), PROMPT)).rejects.toThrow(SyntaxError);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+  for (const [label, reply] of unreadable) {
+    it(`retries and then reports retryable for ${label}`, async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const fetchMock = stubFetch(reply);
+
+      expect(await extractNeed(envWith(), PROMPT)).toStrictEqual({ kind: "retryable" });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+  }
+
+  it("recovers on the second attempt after an unreadable first body", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const fetchMock = stubFetch(raw("<html>502 Bad Gateway</html>", 200), extracts(["Rice"], []));
+
+    expect(await extractNeed(envWith(), PROMPT)).toStrictEqual({ kind: "ok", need: { needed: ["Rice"], excess: [] } });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("throws a TypeError out of the function on a 200 whose whole body is `null`", async () => {
-    // SUSPECT, PINNED NOT FIXED, and found by writing this test rather than
-    // by reading the line. The optional chaining in
-    // `json.choices?.[0]?.message?.content` guards `choices`, not `json`, so
-    // a body of literal `null` -- valid JSON, and what some proxies emit for
-    // an empty upstream response -- dereferences null and throws
-    // "Cannot read properties of null (reading 'choices')".
-    //
-    // Same shape of hole as the non-JSON 200 above: no second attempt, and a
-    // DLQ record that names a null dereference instead of OpenRouter. The
-    // one-character fix (`json?.choices`) is deliberately NOT made here.
-    const fetchMock = stubFetch(raw("null", 200));
+  // The Jubilee Market Harborough case (Dec 2026): OpenRouter answered 200 at
+  // once, then the model ran past the 65 second budget, so the abort fired
+  // while the body was being read. That threw out of extractNeed on every
+  // delivery, the message dead-lettered, and the food bank was never checked.
+  it("treats an abort during the body read as a failed attempt, and logs why", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const abortedBody: Reply = async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.error(new DOMException("The operation was aborted due to timeout", "TimeoutError"));
+          },
+        }),
+        { status: 200 },
+      );
+    const fetchMock = stubFetch(abortedBody);
 
-    await expect(extractNeed(envWith(), PROMPT)).rejects.toThrow(TypeError);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-  });
-
-  it("throws rather than classifying when a 2xx has an empty body", async () => {
-    // The same crack, reached the other way: `res.ok` is true for a 204, so
-    // the module gets as far as res.json() and dies there. Django would have
-    // treated a 204 as a non-200, slept and retried. Worth pinning because
-    // "Unexpected end of JSON input" gives no hint that the response was
-    // empty, let alone that it was a 204.
-    stubFetch(raw(null, 204));
-
-    await expect(extractNeed(envWith(), PROMPT)).rejects.toThrow(SyntaxError);
+    expect(await extractNeed(envWith(), PROMPT)).toStrictEqual({ kind: "retryable" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(logged).toHaveBeenCalledWith("needcheck: OpenRouter reply body unreadable on attempt 1: TimeoutError: The operation was aborted due to timeout");
+    expect(logged).toHaveBeenCalledWith("needcheck: OpenRouter reply body unreadable on attempt 2: TimeoutError: The operation was aborted due to timeout");
   });
 });
 

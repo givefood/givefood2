@@ -1547,20 +1547,20 @@ describe("when OpenRouter fails transiently", () => {
     expect(db.prepare("SELECT change_text FROM foodbankchange WHERE id = 1").get()).toEqual({ change_text: "Tinned Tomatoes" });
   });
 
-  // SUSPECT -- pinned as it behaves, reported, NOT fixed here. extractNeed's
-  // `await res.json()` on a 2xx is the one call in that function outside a
+  // Once pinned as SUSPECT: extractNeed's `await res.json()` sat outside its
   // try/catch, so a 200 carrying non-JSON (a proxy's HTML error page, a
-  // truncated body) throws straight out of it instead of being classified. The
-  // OUTCOME is the same as a retryable classification -- the message retries --
-  // but the second attempt the two-attempt loop exists for never happens, and
-  // the logged error is a SyntaxError rather than the S5 message.
-  it("throws out of the extraction, skipping the second attempt, on a non-JSON 200", async () => {
-    openRouterReplies = [{ status: 200, body: "<html>502 Bad Gateway</html>" }];
+  // truncated body, or a body cut off by the 65 second abort) threw straight
+  // out, skipping the second attempt and logging a parser error. It is now a
+  // failed attempt, so both are spent and the logged reason is S5's.
+  it("spends both attempts and logs the S5 reason on a non-JSON 200", async () => {
+    const html = { status: 200, body: "<html>502 Bad Gateway</html>" };
+    openRouterReplies = [html, html];
 
     const { retries } = await run();
 
-    expect(fetchCallsTo(OPENROUTER_URL)).toHaveLength(1);
+    expect(fetchCallsTo(OPENROUTER_URL)).toHaveLength(2);
     expect(retries).toEqual([{ index: 0, options: { delaySeconds: 60 } }]);
+    expect(errors.some((e) => String(e[1]).includes("OpenRouter need extraction failed or returned unusable content"))).toBe(true);
     expect(crawlItems()[0]!.finish).toBeNull();
   });
 });
