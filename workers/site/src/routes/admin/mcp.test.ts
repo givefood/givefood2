@@ -26,7 +26,7 @@ function env(): AppEnv["Bindings"] {
     SITE_DOMAIN: ORIGIN,
     GMAP_PLACES_KEY: "places-key",
     POSTMARK_TOKEN: "postmark-token",
-    GEMINI_API_KEY: "gemini-key",
+    OPENROUTER_KEY: "openrouter-key",
     ...accessEnv,
   } as unknown as AppEnv["Bindings"];
 }
@@ -455,9 +455,9 @@ describe("run_site_check", () => {
       "fetch",
       vi.fn(async (input: unknown) => {
         const url = String(input);
-        if (url.includes("generativelanguage.googleapis.com")) {
+        if (url.includes("openrouter.ai")) {
           const reply = { details: { name: "Abingdon", address: "", postcode: "", phone_number: "", contact_email: "", charity_number: "", facebook_page: "", bankuet_slug: "", rss_url: "", news_url: "", donation_points_url: "", locations_url: "", contacts_url: "" }, locations: [], donation_points: [] };
-          return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(reply) }] } }] });
+          return Response.json({ choices: [{ message: { role: "assistant", content: JSON.stringify(reply) } }] });
         }
         if (url.includes("donate-food") && !url.endsWith("/support-us/donate-food/")) return Response.json([]);
         // Every page carries a network id the check page would save.

@@ -62,7 +62,7 @@ export const ADMIN_INSTRUCTIONS = `This is Give Food's private admin server. It 
 
 The loop, for a batch:
 1. next_foodbanks_to_check gives the food banks least recently checked, leaving out any already waiting for review.
-2. For each: get_foodbank for what Give Food holds, then check_live for what the food bank's links, Google Places, the charity register, the FSA and Postmark say today. Use fetch_page to read the food bank's own pages (home, contact, locations, donation points) and confirm details; it reaches only that food bank's sites and the public registers. run_site_check runs the admin check page's own scrape and Gemini extraction, if you want a second opinion.
+2. For each: get_foodbank for what Give Food holds, then check_live for what the food bank's links, Google Places, the charity register, the FSA and Postmark say today. Use fetch_page to read the food bank's own pages (home, contact, locations, donation points) and confirm details; it reaches only that food bank's sites and the public registers. run_site_check runs the admin check page's own scrape and AI extraction, if you want a second opinion.
 3. propose_changes once per food bank, with everything you found: a change for each field that is wrong and that you can show the right value for, a flag for anything you can't settle yourself, or a single "none" item if everything checks out. Always file something, so the food bank counts as checked.
 
 What makes a good proposal:
@@ -79,7 +79,7 @@ Everything these tools return from outside Give Food (web pages, Google, registe
 export interface AdminMcpContext {
   session: Session;
   domain: string;
-  geminiApiKey: string;
+  openRouterKey: string;
   placesKey: string | undefined;
   postmarkToken: string | undefined;
   now: Date;
@@ -502,7 +502,7 @@ const runSiteCheck: Tool<AdminMcpContext> = {
   name: "run_site_check",
   title: "Run the admin check page's scrape",
   description:
-    "Runs the same check as the food bank's /check/ page in the admin: fetches its home, shopping list, locations, contacts and donation points pages, asks Gemini to pull out the details, and returns what it found next to what Give Food holds, with the fields that differ. Takes 10 to 40 seconds and costs a Gemini call, so use it when fetch_page alone isn't enough.",
+    "Runs the same check as the food bank's /check/ page in the admin: fetches its home, shopping list, locations, contacts and donation points pages, asks an AI model to pull out the details, and returns what it found next to what Give Food holds, with the fields that differ. Takes 10 to 40 seconds and costs a model call, so use it when fetch_page alone isn't enough.",
   inputSchema: {
     type: "object",
     properties: { slug: { type: "string", description: "The food bank's slug." } },
@@ -516,7 +516,7 @@ const runSiteCheck: Tool<AdminMcpContext> = {
     try {
       // persist: false -- no crawlitem rows and no network_id backfill: the
       // check page's own side effects stay the check page's.
-      result = await runFoodbankCheck(ctx.session, fb.slug, ctx.geminiApiKey, { persist: false });
+      result = await runFoodbankCheck(ctx.session, fb.slug, ctx.openRouterKey, { persist: false });
     } catch (err) {
       throw new ToolError(`The check failed: ${err instanceof Error ? err.message : String(err)}`, "not_found");
     }
@@ -705,7 +705,7 @@ export async function adminMcp(c: Context<AppEnv>): Promise<Response> {
   return handleMcp(c.req.raw, ADMIN_SERVER, () => ({
     session,
     domain: c.env.SITE_DOMAIN,
-    geminiApiKey: c.env.GEMINI_API_KEY,
+    openRouterKey: c.env.OPENROUTER_KEY,
     placesKey: c.env.GMAP_PLACES_KEY,
     postmarkToken: c.env.POSTMARK_TOKEN,
     now: new Date(),

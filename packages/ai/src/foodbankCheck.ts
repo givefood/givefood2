@@ -13,8 +13,8 @@
 // inline, render the answer, no job row and nothing to poll.
 //
 // IT LIVES IN A PACKAGE BECAUSE TWO WORKERS COULD OTHERWISE HOLD TWO COPIES.
-// workers/site now runs it on the check page; workers/jobs still owns
-// geminiJsonCall for the order-lines parse. A 300-line comparison algorithm
+// workers/site now runs it on the check page and the admin MCP; workers/jobs
+// still owns geminiJsonCall for the order-lines parse. A 300-line comparison algorithm
 // duplicated across two deployed Workers is the drift this repo avoids
 // everywhere else (see schema.testkit.ts's header for the same argument about
 // fixture schemas), so the algorithm moved here and both Workers import it.
@@ -23,7 +23,7 @@
 // views.py:1138-1215 foodbank_check.
 import type { Session } from "@givefood/db";
 import { getFoodbankBySlug, getLocationsByFoodbankIdNarrow, getDonationPointsByFoodbankId } from "@givefood/db";
-import { geminiJsonCall } from "./gemini";
+import { openRouterJsonCall } from "./openrouter";
 import { buildCheckPrompt, FOODBANK_CHECK_RESPONSE_SCHEMA, CHECK_USE_AI_FIELDS, type FoodbankCheckAiResponse } from "./checkPrompt";
 import { decodeCloudflareEmails, pyNow } from "@givefood/models";
 
@@ -406,7 +406,7 @@ function normaliseForCompare(field: string, value: string): string {
 export async function runFoodbankCheck(
   session: Session,
   foodbankSlug: string,
-  geminiApiKey: string,
+  openRouterKey: string,
   options: { persist?: boolean } = {},
 ): Promise<FoodbankCheckResult> {
   const foodbank = await getFoodbankBySlug(session, foodbankSlug);
@@ -559,19 +559,28 @@ export async function runFoodbankCheck(
 
   const prompt = buildCheckPrompt({ foodbankFullName: foodbank.name, foodbankJson, pages: pageTexts });
 
-  // BUDGETS FOR A BROWSER TAB, NOT A QUEUE CONSUMER (github #38). The
-  // defaults are ai.py's -- a 60 s sleep before the single retry and a 120 s
-  // per-attempt timeout -- which were fine while this ran on a queue and are
-  // wrong now that a reviewer is watching. Cloudflare's edge gives up on a
-  // response at around 100 s, so the defaults could spend the entire budget
-  // sleeping and still hand back nothing. 2 s and 25 s keep the worst case
-  // (attempt, sleep, attempt) inside about 52 s, which still fits.
-  const aiResponse = (await geminiJsonCall({
-    apiKey: geminiApiKey,
-    model: "gemini-2.5-flash",
+  // BUDGETS FOR A BROWSER TAB, NOT A QUEUE CONSUMER (github #38). ai.py's
+  // were a 60 s sleep before the single retry and a 120 s per-attempt
+  // timeout, fine on a queue and wrong now that a reviewer is watching.
+  // Cloudflare's edge gives up on a response at around 100 s. 2 s and 25 s
+  // keep the worst case (attempt, sleep, attempt) inside about 52 s.
+  //
+  // THE MODEL, Dec 2026: openai/gpt-5.6-luna through OpenRouter, reasoning
+  // off. This was Gemini direct as "gemini-2.5-flash" (temperature 0,
+  // thinking off), which Google shut on 1 Dec 2026 and silently served as
+  // gemini-3.5-flash-lite. Benchmarked on 24 food banks' real pages, with a
+  // stale phone number, a stale email, a made-up location and a missing real
+  // location planted in what we send: Luna never echoed a planted value back
+  // and dropped every made-up location; 3.5 Flash-Lite echoed 6 and kept 2;
+  // 2.5 Flash-Lite echoed 8 and kept 6. It costs about half what 3.5
+  // Flash-Lite did. No temperature: Luna takes none, and with
+  // require_parameters a temperature would rule out every provider.
+  const aiResponse = (await openRouterJsonCall({
+    apiKey: openRouterKey,
+    model: "openai/gpt-5.6-luna",
     prompt,
-    temperature: 0,
     responseSchema: FOODBANK_CHECK_RESPONSE_SCHEMA,
+    reasoning: { effort: "none" },
     retryDelayMs: 2_000,
     timeoutMs: 25_000,
   })) as FoodbankCheckAiResponse;
