@@ -749,6 +749,72 @@ describe("replies that do not parse", () => {
 });
 
 // ===========================================================================
+// RUNAWAY REASONING
+// ===========================================================================
+describe("when the first attempt runs out of time or tokens", () => {
+  const timeout = () => new DOMException("The operation was aborted due to timeout", "TimeoutError");
+  const abortedBody: Reply = async () =>
+    new Response(
+      new ReadableStream({
+        start(controller) {
+          controller.error(timeout());
+        },
+      }),
+      { status: 200 },
+    );
+  const ranOutOfTokens = raw(JSON.stringify({ choices: [{ finish_reason: "length", message: { role: "assistant", content: "" } }] }), 200);
+
+  // DeepSeek reasons before answering, and on a few pages never stops. The
+  // first attempt is the benchmarked request; only the retry after a runaway
+  // turns reasoning off, so the happy path is unchanged.
+  const runaways: [string, Reply][] = [
+    ["a timeout while the body is read", abortedBody],
+    ["a timeout before the headers arrive", rejects(timeout())],
+    ["a reply cut off at the token limit", ranOutOfTokens],
+  ];
+
+  for (const [label, first] of runaways) {
+    it(`retries without reasoning after ${label}`, async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const fetchMock = stubFetch(first, extracts(["Rice"], []));
+
+      expect(await extractNeed(envWith(), PROMPT)).toStrictEqual({ kind: "ok", need: { needed: ["Rice"], excess: [] } });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(sentBody(fetchMock, 0)).not.toHaveProperty("reasoning");
+      expect(sentBody(fetchMock, 1)).toStrictEqual({ ...sentBody(fetchMock, 0), reasoning: { enabled: false } });
+    });
+  }
+
+  it("logs a reply cut off at the token limit", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    stubFetch(ranOutOfTokens);
+
+    expect(await extractNeed(envWith(), PROMPT)).toStrictEqual({ kind: "retryable" });
+    expect(logged).toHaveBeenCalledWith("needcheck: OpenRouter reply hit the token limit on attempt 1");
+  });
+
+  // Anything else is a re-route problem, not a reasoning one: the retry is
+  // the same request again, as Django's was.
+  const ordinary: [string, Reply][] = [
+    ["a 503", raw("Service Unavailable", 503)],
+    ["prose instead of JSON", says("The food bank needs rice.")],
+    ["a non-timeout network error", rejects(new TypeError("fetch failed"))],
+    ["a non-JSON body", raw("<html>502 Bad Gateway</html>", 200)],
+  ];
+
+  for (const [label, first] of ordinary) {
+    it(`keeps reasoning on for the retry after ${label}`, async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const fetchMock = stubFetch(first, extracts(["Rice"], []));
+
+      await extractNeed(envWith(), PROMPT);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(String(requestInit(fetchMock, 1).body)).toBe(String(requestInit(fetchMock, 0).body));
+    });
+  }
+});
+
+// ===========================================================================
 // HTTP FAILURES THAT MUST BE RETRIED
 // ===========================================================================
 describe("transient HTTP failures", () => {

@@ -49,16 +49,27 @@ export async function extractNeed(env: Env, prompt: string): Promise<OpenRouterO
     provider: { require_parameters: true },
   };
 
+  // DeepSeek V4.1 Flash reasons before it answers, and on a few pages that
+  // reasoning never stops: in the Oct 2026 benchmark one Burngreave call ran
+  // to the 131,072 token cap in 299s, and in Dec 2026 every check of Jubilee
+  // Market Harborough's page ran past the 65 second budget. When the first
+  // attempt runs out of time or tokens like that, the second goes without
+  // reasoning, which can't run away. Every other failure retries as it was.
+  let noReasoning = false;
+
   for (let attempt = 0; attempt < 2; attempt++) {
+    const sent = noReasoning ? { ...body, reasoning: { enabled: false } } : body;
+    noReasoning = false;
     let res: Response;
     try {
       res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
         method: "POST",
         headers: { Authorization: `Bearer ${env.OPENROUTER_KEY}`, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: JSON.stringify(sent),
         signal: AbortSignal.timeout(65_000),
       });
-    } catch {
+    } catch (err) {
+      noReasoning = isTimeout(err);
       if (attempt + 1 < 2) continue;
       return { kind: "retryable" };
     }
@@ -86,13 +97,18 @@ export async function extractNeed(env: Env, prompt: string): Promise<OpenRouterO
     // throws here too. Either is a failed attempt like any other, not an
     // exception that skips the retry. Logged with its name and message because
     // a DOMException's stack in workerd carries neither.
-    let json: { choices?: { message?: { content?: string } }[] } | null;
+    let json: { choices?: { finish_reason?: string; message?: { content?: string } }[] } | null;
     try {
       json = await res.json();
     } catch (err) {
       const e = err instanceof Error ? err : new Error(String(err));
       console.error(`needcheck: OpenRouter reply body unreadable on attempt ${attempt + 1}: ${e.name}: ${e.message}`);
+      noReasoning = isTimeout(err);
       continue;
+    }
+    if (json?.choices?.[0]?.finish_reason === "length") {
+      console.error(`needcheck: OpenRouter reply hit the token limit on attempt ${attempt + 1}`);
+      noReasoning = true;
     }
     const content = json?.choices?.[0]?.message?.content;
     let parsed: unknown;
@@ -109,6 +125,10 @@ export async function extractNeed(env: Env, prompt: string): Promise<OpenRouterO
   // An unparseable reply is a FAILURE, not an empty shopping list (S5) --
   // never returned as { needed: [], excess: [] }.
   return { kind: "retryable" };
+}
+
+function isTimeout(err: unknown): boolean {
+  return typeof err === "object" && err !== null && (err as { name?: unknown }).name === "TimeoutError";
 }
 
 function isNeedExtraction(value: unknown): value is NeedExtraction {
