@@ -24,7 +24,7 @@ export interface FieldTable {
 // Scalar component schemas whose name says more than their JSON type does.
 const REF_TYPE_LABELS: Record<string, string> = {
   Timestamp: "Date and time",
-  LatLng: "Latitude,longitude",
+  LatLng: "Latitude and longitude",
 };
 
 const FORMAT_LABELS: Record<string, string> = {
