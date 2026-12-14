@@ -84,8 +84,16 @@
       <dt>Oldest Need Check</dt>
       <dd>
         {% if stats.oldest_need_check %}
+          {# A food bank whose need check has never finished has a NULL
+             last_need_check, which SQLite sorts first, so it is the oldest.
+             It has no date to show, so say Never rather than render blank. #}
+          {% if stats.oldest_need_check.last_need_check %}
         {{ stats.oldest_need_check_timesince }}<br>
-        <span class="is-size-7">{{ stats.oldest_need_check.last_need_check|date("N j, Y, P") }}</span>
+        <span class="is-size-7">{{ stats.oldest_need_check.last_need_check|date("N j, Y, P") }}</span><br>
+          {% else %}
+        Never<br>
+          {% endif %}
+        <span class="is-size-7"><a href="/admin/foodbank/{{ stats.oldest_need_check.slug }}/">{{ stats.oldest_need_check.name }}</a></span>
         {% endif %}
       </dd>
       <dt>Latest Need Check</dt>

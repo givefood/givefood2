@@ -80,8 +80,21 @@ export async function extractNeed(env: Env, prompt: string): Promise<OpenRouterO
       return { kind: "retryable" };
     }
 
-    const json: { choices?: { message?: { content?: string } }[] } = await res.json();
-    const content = json.choices?.[0]?.message?.content;
+    // OpenRouter sends the 200 and its headers straight away, then holds the
+    // body open while the model works. So the 65 second abort can fire here,
+    // mid-body, as well as in fetch() above, and a truncated or non-JSON body
+    // throws here too. Either is a failed attempt like any other, not an
+    // exception that skips the retry. Logged with its name and message because
+    // a DOMException's stack in workerd carries neither.
+    let json: { choices?: { message?: { content?: string } }[] } | null;
+    try {
+      json = await res.json();
+    } catch (err) {
+      const e = err instanceof Error ? err : new Error(String(err));
+      console.error(`needcheck: OpenRouter reply body unreadable on attempt ${attempt + 1}: ${e.name}: ${e.message}`);
+      continue;
+    }
+    const content = json?.choices?.[0]?.message?.content;
     let parsed: unknown;
     try {
       parsed = content ? JSON.parse(content) : null;
