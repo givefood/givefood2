@@ -22,7 +22,19 @@ pre {
 }
 .field_name {
     font-family:monospace;
-    white-space:nowrap;
+}
+.field_table {
+    table-layout:fixed;
+    width:100%;
+}
+.field_table th:nth-child(1) {
+    width:28%;
+}
+.field_table th:nth-child(2) {
+    width:18%;
+}
+.field_table td {
+    overflow-wrap:anywhere;
 }
 .field_table tr[class^="depth-"]:not(.depth-0) {
     background:#f5f5f5;
@@ -45,9 +57,10 @@ pre {
 .api_method .column {
     min-width:0;
 }
-.field_table td:nth-child(2) {
-    white-space:nowrap;
+.api_method .column > .table.is-fullwidth {
+    table-layout:fixed;
 }
-.field_table td:nth-child(3) {
-    overflow-wrap:anywhere;
+.api_method .column > .table.is-fullwidth .select,
+.api_method .column > .table.is-fullwidth select {
+    max-width:100%;
 }
