@@ -116,6 +116,8 @@ function initMap() {
         return;
     }
 
+    const showMap = hideMapUntilMarked(map);
+
     localiseMapLabels(map);
 
     map.addControl(new maplibregl.AttributionControl({
@@ -217,6 +219,13 @@ function initMap() {
         }
 
         addMapLegend();
+
+        const onRender = () => {
+            if (!map.isSourceLoaded('givefood')) return;
+            map.off('render', onRender);
+            setTimeout(showMap, 400);
+        };
+        map.on('render', onRender);
     });
 
     map.on('mouseenter', layerList, () => {
@@ -261,6 +270,17 @@ function initMap() {
     map.on('mouseleave', 'constituency', () => {
         map.getCanvas().style.cursor = '';
     });
+}
+
+function hideMapUntilMarked(map) {
+    const canvas = map.getCanvas();
+    canvas.style.opacity = '0';
+    const show = () => {
+        canvas.style.transition = 'opacity 0.2s';
+        canvas.style.opacity = '';
+    };
+    setTimeout(show, 5000);
+    return show;
 }
 
 function localiseMapLabels(map) {
