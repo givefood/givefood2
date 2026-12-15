@@ -1963,6 +1963,10 @@ msgstr "%(count)s mhionaid"
 msgid "%(count)s minutes"
 msgstr "%(count)s mionaidean"
 
+#: packages/templates/templates/includes/maplibre.njk
+msgid "Sorry, your browser can't show this map."
+msgstr "Duilich, chan urrainn don bhrabhsair agad am mapa seo a shealltainn."
+
 #~ msgid ""
 #~ "Register a food bank to be included in our database and allow users to "
 #~ "find you and what you need."

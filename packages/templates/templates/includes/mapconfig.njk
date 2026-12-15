@@ -1,5 +1,4 @@
-<link rel="stylesheet" href="/static/css/maplibre-gl.css?v={{ version }}">
-<script src="/static/js/maplibre-gl.js?v={{ version }}" defer></script>
+{% include "includes/maplibre.njk" %}
 <script>
     window.gfMapConfig = {{ map_config|safe }};
 </script>

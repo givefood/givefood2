@@ -1925,6 +1925,10 @@ msgstr "%(count)s munud"
 msgid "%(count)s minutes"
 msgstr "%(count)s munud"
 
+#: packages/templates/templates/includes/maplibre.njk
+msgid "Sorry, your browser can't show this map."
+msgstr "Mae'n ddrwg gennym, ni all eich porwr ddangos y map hwn."
+
 #~ msgid ""
 #~ "Register a food bank to be included in our database and allow users to "
 #~ "find you and what you need."

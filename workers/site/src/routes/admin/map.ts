@@ -18,7 +18,7 @@ import { adminPageContext } from "./pageContext";
 // NO API KEY OF ANY KIND is involved. static/js/wfbn.js:112 hard-codes
 // `style: "https://maptiles.opencommons.uk/styles/bright"` -- MapLibre GL
 // JS against a keyless third-party tile server, self-hosted from
-// /static/js/maplibre-gl.js. The four Google keys admin/page.njk exposes
+// /static/js/maplibre-gl.mjs. The four Google keys admin/page.njk exposes
 // are for admin.js's geocode/place-lookup buttons and are not read by the
 // map at all.
 //

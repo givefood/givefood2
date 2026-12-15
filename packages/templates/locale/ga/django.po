@@ -1956,6 +1956,10 @@ msgstr "%(count)s nóiméad"
 msgid "%(count)s minutes"
 msgstr "%(count)s nóiméad"
 
+#: packages/templates/templates/includes/maplibre.njk
+msgid "Sorry, your browser can't show this map."
+msgstr "Tá brón orainn, ní féidir le do bhrabhsálaí an léarscáil seo a thaispeáint."
+
 #~ msgid ""
 #~ "Register a food bank to be included in our database and allow users to "
 #~ "find you and what you need."

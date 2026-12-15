@@ -300,12 +300,14 @@ describe("gfdashHeatmap -- GET /dashboard/heatmap/", () => {
   // deploy stops a browser using the previous build's copy. Rendering
   // "unknown" here (buildPageContext's fallback when middleware/runtimeIdentity
   // never ran) would look identical on any single deploy and pin every visitor
-  // to whichever maplibre they cached first.
+  // to whichever maplibre they cached first. Since MapLibre 6 (issue #137)
+  // the script is an ES module imported by includes/maplibre.njk's inline
+  // `<script type="module">`, so the `?v=` is on the import specifier.
   it("cache-busts both maplibre assets with the deployed Worker version", async () => {
     const body = await getBody(PATH);
 
     expect(body).toContain(`<link rel="stylesheet" href="/static/css/maplibre-gl.css?v=${VERSION}">`);
-    expect(body).toContain(`<script src="/static/js/maplibre-gl.js?v=${VERSION}" defer></script>`);
+    expect(body).toContain(`import * as maplibregl from "/static/js/maplibre-gl.mjs?v=${VERSION}";`);
     expect(body).not.toContain("?v=unknown");
   });
 
