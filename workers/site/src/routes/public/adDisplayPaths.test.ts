@@ -21,6 +21,10 @@ const PATHS: ReadonlyArray<[string, string]> = [
   ["/food-banks/n-ireland/", "/northern-ireland/"],
   ["/scotland/food-banks/", "/scotland/"],
   ["/wales/food-banks/", "/wales/"],
+  ["/volunteer/food-banks/", "/"],
+  ["/donate-food/what-to-give/", "/dashboard/most-requested-items/"],
+  ["/donate-food/drop-off/", "/"],
+  ["/harvest/donations/", "/dashboard/most-requested-items/"],
 ];
 
 describe("Google Ads display paths", () => {
