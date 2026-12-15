@@ -112,7 +112,7 @@ function initMap() {
         map = new maplibregl.Map(mapOptions);
     } catch (err) {
         map = null;
-        hideMap();
+        showMapFallback(mapElement);
         return;
     }
 
@@ -417,10 +417,14 @@ function addLocationMarker(lat, lng) {
         .addTo(map);
 }
 
-function hideMap() {
-    if (mapElement) {
-        mapElement.style.display = 'none';
+function showMapFallback(el) {
+    const fallback = document.querySelector("#mapfallback");
+    if (!fallback) {
+        el.style.display = 'none';
+        return;
     }
+    el.replaceChildren(fallback.content.cloneNode(true));
+    el.classList.add('has-map-fallback');
 }
 
 function addMapLegend() {

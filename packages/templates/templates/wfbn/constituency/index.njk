@@ -78,8 +78,7 @@
 
 {% block script %}
 
-<link rel="stylesheet" href="/static/css/maplibre-gl.css?v={{ version }}">
-<script src="/static/js/maplibre-gl.js?v={{ version }}" defer></script>
+{% include "includes/maplibre.njk" %}
 <script src="/static/js/wfbn.js?v={{ version }}" defer></script>
 <script>
 document.addEventListener('DOMContentLoaded', function() {
@@ -98,7 +97,7 @@ document.addEventListener('DOMContentLoaded', function() {
             generateId: true,
         });
     } catch (err) {
-        mapElement.style.display = 'none';
+        showMapFallback(mapElement);
         return;
     }
 

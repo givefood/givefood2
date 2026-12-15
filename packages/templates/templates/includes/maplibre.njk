@@ -1,0 +1,6 @@
+<link rel="stylesheet" href="/static/css/maplibre-gl.css?v={{ version }}">
+<script type="module">
+    import * as maplibregl from "/static/js/maplibre-gl.mjs?v={{ version }}";
+    window.maplibregl = maplibregl;
+</script>
+<template id="mapfallback"><p class="map-fallback">{{ _("Sorry, your browser can't show this map.") }}</p></template>

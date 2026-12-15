@@ -57,6 +57,8 @@ import { TEST_ADMIN_EMAIL, accessEnv, adminAccessHeaders } from "../../lib/admin
 //
 //   - maplibre-gl.js `defer` -> `async`. Nothing asserted the attribute, and
 //     it is the one that decides whether init() can see maplibregl at all.
+//     (MapLibre 6, issue #137, replaced that tag with an inline module that
+//     sets window.maplibregl; the same hazard is now `async` on the module.)
 //   - the maplibre-gl.css <link> deleted, and the `?v=` cache-buster removed
 //     from both maplibre assets. Only wfbn.js's tag was ever asserted.
 //   - adminPageContext's `admin_user` dropped. The handler spreads that whole
@@ -735,7 +737,7 @@ describe("adminMap -- the page a browser gets", () => {
 
     expect(body).toContain('id="map"'); // test_map_page_contains_map_div
     expect(body).toContain("window.gfMapConfig"); // test_map_page_contains_map_config
-    expect(body).toContain("/static/js/maplibre-gl.js"); // test_map_page_contains_maplibre
+    expect(body).toContain("/static/js/maplibre-gl.mjs"); // test_map_page_contains_maplibre
     expect(body).toContain("/static/js/wfbn.js"); // test_map_page_contains_wfbn_js
   });
 
@@ -766,15 +768,17 @@ describe("adminMap -- the page a browser gets", () => {
   // this page.
   //
   // The two scripts are coupled by nothing but their loading semantics.
-  // wfbn.js:139 does `new maplibregl.Map(mapOptions)` inside initMap(), called
-  // from init(), called from wfbn.js's own `onload` attribute. Both tags are
-  // `defer`, and deferred scripts execute in DOCUMENT ORDER after parsing --
-  // so maplibre-gl.js is guaranteed to have run before wfbn.js loads and fires
-  // init(). Make either one `async` and that guarantee is gone: on a fast
-  // connection wfbn.js can win, init() throws `maplibregl is not defined` into
-  // a console nobody has open, and the admin gets a grey rectangle. Server:
-  // 200. Config: perfect. Feed: answering. The ordering test below cannot see
-  // this, because `async` does not move the tag.
+  // wfbn.js does `new maplibregl.Map(mapOptions)` inside initMap(), called
+  // from init(), called from wfbn.js's own `onload` attribute. MapLibre 6 is
+  // ESM-only, so includes/maplibre.njk loads it with an inline
+  // `<script type="module">` that imports it and sets window.maplibregl.
+  // A module without `async` joins the same list as `defer` scripts, and
+  // that list executes in DOCUMENT ORDER after parsing -- so the module has
+  // run before wfbn.js fires init(). Make either one `async` and that
+  // guarantee is gone: on a fast connection wfbn.js can win, init() finds no
+  // maplibregl, and the admin gets the fallback message instead of a map.
+  // The ordering test below cannot see this, because `async` does not move
+  // the tag.
   //
   // The stylesheet is asserted in the same test for the same reason -- it was
   // the other survivor. MapLibre's canvas, controls and popups are positioned
@@ -784,8 +788,11 @@ describe("adminMap -- the page a browser gets", () => {
     const { body } = await getMap();
 
     expect(body).toMatch(/<link rel="stylesheet" href="\/static\/css\/maplibre-gl\.css\?v=[^"]+">/);
-    expect(body).toMatch(/<script src="\/static\/js\/maplibre-gl\.js\?v=[^"]+" defer><\/script>/);
-    expect(body).not.toMatch(/<script[^>]*maplibre-gl\.js[^>]*\basync\b/);
+    expect(body).toMatch(
+      /<script type="module">\s*import \* as maplibregl from "\/static\/js\/maplibre-gl\.mjs\?v=[^"]+";\s*window\.maplibregl = maplibregl;\s*<\/script>/,
+    );
+    expect(body).not.toMatch(/<script[^>]*type="module"[^>]*\basync\b/);
+    expect(body).not.toContain("/static/js/maplibre-gl.js");
     expect(body).not.toMatch(/<script[^>]*wfbn\.js[^>]*\basync\b/);
   });
 
@@ -809,9 +816,9 @@ describe("adminMap -- the page a browser gets", () => {
   // running last month's wfbn.js against this month's config shape.
   it("cache-busts all three of the map's assets, unlike Django's include", async () => {
     const { body } = await getMap();
-    const busted = [...body.matchAll(/\/static\/(?:js|css)\/(maplibre-gl\.js|maplibre-gl\.css|wfbn\.js)\?v=([^"]+)"/g)];
+    const busted = [...body.matchAll(/\/static\/(?:js|css)\/(maplibre-gl\.mjs|maplibre-gl\.css|wfbn\.js)\?v=([^"]+)"/g)];
 
-    expect(busted.map((m) => m[1])).toEqual(["maplibre-gl.css", "maplibre-gl.js", "wfbn.js"]);
+    expect(busted.map((m) => m[1])).toEqual(["maplibre-gl.css", "maplibre-gl.mjs", "wfbn.js"]);
     // One `version` feeds all three, so they must agree -- a page serving two
     // different cache-buster values is a page rendered from two contexts.
     expect(new Set(busted.map((m) => m[2])).size).toBe(1);
@@ -826,8 +833,21 @@ describe("adminMap -- the page a browser gets", () => {
     const { body } = await getMap();
 
     expect(body.indexOf('<div id="map">')).toBeLessThan(body.indexOf("window.gfMapConfig"));
-    expect(body.indexOf("maplibre-gl.js")).toBeLessThan(body.indexOf("wfbn.js"));
+    expect(body.indexOf("maplibre-gl.mjs")).toBeGreaterThan(-1);
+    expect(body.indexOf("maplibre-gl.mjs")).toBeLessThan(body.indexOf("wfbn.js"));
     expect(body.indexOf("window.gfMapConfig")).toBeLessThan(body.indexOf("wfbn.js"));
+  });
+
+  // MapLibre 6 needs WebGL2 and throws from the Map constructor without it
+  // (GPUInitializationError). wfbn.js's showMapFallback() swaps the map div
+  // for the #mapfallback template's message; with no template it falls back
+  // to hiding the div, which is the blank space issue #137 asked to replace.
+  // So the template must be in the page, and before the initialiser.
+  it("carries the no-WebGL2 fallback message before the initialiser", async () => {
+    const { body } = await getMap();
+
+    expect(body).toMatch(/<template id="mapfallback"><p class="map-fallback">[^<]+<\/p><\/template>/);
+    expect(body.indexOf('id="mapfallback"')).toBeLessThan(body.indexOf("wfbn.js"));
   });
 
   // map.njk's own comment calls these three rules load-bearing, and they are:
