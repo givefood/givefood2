@@ -836,10 +836,14 @@ body.has-app-bar {
         display:none;
     }
 }
+#map,
+#the-map {
+    background:#F8F4F0;
+}
 #map.has-map-fallback,
 #the-map.has-map-fallback {
     height:auto !important;
-    background:#F7F7F7 !important;
+    background:#F8F4F0 !important;
     border-radius:0.25rem;
     margin-bottom:10px;
 }
