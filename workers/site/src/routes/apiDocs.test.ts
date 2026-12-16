@@ -550,7 +550,7 @@ describe("api2Docs -- GET /api/2/docs/", () => {
     const pane = paneHtml(await body("/api/2/docs/"), "foodbank");
 
     expect(pane).toContain("Whether <code>address</code> is an office");
-    expect(pane).not.toMatch(/<(?!\/?(code|strong|div|table|thead|tbody|tr|th|td|p|h2|h3|span|form|label|button|select|option|input|a|img|pre)\b)[a-z]/);
+    expect(pane).not.toMatch(/<(?!\/?(code|strong|div|table|thead|tbody|tr|th|td|p|h2|h3|span|form|label|button|select|option|input|a|img|pre|svg|path|circle)\b)[a-z]/);
   });
 
   it("links to the OpenAPI spec, the rules and the MCP server", async () => {
@@ -585,8 +585,11 @@ describe("api2Docs -- GET /api/2/docs/", () => {
       expect([...paneBody.matchAll(/<td class="param_name"><code>([^<]+)<\/code>/g)].map((m) => m[1]), pane).toEqual(specParams);
     }
     expect(html).not.toContain('name="item"');
-    expect(paneHtml(html, "foodbank")).toContain("JSON · XML · YAML · GeoJSON · cached for a day");
-    expect(paneHtml(html, "needs")).toContain("cached for an hour");
+    const badges = (pane: string) => [...paneHtml(html, pane).matchAll(/<span class="format_badge format_([a-z]+)">/g)].map((m) => m[1]);
+    expect(badges("foodbank")).toEqual(["json", "xml", "yaml", "geojson"]);
+    expect(badges("donationpoints")).toEqual(["geojson"]);
+    expect(paneHtml(html, "foodbank")).toContain("Cached for a day");
+    expect(paneHtml(html, "needs")).toContain("Cached for an hour");
   });
 
   // What Try it sends first: the first example of each list, so the default

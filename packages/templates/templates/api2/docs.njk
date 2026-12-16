@@ -73,7 +73,7 @@
                 {% for paragraph in method.description_html %}
                 <p>{{ paragraph | safe }}</p>
                 {% endfor %}
-                <p class="api_meta">{{ method.formats_text }}{% if method.cache %} · cached for {{ method.cache }}{% endif %}</p>
+                <p class="api_meta">{{ macros.format_badges(method.formats) }}{% if method.cache %}<span class="api_cache">Cached for {{ method.cache }}</span>{% endif %}</p>
             </div>
 
             <div class="api_params">

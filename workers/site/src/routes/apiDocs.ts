@@ -135,7 +135,6 @@ function buildDocMethods() {
         description_html: op.description.split(/\n\s*\n/).map(descriptionHtml),
         cache: op.cacheSeconds === null ? null : (CACHE_LABELS[op.cacheSeconds] ?? `${op.cacheSeconds} seconds`),
         formats,
-        formats_text: formats.map((f) => f.label).join(" · "),
         params: params.map((p) => ({
           ...p,
           description_html: descriptionHtml(p.name === "format" ? formatDescription(formats.map((f) => f.value), p.description) : p.description),
