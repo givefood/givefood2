@@ -154,6 +154,7 @@ export async function adminFoodbankLocationForm(c: Context<AppEnv>): Promise<Res
           placeId: parsed.values.place_id as string | null,
           phoneNumber: parsed.values.phone_number as string | null,
           email: parsed.values.email as string | null,
+          url: parsed.values.url as string | null,
           constituencyId,
           plusCodeCompound: plusCodes.compound,
         },

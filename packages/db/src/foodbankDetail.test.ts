@@ -883,6 +883,7 @@ const LOCATION_FULL_COLUMNS = [
   "parliamentary_constituency_id",
   "is_donation_point", "is_mobile", "boundary_geojson",
   "phone_number", "email", "modified", "edited",
+  "url", // 0032 ADD COLUMN: appended to the base table, so it follows edited in l.*
   "foodbank_name", "foodbank_slug", "foodbank_network", "foodbank_phone_number", "foodbank_email",
   "parliamentary_constituency_name", "parliamentary_constituency_slug", "mp", "mp_party", "mp_parl_id",
 ];

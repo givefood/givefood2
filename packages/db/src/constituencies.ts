@@ -121,7 +121,7 @@ const LOCATION_COLUMNS_NARROW =
   "name, slug, address, postcode, country, lat_lng, latitude, longitude, place_id, plus_code_compound, plus_code_global, " +
   "place_has_photo, county, district, ward, lsoa, msoa, parliamentary_constituency_id, parliamentary_constituency_name, " +
   "parliamentary_constituency_slug, mp, mp_party, mp_parl_id, is_donation_point, is_mobile, phone_number, " +
-  "email, modified, edited";
+  "email, url, modified, edited";
 
 // `ParliamentaryConstituency.foodbanks()` -- concatenates the food-bank
 // list and the location list, in that order, with neither sub-list sorted.

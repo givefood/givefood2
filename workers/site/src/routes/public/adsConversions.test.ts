@@ -158,12 +158,14 @@ describe("markup the conversions rely on", () => {
   });
 
   it("food bank website links keep the website class", () => {
-    for (const file of ["index.njk", "location.njk"]) {
+    // location.njk links the location's own page when it has one
+    // (website_url_with_ref), else the food bank's, under the same class.
+    for (const [file, href] of [["index.njk", "url_with_ref"], ["location.njk", "website_url_with_ref"]]) {
       const njk = readFileSync(
         fileURLToPath(new URL(`../../../../../packages/templates/templates/wfbn/foodbank/${file}`, import.meta.url)),
         "utf8",
       );
-      expect(njk).toContain('<a href="{{ url_with_ref }}" class="website">');
+      expect(njk).toContain(`<a href="{{ ${href} }}" class="website">`);
     }
   });
 });

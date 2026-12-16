@@ -1,0 +1,12 @@
+-- ======================= 0032_location_url.sql ============================
+-- A location's own web page, when it has one that isn't the food bank's.
+-- Location pages linked every location to the parent food bank's website,
+-- which for a network with one record and hundreds of locations (each with
+-- its own page on the network's site) meant every location pointed at the
+-- same national homepage. NULL means "use the food bank's url", as
+-- phone_number and email already work on this table.
+--
+-- Additive only. foodbanklocation_full is `SELECT l.*`, which SQLite expands
+-- when the view is used, so the new column appears there without
+-- recreating the view.
+ALTER TABLE foodbanklocation ADD COLUMN url TEXT;

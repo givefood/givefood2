@@ -57,6 +57,7 @@ export async function mdFoodbankLocation(c: Context<AppEnv>): Promise<Response> 
     foodbank,
     full_name: fullNameFoodbank(foodbank.name),
     location,
+    website_url: location.url || foodbank.url,
     latest_need_change_text: changeText,
     latest_need_get_change_text: nonEmptyLines(changeText).join("\n"),
     latest_need_excess_change_text: excessChangeText,

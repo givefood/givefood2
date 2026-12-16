@@ -164,7 +164,8 @@ CREATE TABLE foodbanklocation (
   is_donation_point INTEGER, is_mobile INTEGER,
   boundary_geojson TEXT,
   phone_number TEXT, email TEXT,
-  modified TEXT NOT NULL, edited TEXT
+  modified TEXT NOT NULL, edited TEXT,
+  url TEXT
 );
 CREATE UNIQUE INDEX loc_fb_name_uniq    ON foodbanklocation(foodbank_id, name);
 CREATE INDEX loc_foodbank_slug_idx      ON foodbanklocation(foodbank_id, slug);
@@ -507,11 +508,11 @@ const DECLARED_COLUMNS: (keyof FoodbankLocationRow)[] = [
   "parliamentary_constituency_id", "parliamentary_constituency_name", "parliamentary_constituency_slug",
   "mp", "mp_party", "mp_parl_id",
   "is_donation_point", "is_mobile", "boundary_geojson",
-  "phone_number", "email", "modified", "edited",
+  "phone_number", "email", "url", "modified", "edited",
 ];
 
 // The same list minus the one column the projected row type drops, DERIVED from
-// it rather than retyped -- two hand-written 37/38-name lists that had to agree
+// it rather than retyped -- two hand-written 38/39-name lists that had to agree
 // would be the very drift this file exists to catch. The predicate's return type
 // is what does the work: `keyof FoodbankLocationRowNarrow` does not include
 // boundary_geojson, so a filter that let it through stops compiling, and the
@@ -793,7 +794,7 @@ describe("getLocationsByFoodbankId", () => {
 
 describe("getLocationsByFoodbankIdFlagged", () => {
   // THE DRIFT DETECTOR, same one the sibling carries and for the same reason:
-  // LOCATION_COLUMNS_NARROW is a hand-maintained 37-name string and the view is
+  // LOCATION_COLUMNS_NARROW is a hand-maintained 38-name string and the view is
   // defined in a migration. Read from the engine's pragma, so the next ALTER
   // TABLE updates the constant or turns this red.
   it("returns every column of foodbanklocation_full except boundary_geojson, plus has_boundary", async () => {
@@ -972,7 +973,7 @@ describe("getLocationsByFoodbankIdFlagged", () => {
 
 describe("getLocationsByFoodbankIdNarrow", () => {
   // THE DRIFT DETECTOR, the same one both Flagged functions carry and for the
-  // same reason: LOCATION_COLUMNS_NARROW is a hand-maintained 37-name string
+  // same reason: LOCATION_COLUMNS_NARROW is a hand-maintained 38-name string
   // and the view is defined in a migration -- two copies of one list, which is
   // exactly what 0019 let drift. Read from the engine's pragma, so the next
   // ALTER TABLE either updates the constant or turns this red.
@@ -1012,7 +1013,7 @@ describe("getLocationsByFoodbankIdNarrow", () => {
     const [row] = await getLocationsByFoodbankIdNarrow(session, SALISBURY);
 
     expect(Object.keys(row!).sort()).toEqual([...DECLARED_COLUMNS_NARROW].sort());
-    expect(DECLARED_COLUMNS_NARROW).toHaveLength(37);
+    expect(DECLARED_COLUMNS_NARROW).toHaveLength(38);
     expect(LOCATION_COLUMNS_NARROW.split(",").map((c) => c.trim())).toEqual([...DECLARED_COLUMNS_NARROW]);
   });
 
@@ -1440,7 +1441,7 @@ describe("getAllOpenLocations", () => {
 describe("getAllOpenLocationsFlagged", () => {
   // THE DRIFT DETECTOR, ported from constituencies.test.ts:961-969 (the
   // header of that test explains why it exists). LOCATION_COLUMNS_NARROW in
-  // locations.ts is a hand-maintained 37-name string and the view is defined
+  // locations.ts is a hand-maintained 38-name string and the view is defined
   // in a migration; those are two copies of one list and they drift -- which
   // is exactly what 0019 did to four other queries. Comparing the returned
   // row's keys against the view's ACTUAL columns means the next ALTER TABLE

@@ -64,7 +64,7 @@ CREATE TABLE foodbanklocation (
   place_id TEXT, plus_code_global TEXT, plus_code_compound TEXT,
   is_donation_point INTEGER, is_mobile INTEGER,
   boundary_geojson TEXT,
-  phone_number TEXT, email TEXT, parliamentary_constituency_id INTEGER,
+  phone_number TEXT, email TEXT, url TEXT, parliamentary_constituency_id INTEGER,
   modified TEXT NOT NULL, edited TEXT
 );
 CREATE UNIQUE INDEX loc_fb_name_uniq   ON foodbanklocation(foodbank_id, name);

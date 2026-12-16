@@ -43,6 +43,7 @@ export interface FoodbankLocationRow {
   boundary_geojson: string | null;
   phone_number: string | null;
   email: string | null;
+  url: string | null;
   modified: string;
   edited: string | null;
 }
@@ -133,7 +134,7 @@ export const LOCATION_COLUMNS_NARROW =
   "name, slug, address, postcode, country, lat_lng, latitude, longitude, place_id, plus_code_compound, plus_code_global, " +
   "place_has_photo, county, district, ward, lsoa, msoa, parliamentary_constituency_id, parliamentary_constituency_name, " +
   "parliamentary_constituency_slug, mp, mp_party, mp_parl_id, is_donation_point, is_mobile, phone_number, " +
-  "email, modified, edited";
+  "email, url, modified, edited";
 
 // The row LOCATION_COLUMNS_NARROW yields, and its mapper. Declared here
 // rather than beside either of its callers because there are now two of them
