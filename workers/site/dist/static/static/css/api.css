@@ -1,3 +1,7 @@
+.container.is-fluid:has(> .api_docs) {
+    padding-left:1rem;
+    padding-right:1rem;
+}
 .api_docs {
     display:grid;
     grid-template-columns:15rem minmax(0,1fr);
@@ -5,9 +9,12 @@
     align-items:start;
 }
 .api_nav {
-    padding:0.5rem 1.5rem 1.5rem 0;
+    padding:0 1.5rem 1.5rem 0;
     border-right:1px solid #e3e5ea;
     align-self:stretch;
+}
+.api_nav .logo img {
+    margin-top:12px;
 }
 .api_nav h1 {
     font-size:1.5rem;
