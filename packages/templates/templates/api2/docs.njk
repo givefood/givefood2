@@ -123,10 +123,11 @@
 
             <div class="api_fields">
                 <div class="api_fields_head">
-                    <h3>{% if method.fields.geojson_properties %}Feature properties{% else %}Response fields{% endif %}</h3>
-                    <span class="api_fields_count">{{ method.fields.rows.length }} fields</span>
-                    <input class="input is-small field_filter" type="search" placeholder="Filter fields" aria-label="Filter fields">
-                    <button type="button" class="button is-small is-text field_toggle_all" hidden>Expand all</button>
+                    <h3>{% if method.fields.geojson_properties %}Feature properties{% else %}Response fields{% endif %} <span class="api_fields_count">{{ method.fields.rows.length }} fields</span></h3>
+                    <div class="api_fields_tools">
+                        <input class="input is-small field_filter" type="search" placeholder="Filter fields" aria-label="Filter fields">
+                        <button type="button" class="button is-small is-text field_toggle_all" hidden>Expand all</button>
+                    </div>
                 </div>
                 {{ macros.field_table(method.fields) }}
                 <p class="field_none" hidden>No fields match.</p>
