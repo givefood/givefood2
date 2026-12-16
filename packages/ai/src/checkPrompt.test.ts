@@ -133,6 +133,22 @@ function djangoRender(fullName: string, foodbankJson: string, pages: { name: str
   return DJANGO_BEFORE_NAME + fullName + DJANGO_AFTER_NAME + foodbankJson + DJANGO_AFTER_JSON + loop;
 }
 
+// DIVERGENCE, deliberate (Dec 2026): one sentence Django never had, after
+// "Lay out addresses with line breaks." Waveney's donate-food page names ~55
+// donation points in plain text, most with no postcode, and the check found
+// none of them. The model reads the instruction "list every one, postcode or
+// not" as its licence to list a donation point the page gives only a name
+// for. Everything below compares the port against Django WITH this sentence
+// put in, so it is the only word the two differ by.
+const DONATION_POINT_RULE =
+  " List every donation point the webpages name, even where they give no street address or postcode, using what the pages say and an empty string for anything they don't.";
+const PORT_AFTER_NAME = DJANGO_AFTER_NAME.replace(" Lay out addresses with line breaks.", ` Lay out addresses with line breaks.${DONATION_POINT_RULE}`);
+
+// djangoRender() with the port's added sentence: what the port is held to.
+function portRender(fullName: string, foodbankJson: string, pages: { name: string; text: string | null }[]): string {
+  return djangoRender(fullName, foodbankJson, pages).replace(DJANGO_AFTER_NAME, PORT_AFTER_NAME);
+}
+
 // The measured output of the real Django render for CANONICAL, kept whole so
 // the reconstruction above is checked against Django's actual bytes instead
 // of being trusted. Every other Django comparison in this file leans on
@@ -165,7 +181,17 @@ describe("buildCheckPrompt -- the static instruction block", () => {
     // elsewhere in the block.
     const prompt = build();
     expect(prompt.startsWith(DJANGO_BEFORE_NAME)).toBe(true);
-    expect(prompt.slice(DJANGO_BEFORE_NAME.length + "Anytown Foodbank".length, prompt.indexOf(FOODBANK_JSON))).toBe(DJANGO_AFTER_NAME);
+    expect(prompt.slice(DJANGO_BEFORE_NAME.length + "Anytown Foodbank".length, prompt.indexOf(FOODBANK_JSON))).toBe(PORT_AFTER_NAME);
+  });
+
+  it("adds Django's preamble exactly one sentence: list every donation point the pages name", () => {
+    // PORT_AFTER_NAME is built by a replace, so check the replace took --
+    // otherwise the test above would hold the port to Django's old text.
+    expect(PORT_AFTER_NAME).not.toBe(DJANGO_AFTER_NAME);
+    expect(PORT_AFTER_NAME.replace(DONATION_POINT_RULE, "")).toBe(DJANGO_AFTER_NAME);
+    expect(build()).toContain(
+      "Lay out addresses with line breaks. List every donation point the webpages name, even where they give no street address or postcode, using what the pages say and an empty string for anything they don't. Only include the charity number",
+    );
   });
 
   it("interpolates foodbankFullName exactly as given, appending nothing", () => {
@@ -249,7 +275,7 @@ describe("buildCheckPrompt -- the static instruction block", () => {
     ]) {
       const prompt = buildCheckPrompt(params);
       expect(prompt.startsWith(DJANGO_BEFORE_NAME)).toBe(true);
-      expect(prompt).toContain(DJANGO_AFTER_NAME);
+      expect(prompt).toContain(PORT_AFTER_NAME);
     }
   });
 });
@@ -268,15 +294,15 @@ describe("buildCheckPrompt -- Django parity and the page-tail blank lines", () =
     // here rather than left to be re-discovered as a mystery when a check
     // result differs from the Django original's.
     const port = build();
-    expect(port).toHaveLength(DJANGO_CANONICAL.length - 2 * CANONICAL_PAGES.length);
-    expect(port).toHaveLength(1507);
+    expect(port).toHaveLength(DJANGO_CANONICAL.length + DONATION_POINT_RULE.length - 2 * CANONICAL_PAGES.length);
+    expect(port).toHaveLength(1674);
     // The arithmetic, not just the total: one page costs two newlines, five
     // pages cost ten. A half-applied "fix" that restored the leading newline
     // but not the trailing one would keep neither of these.
     for (const n of [0, 1, 3, 5]) {
       const pages = Array.from({ length: n }, (_, i) => ({ name: `p${i}`, text: `T${i}` }));
       const built = buildCheckPrompt({ foodbankFullName: "X", foodbankJson: "J", pages });
-      expect(built.length).toBe(djangoRender("X", "J", pages).length - 2 * n);
+      expect(built.length).toBe(portRender("X", "J", pages).length - 2 * n);
     }
   });
 
@@ -287,7 +313,7 @@ describe("buildCheckPrompt -- Django parity and the page-tail blank lines", () =
     // instead of "None" -- this is the test that catches it, and the length
     // test above would not.
     const collapse = (s: string) => s.replace(/\n+/g, "\n");
-    expect(collapse(build())).toBe(collapse(DJANGO_CANONICAL));
+    expect(collapse(build())).toBe(collapse(DJANGO_CANONICAL.replace(DJANGO_AFTER_NAME, PORT_AFTER_NAME)));
   });
 
   it("puts exactly one blank line between page blocks and ends with one", () => {
@@ -400,12 +426,12 @@ describe("buildCheckPrompt -- the pages section", () => {
     // label with its blank line and then the end of the string, never a
     // dangling separator.
     const prompt = buildCheckPrompt({ foodbankFullName: "X", foodbankJson: "J", pages: [] });
-    expect(prompt).toBe(`${DJANGO_BEFORE_NAME}X${DJANGO_AFTER_NAME}J${DJANGO_AFTER_JSON}`);
+    expect(prompt).toBe(`${DJANGO_BEFORE_NAME}X${PORT_AFTER_NAME}J${DJANGO_AFTER_JSON}`);
     expect(prompt.endsWith(`${LABEL}\n\n`)).toBe(true);
     // With no pages there is no loop body, so the two-newlines-per-page
     // divergence is zero and this is the one input for which the port and
-    // Django agree byte for byte.
-    expect(prompt).toBe(djangoRender("X", "J", []));
+    // Django-plus-the-donation-point-rule agree byte for byte.
+    expect(prompt).toBe(portRender("X", "J", []));
   });
 
   it("emits every page it is given -- no cap at five, no dedupe by name or by body", () => {
@@ -474,7 +500,7 @@ describe("buildCheckPrompt -- the pages section", () => {
     // The same twelve against the Django oracle, so the count is checked
     // against something other than the literal above: twelve blocks, and the
     // port's two-newlines-per-page divergence scaled to twelve, not to five.
-    expect(prompt.length).toBe(djangoRender("X", "J", pages).length - 2 * pages.length);
+    expect(prompt.length).toBe(portRender("X", "J", pages).length - 2 * pages.length);
   });
 
   it("length-caps nothing -- not the json, not the name, not the last page", () => {

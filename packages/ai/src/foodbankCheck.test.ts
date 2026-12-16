@@ -1322,10 +1322,10 @@ describe("the prompt", () => {
   });
 
   /** The JSON block buildCheckPrompt embeds, parsed back out of the prompt. */
-  function embeddedJson(prompt: string): { details: Record<string, string | null>; locations: unknown[]; donation_points: unknown[] } {
+  function embeddedJson(prompt: string): { details: Record<string, string | null>; locations: unknown[]; donation_points?: unknown[] } {
     const start = prompt.indexOf("{\n");
     const end = prompt.indexOf("\n}\n", start) + 2;
-    return JSON.parse(prompt.slice(start, end)) as { details: Record<string, string | null>; locations: unknown[]; donation_points: unknown[] };
+    return JSON.parse(prompt.slice(start, end)) as { details: Record<string, string | null>; locations: unknown[]; donation_points?: unknown[] };
   }
 
   // views.py:867-885's foodbank_json["details"] -- the same fifteen keys in the
@@ -1381,15 +1381,26 @@ describe("the prompt", () => {
   // name/address/postcode only. Harmless for the comparison (which is done on
   // postcode) but it is a real difference in what the model reads, so it is
   // measured rather than assumed away.
-  it("lists our locations and donation points as name/address/postcode -- no slug, unlike Django", async () => {
+  it("lists our locations as name/address/postcode -- no slug, unlike Django", async () => {
     await runJob();
 
-    const json = embeddedJson(storedResult().prompt);
-    expect(json.locations).toEqual([
+    expect(embeddedJson(storedResult().prompt).locations).toEqual([
       { name: "Amesbury", address: "Church Street", postcode: "SP4 7DL" },
       { name: "Wilton", address: "The Hollows", postcode: "SP2 0HR" },
     ]);
-    expect(json.donation_points).toEqual([{ name: "Tesco Southampton Road", address: "Southampton Road", postcode: "SP1 2LB" }]);
+  });
+
+  // DIVERGENCE FROM DJANGO, deliberate (Dec 2026). Shown our donation points,
+  // the model copied them back as found instead of reading the page: all 75
+  // of Waveney's, while its donate-food page names ~55 others. The page
+  // still compares them, on postcode, from the rows it reads itself.
+  it("does not show the model our donation points, but still compares them", async () => {
+    await runJob();
+
+    const result = storedResult();
+    expect(embeddedJson(result.prompt)).not.toHaveProperty("donation_points");
+    expect(result.prompt).not.toContain("Tesco Southampton Road");
+    expect(result.ourDonationPoints.map((d) => d.name)).toEqual(["Tesco Southampton Road"]);
   });
 
   // getLocationsByFoodbankId sorts by name (Django's
@@ -2090,10 +2101,11 @@ describe("location and donation-point discrepancies", () => {
     // neither side, and Cowley is cleared by the model having found it.
     expect(result.ourLocations).toEqual([{ slug: "cowley", name: "Cowley", address: "Cowley Road", postcode: "OX4 1HZ", discrepancy: false }]);
     expect(result.ourDonationPoints).toEqual([{ slug: "summertown", name: "Summertown Co-op", address: "South Parade", postcode: "OX2 7JN", discrepancy: true }]);
-    // The same rows in the prompt, so a wrong id is caught in what the model
-    // is shown as well as in what the page is handed.
+    // The same locations in the prompt, so a wrong id is caught in what the
+    // model is shown as well as in what the page is handed. Donation points
+    // are not shown to the model at all (see the next describe).
     expect(result.prompt).toContain('"name": "Cowley"');
-    expect(result.prompt).toContain('"name": "Summertown Co-op"');
+    expect(result.prompt).not.toContain("Summertown Co-op");
     expect(result.prompt).not.toContain("Salisbury location");
     expect(result.prompt).not.toContain("Salisbury drop-off");
   });

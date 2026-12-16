@@ -14,7 +14,7 @@ export function buildCheckPrompt(params: CheckPromptParams): string {
 
   return `You are a data entry clerk for a food bank charity that carefully aggregates information about food banks for people to donate food to.
 
-You are checking the address, contact details, charity number, locations and donation points for ${params.foodbankFullName}. Order the locations and donation points alphabetically. Don't include the main food bank address in locations or donation points. Lay out addresses with line breaks. Only include the charity number if it is explicitly stated on the provided pages. The charity number is typically a number prefixed with "SC" for Scottish charities, "NIC" for Northern Irish charities, or just a number for English and Welsh charities.
+You are checking the address, contact details, charity number, locations and donation points for ${params.foodbankFullName}. Order the locations and donation points alphabetically. Don't include the main food bank address in locations or donation points. Lay out addresses with line breaks. List every donation point the webpages name, even where they give no street address or postcode, using what the pages say and an empty string for anything they don't. Only include the charity number if it is explicitly stated on the provided pages. The charity number is typically a number prefixed with "SC" for Scottish charities, "NIC" for Northern Irish charities, or just a number for English and Welsh charities.
 
 Also look for:
 - Facebook page (extract just the page slug from URLs like facebook.com/GiveFoodOrgUK - return "GiveFoodOrgUK", not the full URL)
