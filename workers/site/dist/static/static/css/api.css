@@ -1,3 +1,7 @@
+.container.is-fluid:has(> .api_docs) {
+    padding-left:1rem;
+    padding-right:1rem;
+}
 .api_docs {
     display:grid;
     grid-template-columns:15rem minmax(0,1fr);
@@ -5,9 +9,12 @@
     align-items:start;
 }
 .api_nav {
-    padding:0.5rem 1.5rem 1.5rem 0;
+    padding:0 1rem 1.5rem 0;
     border-right:1px solid #e3e5ea;
     align-self:stretch;
+}
+.api_nav .logo img {
+    margin-top:12px;
 }
 .api_nav h1 {
     font-size:1.5rem;
@@ -244,6 +251,7 @@ pre.api_code_sample code {
     display:flex;
     flex-wrap:wrap;
     align-items:center;
+    justify-content:space-between;
     gap:0.5rem 1rem;
     margin-bottom:0.75rem;
 }
@@ -251,13 +259,21 @@ pre.api_code_sample code {
     margin:0 !important;
 }
 .api_fields_count {
+    font-family:"Soehne Buch","Helvetica Neue",Helvetica,Arial,sans-serif;
     font-size:0.85rem;
+    font-weight:400;
     color:#5f5f66;
+    margin-left:0.5rem;
 }
-.api_fields_head .field_filter {
-    margin-left:auto;
-    width:12rem;
-    max-width:100%;
+.api_fields_tools {
+    display:flex;
+    align-items:center;
+    gap:0.5rem;
+    flex:0 1 18rem;
+}
+.api_fields_tools .field_filter {
+    flex:1 1 auto;
+    min-width:0;
 }
 .field_table {
     table-layout:fixed;
@@ -298,7 +314,8 @@ pre.api_code_sample code {
 .field_toggle:hover {
     color:#0068a8;
 }
-.field_label {
+.field_label,
+.field_type {
     padding-left:1em;
 }
 @media screen and (max-width:1215px) {
@@ -330,7 +347,48 @@ pre.api_code_sample code {
     .api_method h2 {
         font-size:1.5rem;
     }
-    .field_table th:nth-child(1) {
-        width:45%;
+    .api_fields_tools {
+        flex:1 1 100%;
     }
+    .field_table thead {
+        display:none;
+    }
+    .field_table,
+    .field_table tbody,
+    .field_table tr,
+    .field_table td {
+        display:block;
+        width:auto;
+    }
+    .field_table tr {
+        border-bottom:1px solid #dbdbdb;
+        padding:0.6rem 0;
+    }
+    .field_table tr[hidden] {
+        display:none;
+    }
+    .field_table td {
+        border:0 !important;
+        padding:0 0.5rem 0 calc(0.5rem + var(--depth, 0) * 1.1rem) !important;
+    }
+    .field_table td.field_name {
+        display:flex;
+        flex-wrap:wrap;
+        align-items:baseline;
+        gap:0 0.6rem;
+        margin-bottom:0.2rem;
+    }
+    .field_table .field_type {
+        display:inline;
+        padding-left:0;
+    }
+    .field_table td:not(.field_name) {
+        padding-left:calc(1.5rem + var(--depth, 0) * 1.1rem) !important;
+    }
+    .field_table tr.depth-1 td { --depth:1; }
+    .field_table tr.depth-2 td { --depth:2; }
+    .field_table tr.depth-3 td { --depth:3; }
+    .field_table tr.depth-4 td { --depth:4; }
+    .field_table tr.depth-5 td { --depth:5; }
+    .field_table tr.depth-6 td { --depth:6; }
 }
