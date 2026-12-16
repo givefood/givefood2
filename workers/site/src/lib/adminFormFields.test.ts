@@ -239,6 +239,9 @@ describe("FOODBANK_LOCATION_FIELDS", () => {
     expect(FOODBANK_LOCATION_FIELDS.map((f) => f.name)).toEqual([
       "name", "address", "postcode", "is_donation_point", "is_mobile", "lat_lng",
       "boundary_geojson", "place_id", "phone_number", "email",
+      // Not in Django's form: the location's own web page, added with
+      // migration 0032 after the move to Workers.
+      "url",
     ]);
   });
 
@@ -274,6 +277,7 @@ describe("FOODBANK_LOCATION_FIELDS", () => {
       place_id: "text",
       phone_number: "text",
       email: "email",
+      url: "url",
     };
     for (const spec of FOODBANK_LOCATION_FIELDS) expect(spec.kind, `kind for ${spec.name}`).toBe(kinds[spec.name]);
   });
@@ -282,7 +286,9 @@ describe("FOODBANK_LOCATION_FIELDS", () => {
     // The module comment names lat_lng and place_id as the only exceptions on
     // this model (base.py:73,76). "is_donation_point" must therefore render
     // as "Is donation point", not "Is Donation Point".
-    const explicit: Record<string, string> = { lat_lng: "Latitude, Longitude", place_id: "Place ID" };
+    // url is post-Django (migration 0032) and reads "URL", as on the food bank
+    // and donation point forms.
+    const explicit: Record<string, string> = { lat_lng: "Latitude, Longitude", place_id: "Place ID", url: "URL" };
     for (const spec of FOODBANK_LOCATION_FIELDS) {
       expect(spec.label, `label for ${spec.name}`).toBe(explicit[spec.name] ?? djangoDefaultLabel(spec.name));
     }
@@ -293,9 +299,12 @@ describe("FOODBANK_LOCATION_FIELDS", () => {
     // these blank means "no phone" or "same as the food bank's".
     expect(specFor(FOODBANK_LOCATION_FIELDS, "phone_number").helpText).toBe("If different to the main location");
     expect(specFor(FOODBANK_LOCATION_FIELDS, "email").helpText).toBe("If different to the main location");
-    // And on nothing else: those two are the only fields foodbank.py gives a
-    // help_text, so a third hint here would be invented guidance.
-    expect(FOODBANK_LOCATION_FIELDS.filter((f) => f.helpText !== undefined).map((f) => f.name)).toEqual(["phone_number", "email"]);
+    // The post-Django url field (migration 0032) is an override of the same
+    // kind: blank means "use the food bank's".
+    expect(specFor(FOODBANK_LOCATION_FIELDS, "url").helpText).toBe("If different to the main location");
+    // And on nothing else: those are the only override fields, so a further
+    // hint here would be invented guidance.
+    expect(FOODBANK_LOCATION_FIELDS.filter((f) => f.helpText !== undefined).map((f) => f.name)).toEqual(["phone_number", "email", "url"]);
   });
 });
 

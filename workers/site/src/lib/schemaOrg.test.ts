@@ -172,6 +172,7 @@ function locationFixture(overrides: Partial<FoodbankLocationRow> = {}): Foodbank
     boundary_geojson: null,
     phone_number: "01722 111222",
     email: "stthomas@salisbury.foodbank.org.uk",
+    url: null,
     modified: "2026-09-01 09:00:00.000000",
     edited: null,
     ...overrides,

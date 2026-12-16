@@ -147,6 +147,7 @@ export const FOODBANK_LOCATION_FIELDS: readonly AdminFieldSpec[] = [
   { name: "place_id", label: "Place ID", kind: "text", required: false },
   { name: "phone_number", label: "Phone number", kind: "text", required: false, helpText: "If different to the main location" },
   { name: "email", label: "Email", kind: "email", required: false, helpText: "If different to the main location" },
+  { name: "url", label: "URL", kind: "url", required: false, helpText: "If different to the main location" },
 ] as const;
 
 // givefood/forms.py:31-35 FOODBANK_DONATION_POINT_FIELD_ORDER, minus

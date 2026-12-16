@@ -272,6 +272,7 @@ interface LocationSeed {
   placeHasPhoto?: 0 | 1 | null;
   isDonationPoint?: 0 | 1 | null;
   isMobile?: 0 | 1 | null;
+  url?: string | null;
 }
 
 function seedLocation(s: LocationSeed): void {
@@ -279,8 +280,8 @@ function seedLocation(s: LocationSeed): void {
     `INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country,
        lat_lng, latitude, longitude, plus_code_global, place_has_photo, district,
        parliamentary_constituency_id, is_donation_point, is_mobile, boundary_geojson,
-       phone_number, email, modified)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Salisbury', 4001, ?, ?, ?, ?, ?, '2020-01-01 00:00:00.000000')`,
+       phone_number, email, url, modified)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Salisbury', 4001, ?, ?, ?, ?, ?, ?, '2020-01-01 00:00:00.000000')`,
   ).run(
     s.id,
     String(s.id).padStart(32, "e"),
@@ -300,6 +301,7 @@ function seedLocation(s: LocationSeed): void {
     s.boundary ?? null,
     s.phone ?? null,
     s.email ?? null,
+    s.url ?? null,
   );
 }
 
@@ -927,6 +929,50 @@ describe("wfbnFoodbankLocation -- the rendered page", () => {
 
     expect(html).toContain('<a href="https://www.bankuet.co.uk/salisbury/?ref=givefood.org.uk" class="button is-info is-small is-light" id="bankuet_btn">Bankuet</a>');
     expect(hrefWithClass(html, "button is-info is-medium is-light")).toBe("https://salisburyfoodbank.invalid/?ref=givefood.org.uk");
+  });
+});
+
+// A location with its own web page (foodbanklocation.url, migration 0032)
+// links to that page in its contacts block. One without falls back to the
+// food bank's site. The Donate button stays on the food bank's site either
+// way, since donations go to the charity, not the centre.
+describe("wfbnFoodbankLocation -- the website link", () => {
+  it("links the location's own page when it has one, keeping Donate on the food bank's site", async () => {
+    seedLocation({
+      id: 17,
+      foodbankId: 1,
+      name: "Tisbury Centre",
+      slug: "tisbury",
+      latLng: "51.06,-2.08",
+      url: "https://church.invalid/tisbury/",
+    });
+
+    const html = await body("/needs/at/salisbury/tisbury/");
+
+    expect(hrefWithClass(html, "website")).toBe("https://church.invalid/tisbury/?ref=givefood.org.uk");
+    expect(html).toContain('class="website">church.invalid/tisbury</a>');
+    expect(hrefWithClass(html, "button is-info is-medium is-light")).toBe("https://salisburyfoodbank.invalid/?ref=givefood.org.uk");
+  });
+
+  it("falls back to the food bank's site when the location has no page of its own", async () => {
+    const html = await body("/needs/at/salisbury/amesbury/");
+
+    expect(hrefWithClass(html, "website")).toBe("https://salisburyfoodbank.invalid/?ref=givefood.org.uk");
+  });
+
+  it("lists the location's own page in the markdown version", async () => {
+    seedLocation({
+      id: 17,
+      foodbankId: 1,
+      name: "Tisbury Centre",
+      slug: "tisbury",
+      latLng: "51.06,-2.08",
+      url: "https://church.invalid/tisbury/",
+    });
+
+    expect(await body("/md/needs/at/salisbury/tisbury/")).toContain(
+      "- Website: [https://church.invalid/tisbury/](https://church.invalid/tisbury/)",
+    );
   });
 });
 

@@ -101,6 +101,12 @@ export async function wfbnFoodbankLocation(c: Context<AppEnv>): Promise<Response
       has_charity_details: CHARITY_DETAIL_COUNTRIES.has(foodbank.country),
       has_service_area: hasServiceAreaValue,
       network_url: networkUrl(foodbank.network),
+      // The website link shows the location's own page when it has one
+      // (migration 0032), else the food bank's, as phone and email already
+      // fall back above. The Donate button (includes/ctas.njk, url_with_ref)
+      // stays on the food bank's site: donations go to the charity.
+      website_url: location.url || foodbank.url,
+      website_url_with_ref: urlWithRefFoodbank(location.url || foodbank.url),
       url_with_ref: urlWithRefFoodbank(foodbank.url),
       bankuet_url: bankuetUrl(foodbank.bankuet_slug),
       facebook_locale: FACEBOOK_LOCALES[locale],

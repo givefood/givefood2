@@ -124,7 +124,7 @@ CREATE TABLE foodbanklocation (
   place_id TEXT, plus_code_global TEXT, plus_code_compound TEXT,
   is_donation_point INTEGER, is_mobile INTEGER,
   boundary_geojson TEXT,
-  phone_number TEXT, email TEXT,
+  phone_number TEXT, email TEXT, url TEXT,
   modified TEXT NOT NULL, edited TEXT
 );
 CREATE UNIQUE INDEX loc_fb_name_uniq   ON foodbanklocation(foodbank_id, name);
@@ -784,6 +784,58 @@ describe("place_id", () => {
 
     expect(res.status).toBe(302);
     expect(stored(rowFor("Wilton").id).place_id).toBeNull();
+  });
+
+  // The location's own web page (migration 0032). Same round trip as the
+  // Place ID: written on create, handed back to the edit form, kept through an
+  // unrelated edit, and NULL when the box is left empty so that the public page
+  // falls back to the food bank's url.
+  describe("url", () => {
+    const PAGE = "https://church.invalid/wilton/";
+
+    function storedUrl(id: number): string | null {
+      return (db.prepare("SELECT url FROM foodbanklocation WHERE id = ?").get(id) as { url: string | null }).url;
+    }
+
+    it("stores the location's own page on create", async () => {
+      const res = await post("/admin/foodbank/salisbury/location/new/", { name: "Wilton", ...TYPED, url: PAGE });
+
+      expect(res.status).toBe(302);
+      expect(storedUrl(rowFor("Wilton").id)).toBe(PAGE);
+    });
+
+    it("stores NULL on a create with the box left empty", async () => {
+      const res = await post("/admin/foodbank/salisbury/location/new/", { name: "Wilton", ...TYPED, url: "" });
+
+      expect(res.status).toBe(302);
+      expect(storedUrl(rowFor("Wilton").id)).toBeNull();
+    });
+
+    it("hands the page back to the edit form and keeps it through an edit that only changes the name", async () => {
+      await realUpsertLocation(d1Session(db) as never, { ...seedParams("Downton"), url: PAGE }, undefined);
+      const row = rowFor("Downton");
+      const data = await openEditForm(row.slug);
+      expect(data.url).toBe(PAGE);
+
+      const res = await post(
+        `/admin/foodbank/salisbury/location/${row.slug}/edit/`,
+        browserWouldSubmit(data, { name: "Downton Memorial Hall" }),
+      );
+
+      expect(res.status).toBe(302);
+      expect(storedUrl(row.id)).toBe(PAGE);
+    });
+
+    it("clears the page to NULL when the box is emptied", async () => {
+      await realUpsertLocation(d1Session(db) as never, { ...seedParams("Downton"), url: PAGE }, undefined);
+      const row = rowFor("Downton");
+      const data = await openEditForm(row.slug);
+
+      const res = await post(`/admin/foodbank/salisbury/location/${row.slug}/edit/`, browserWouldSubmit(data, { url: "" }));
+
+      expect(res.status).toBe(302);
+      expect(storedUrl(row.id)).toBeNull();
+    });
   });
 });
 

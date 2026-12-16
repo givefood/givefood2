@@ -84,6 +84,8 @@ export interface UpsertLocationParams {
   placeId: string | null;
   phoneNumber: string | null;
   email: string | null;
+  // The location's own web page; null falls back to the food bank's url.
+  url?: string | null;
   // parliamentaryconstituency.id from the postcode or map pin, or null when
   // it couldn't be looked up: a create stores NULL, an edit keeps the stored
   // value rather than wiping a good one because postcodes.io was down.
@@ -234,9 +236,9 @@ export async function upsertLocation(session: Session, params: UpsertLocationPar
            (uuid, foodbank_id,
             name, slug, address, postcode, country, lat_lng, latitude, longitude, place_id,
             plus_code_global, plus_code_compound,
-            is_donation_point, is_mobile, boundary_geojson, phone_number, email, parliamentary_constituency_id,
+            is_donation_point, is_mobile, boundary_geojson, phone_number, email, url, parliamentary_constituency_id,
             modified, edited)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         crypto.randomUUID().replace(/-/g, ""),
@@ -257,6 +259,7 @@ export async function upsertLocation(session: Session, params: UpsertLocationPar
         params.boundaryGeojson,
         params.phoneNumber,
         params.email,
+        params.url ?? null,
         params.constituencyId ?? null,
         now,
         now,
@@ -272,7 +275,7 @@ export async function upsertLocation(session: Session, params: UpsertLocationPar
       .prepare(
         `UPDATE foodbanklocation SET
            name = ?, slug = ?, address = ?, postcode = ?, lat_lng = ?, latitude = ?, longitude = ?, place_id = ?,
-           plus_code_global = ?, plus_code_compound = ?, is_donation_point = ?, is_mobile = ?, boundary_geojson = ?, phone_number = ?, email = ?,
+           plus_code_global = ?, plus_code_compound = ?, is_donation_point = ?, is_mobile = ?, boundary_geojson = ?, phone_number = ?, email = ?, url = ?,
            ${constituencySet}modified = ?, edited = ?
          WHERE id = ?`,
       )
@@ -292,6 +295,7 @@ export async function upsertLocation(session: Session, params: UpsertLocationPar
         params.boundaryGeojson,
         params.phoneNumber,
         params.email,
+        params.url ?? null,
         ...constituencyBind,
         now,
         now,
