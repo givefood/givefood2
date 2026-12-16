@@ -9,18 +9,18 @@
 {% endmacro %}
 
 {% macro method_fields() %}
-<div class="field has-addons">
+<div class="field has-addons api_url">
     <div class="control is-expanded">
-      <input class="input method_url" type="text" name="method_url" value="">
+      <input class="input method_url" type="text" name="method_url" value="" readonly aria-label="Request URL">
     </div>
     <p class="control">
-      <a class="button">
-        <img class="clipboard" src="/static/img/clipboard.svg" alt="Clipboard icon" title="Copy API URL to clipboard" width="16">
-      </a>
+      <button type="button" class="button api_url_copy" title="Copy API URL to clipboard">
+        <img src="/static/img/clipboard.svg" alt="Copy URL" width="16">
+      </button>
     </p>
     <p class="control">
-      <a class="button openurl" href="#" target="_blank">
-        <img src="/static/img/newwindow.svg" alt="New window icon" title="Open API URL in a new window" width="16">
+      <a class="button openurl" href="#" target="_blank" title="Open API URL in a new window">
+        <img src="/static/img/newwindow.svg" alt="Open URL" width="16">
       </a>
     </p>
 </div>
@@ -32,24 +32,20 @@
 {% if table.geojson_properties %}
 <p>A GeoJSON FeatureCollection of Points. Each feature's <code>properties</code> are:</p>
 {% endif %}
-<div class="table-container">
-<table class="table is-narrow field_table">
+<table class="table is-fullwidth field_table">
     <thead>
     <tr>
         <th>Field</th>
-        <th>Type</th>
         <th>Description</th>
     </tr>
     </thead>
     <tbody>
     {% for row in table.rows %}
-    <tr class="depth-{{ row.depth }}">
-        <td class="field_name">{{ row.name }}</td>
-        <td>{{ row.type }}</td>
+    <tr class="depth-{{ row.depth }}" data-depth="{{ row.depth }}" data-key="{{ row.key }}">
+        <td class="field_name">{% if row.has_children %}<button type="button" class="field_toggle" aria-expanded="true">{{ row.name }}</button>{% else %}<span class="field_label">{{ row.name }}</span>{% endif %}<span class="field_type">{{ row.type }}</span></td>
         <td>{% if row.deprecated %}<strong>Deprecated.</strong> {% endif %}{{ row.description_html | safe }}</td>
     </tr>
     {% endfor %}
     </tbody>
 </table>
-</div>
 {% endmacro %}

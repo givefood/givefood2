@@ -169,3 +169,31 @@ describe("the real API 2 spec", () => {
     expect(table.rows.map((r) => r.name)).toContain("company_slug");
   });
 });
+
+describe("OpenApiFields.operation", () => {
+  const real = new OpenApiFields(API2_OPENAPI as unknown as Record<string, unknown>);
+
+  it("resolves $ref parameters, keeping their place, requiredness and example", () => {
+    const op = real.operation("/foodbank/{slug}/");
+
+    expect(op.summary).toBe("Get one food bank");
+    expect(op.params.map((p) => [p.name, p.in, p.required, p.example])).toEqual([
+      ["slug", "path", true, "sid-valley"],
+      ["format", "query", false, null],
+    ]);
+    expect(op.params[0]!.description).toContain("`slug` fields");
+  });
+
+  it("reads the shared-cache time from the Cache-Control example", () => {
+    expect(real.operation("/foodbank/{slug}/").cacheSeconds).toBe(86400);
+    expect(real.operation("/needs/").cacheSeconds).toBe(3600);
+  });
+
+  it("lists a search's parameters in the spec's order, `item` included", () => {
+    expect(real.operation("/locations/search/").params.map((p) => p.name)).toEqual(["lat_lng", "address", "item", "format"]);
+  });
+
+  it("gives no cache time when the 200 has no Cache-Control header", () => {
+    expect(new OpenApiFields(SPEC).operation("/thing/").cacheSeconds).toBeNull();
+  });
+});

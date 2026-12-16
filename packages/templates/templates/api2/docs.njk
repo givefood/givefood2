@@ -16,468 +16,153 @@
 
 {% block body %}
 
-<div class="columns">
+{# Methods, their fields and their parameters come from routes/api2/openapi.ts,
+   via apiDocs.ts. Every description_html is escaped there, with only <code>
+   added. #}
+{% set eg_defaults = {
+  "foodbank_examples": eg_foodbanks[0] | slugify,
+  "constituency_examples": eg_parl_cons[0] | slugify,
+  "need_examples": eg_needs[0] if eg_needs.length else "",
+  "address_examples": eg_searches[0].query,
+  "lat_lng_examples": ""
+} %}
 
-    <div class="column is-one-fifth">
+<div class="api_docs">
+
+    <nav class="api_nav" aria-label="API methods">
         <a href="{{ url('index') }}" class="logo"><img src="/static/img/logo.svg" alt="Give Food"></a>
-        <br><br>
-        <h1>API Docs</h1>
+        <h1>API docs</h1>
         <p class="api_links">
             Read the <a href="{{ url('api2:index') }}#rules">rules for using the data</a>.
             Also available as an <a href="/api/2/openapi.json">OpenAPI spec</a>, and to AI assistants through our <a href="{{ url('api2:index') }}#mcp">MCP server</a>.
         </p>
-        <dl id="api_methods">
-            <dt class="is-size-5"><a href="#foodbanks">foodbanks</a></dt>
-            <dd>List of all the food banks we know of</dd>
-            <dt class="is-size-5"><a href="#foodbank">foodbank</a></dt>
-            <dd>Food bank including needs, locations and donation points</dd>
-            <dt class="is-size-5"><a href="#foodbank/charity">foodbank/charity</a></dt>
-            <dd>Registered charity behind a food bank</dd>
-            <dt class="is-size-5"><a href="#foodbanks/search">foodbanks/search</a></dt>
-            <dd>Find food banks closest to an inputted location</dd>
-            <dt class="is-size-5"><a href="#locations">locations</a></dt>
-            <dd>List of all the food bank locations we know of</dd>
-            <dt class="is-size-5"><a href="#locations/search">locations/search</a></dt>
-            <dd>Find food bank locations closest to an inputted location</dd>
-            <dt class="is-size-5"><a href="#donationpoints">donationpoints</a></dt>
-            <dd>All the places that collect donations for food banks</dd>
-            <dt class="is-size-5"><a href="#donationpoints/search">donationpoints/search</a></dt>
-            <dd>Find places to donate closest to an inputted location</dd>
-            <dt class="is-size-5"><a href="#needs">needs</a></dt>
-            <dd>Latest needs published countrywide</dd>
-            <dt class="is-size-5"><a href="#need">need</a></dt>
-            <dd>Need requested by a food bank</dd>
-            <dt class="is-size-5"><a href="#constituencies">constituencies</a></dt>
-            <dd>List of all parliamentary constituencies</dd>
-            <dt class="is-size-5"><a href="#constituency">constituency</a></dt>
-            <dd>Parliamentary constituency</dd>
-        </dl>
-    </div>
+        <div class="api_nav_select">
+            <label class="label" for="api_nav_select">Method</label>
+            <span class="select is-fullwidth">
+                <select id="api_nav_select">
+                {% for group in groups %}
+                    <optgroup label="{{ group.name }}">
+                    {% for method in group.methods %}
+                        <option value="{{ method.hash }}"{% if method.id == default_method %} selected{% endif %}>{{ method.path }}</option>
+                    {% endfor %}
+                    </optgroup>
+                {% endfor %}
+                </select>
+            </span>
+        </div>
+        <div id="api_methods">
+        {% for group in groups %}
+            <p class="api_nav_group">{{ group.name }}</p>
+            <ul>
+            {% for method in group.methods %}
+                <li><a href="#{{ method.hash }}"{% if method.id == default_method %} aria-current="page"{% endif %}>{{ method.path }}</a></li>
+            {% endfor %}
+            </ul>
+        {% endfor %}
+        </div>
+    </nav>
 
-    <div class="column is-four-fifths">
+    <main class="api_panes">
+    {% for group in groups %}
+    {% for method in group.methods %}
+        <div id="{{ method.id }}" class="api_method{% if method.id == default_method %} active{% endif %}" data-method-url="{{ method.api_path }}"{% if method.large %} data-large{% endif %}>
 
-        <div id="foodbanks" class="api_method" data-method-url="/api/2/foodbanks/">
+            <div class="api_head">
+                <p class="api_endpoint"><span class="tag is-success is-light">GET</span> <code>{{ method.api_path }}</code></p>
+                <h2>{{ method.summary }}</h2>
+                {% for paragraph in method.description_html %}
+                <p>{{ paragraph | safe }}</p>
+                {% endfor %}
+                <p class="api_meta">{{ method.formats_text }}{% if method.cache %} · cached for {{ method.cache }}{% endif %}</p>
+            </div>
 
-            <h2>foodbanks</h2>
-            <p>Returns a list of all known food banks, with limited information about them.</p>
+            <div class="api_params">
+                <h3>Parameters</h3>
+                <table class="table is-fullwidth param_table">
+                    <tbody>
+                    {% for param in method.params %}
+                    <tr>
+                        <td class="param_name"><code>{{ param.name }}</code><span>{{ param.in }} · {% if param.required %}required{% else %}optional{% endif %}</span></td>
+                        <td>{{ param.description_html | safe }}</td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
 
-            <div class="columns">
-
-                <div class="column is-7">
-                    {{ macros.field_table(fields["foodbanks"]) }}
+            <div class="api_try">
+                <h3>Try it</h3>
+                <form class="api_try_form">
+                    {% for param in method.params %}
+                    {% if param.name != "format" %}
+                    <label class="api_arg">
+                        <span>{{ param.name }}</span>
+                        <input class="input api_method_argument" type="text" name="{{ param.name }}" data-in="{{ param.in }}" value="{{ eg_defaults[param.list] }}"{% if param.list %} list="{{ param.list }}"{% endif %} autocomplete="off" spellcheck="false">
+                    </label>
+                    {% endif %}
+                    {% endfor %}
+                    <div class="api_arg api_arg_last">
+                        <span>format</span>
+                        {{ macros.api_formats(method.formats) }}
+                        <button type="submit" class="button is-info">Send</button>
+                    </div>
+                </form>
+                {{ macros.method_fields() }}
+                <p class="api_status" aria-live="polite">{% if method.large %}Press Send to load the whole list. It's large, so only the first few items are shown.{% else %}Press Send to see a live response.{% endif %}</p>
+                <pre class="result" hidden><code class="language-json"></code></pre>
+                <div class="api_code">
+                    <div class="api_code_tabs" role="tablist" aria-label="Code sample language">
+                        <button type="button" role="tab" aria-selected="true" data-lang="curl">curl</button>
+                        <button type="button" role="tab" aria-selected="false" data-lang="js">JavaScript</button>
+                        <button type="button" role="tab" aria-selected="false" data-lang="python">Python</button>
+                        <button type="button" class="api_code_copy">Copy</button>
+                    </div>
+                    <pre class="api_code_sample"><code></code></pre>
                 </div>
+            </div>
 
-                <div class="column">
-                    <table class="table is-fullwidth">
-                        <tr>
-                            <td>format</td>
-                            <td>{{ macros.api_formats(formats["foodbanks"]) }}</td>
-                        </tr>
-                    </table>
-
-                    {{ macros.method_fields() }}
-
-                    <pre class="result"><code class="language-json"></code></pre>
+            <div class="api_fields">
+                <div class="api_fields_head">
+                    <h3>{% if method.fields.geojson_properties %}Feature properties{% else %}Response fields{% endif %}</h3>
+                    <span class="api_fields_count">{{ method.fields.rows.length }} fields</span>
+                    <input class="input is-small field_filter" type="search" placeholder="Filter fields" aria-label="Filter fields">
+                    <button type="button" class="button is-small is-text field_toggle_all" hidden>Expand all</button>
                 </div>
-
+                {{ macros.field_table(method.fields) }}
+                <p class="field_none" hidden>No fields match.</p>
             </div>
 
         </div>
-
-        <div id="foodbank" class="api_method active" data-method-url="/api/2/foodbank/:foodbank:/">
-
-            <h2>foodbank</h2>
-            <p>Returns the details of a single food bank, including its locations and donation points, what it is asking to have donated, and nearby food banks.</p>
-
-            <div class="columns">
-
-                <div class="column is-7">
-                    {{ macros.field_table(fields["foodbank"]) }}
-                </div>
-
-                <div class="column">
-                    <table class="table is-fullwidth">
-                        <tr>
-                            <td>foodbank</td>
-                            <td>
-                            <span class="select">
-                                <select class="control api_method_argument" id="foodbank_argument" name="foodbank">
-                                {% for foodbank in eg_foodbanks %}
-                                    <option value="{{ foodbank|slugify }}">{{ foodbank }}</option>
-                                {% endfor %}
-                                </select>
-                            </span>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td>format</td>
-                            <td>{{ macros.api_formats(formats["foodbank"]) }}</td>
-                        </tr>
-                    </table>
-
-                    {{ macros.method_fields() }}
-
-                    <pre class="result"><code class="language-json"></code></pre>
-                </div>
-
-            </div>
-
-        </div>
-
-        <div id="foodbank-charity" class="api_method" data-method-url="/api/2/foodbank/:foodbank:/charity/">
-
-            <h2>foodbank/charity</h2>
-            <p>Returns the registered charity behind a food bank, from its regulator's register, with its purposes and its income and spending for each year. Food banks we hold no charity details for return a 404.</p>
-
-            <div class="columns">
-
-                <div class="column is-7">
-                    {{ macros.field_table(fields["foodbank-charity"]) }}
-                </div>
-
-                <div class="column">
-                    <table class="table is-fullwidth">
-                        <tr>
-                            <td>foodbank</td>
-                            <td>
-                            <span class="select">
-                                <select class="control api_method_argument" id="charity_argument" name="foodbank">
-                                {% for foodbank in eg_foodbanks %}
-                                    <option value="{{ foodbank|slugify }}">{{ foodbank }}</option>
-                                {% endfor %}
-                                </select>
-                            </span>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td>format</td>
-                            <td>{{ macros.api_formats(formats["foodbank-charity"]) }}</td>
-                        </tr>
-                    </table>
-
-                    {{ macros.method_fields() }}
-
-                    <pre class="result"><code class="language-json"></code></pre>
-                </div>
-
-            </div>
-
-        </div>
-
-        <div id="foodbanks-search" class="api_method" data-method-url="/api/2/foodbanks/search/:search:">
-
-            <h2>foodbanks/search</h2>
-            <p>When given a location (either latitude and longitude or an address) returns the details of the closest food banks, including what is being requested to have donated.</p>
-
-            <div class="columns">
-
-                <div class="column is-7">
-                    {{ macros.field_table(fields["foodbanks-search"]) }}
-                </div>
-
-                <div class="column">
-                    <table class="table is-fullwidth">
-                        <tr>
-                            <td>search</td>
-                            <td>
-                            <span class="select">
-                                <select class="control api_method_argument" name="search">
-                                {% for search in eg_searches %}
-                                    <option value="?{{ search.type }}={{ search.query }}">{{ search.query }}</option>
-                                {% endfor %}
-                                </select>
-                            </span>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td>format</td>
-                            <td>{{ macros.api_formats(formats["foodbanks-search"]) }}</td>
-                        </tr>
-                    </table>
-
-                    {{ macros.method_fields() }}
-
-                    <pre class="result"><code class="language-json"></code></pre>
-                </div>
-
-            </div>
-
-        </div>
-
-        <div id="locations" class="api_method" data-method-url="/api/2/locations/">
-
-            <h2>locations</h2>
-            <p>Returns a list of all known food bank locations, with limited information about them.</p>
-
-            <div class="columns">
-
-                <div class="column is-7">
-                    {{ macros.field_table(fields["locations"]) }}
-                </div>
-
-                <div class="column">
-                    <table class="table is-fullwidth">
-                        <tr>
-                            <td>format</td>
-                            <td>{{ macros.api_formats(formats["locations"]) }}</td>
-                        </tr>
-                    </table>
-
-                    {{ macros.method_fields() }}
-
-                    <pre class="result"><code class="language-json"></code></pre>
-                </div>
-
-            </div>
-
-        </div>
-
-        <div id="locations-search" class="api_method" data-method-url="/api/2/locations/search/:search:">
-
-            <h2>locations/search</h2>
-            <p>When given a location (either latitude and longitude or an address) returns the details of the closest food banks and food bank locations, including what is being requested to have donated.</p>
-
-            <div class="columns">
-
-                <div class="column is-7">
-                    {{ macros.field_table(fields["locations-search"]) }}
-                </div>
-
-                <div class="column">
-                    <table class="table is-fullwidth">
-                        <tr>
-                            <td>search</td>
-                            <td>
-                            <span class="select">
-                                <select class="control api_method_argument" name="search">
-                                {% for search in eg_searches %}
-                                    <option value="?{{ search.type }}={{ search.query }}">{{ search.query }}</option>
-                                {% endfor %}
-                                </select>
-                            </span>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td>format</td>
-                            <td>{{ macros.api_formats(formats["locations-search"]) }}</td>
-                        </tr>
-                    </table>
-
-                    {{ macros.method_fields() }}
-
-                    <pre class="result"><code class="language-json"></code></pre>
-                </div>
-
-            </div>
-
-        </div>
-
-        <div id="donationpoints" class="api_method" data-method-url="/api/2/donationpoints/">
-
-            <h2>donationpoints</h2>
-            <p>Returns every donation point, the supermarkets and other places that collect donations for food banks, as GeoJSON. Food banks with a separate address for delivering donations are included too.</p>
-
-            <div class="columns">
-
-                <div class="column is-7">
-                    {{ macros.field_table(fields["donationpoints"]) }}
-                </div>
-
-                <div class="column">
-                    <table class="table is-fullwidth">
-                        <tr>
-                            <td>format</td>
-                            <td>{{ macros.api_formats(formats["donationpoints"]) }}</td>
-                        </tr>
-                    </table>
-
-                    {{ macros.method_fields() }}
-
-                    <pre class="result"><code class="language-json"></code></pre>
-                </div>
-
-            </div>
-
-        </div>
-
-        <div id="donationpoints-search" class="api_method" data-method-url="/api/2/donationpoints/search/:search:">
-
-            <h2>donationpoints/search</h2>
-            <p>When given a location (either latitude and longitude or an address) returns the closest places to donate food: donation points, and food bank locations that accept donations.</p>
-
-            <div class="columns">
-
-                <div class="column is-7">
-                    {{ macros.field_table(fields["donationpoints-search"]) }}
-                </div>
-
-                <div class="column">
-                    <table class="table is-fullwidth">
-                        <tr>
-                            <td>search</td>
-                            <td>
-                            <span class="select">
-                                <select class="control api_method_argument" name="search">
-                                {% for search in eg_searches %}
-                                    <option value="?{{ search.type }}={{ search.query }}">{{ search.query }}</option>
-                                {% endfor %}
-                                </select>
-                            </span>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td>format</td>
-                            <td>{{ macros.api_formats(formats["donationpoints-search"]) }}</td>
-                        </tr>
-                    </table>
-
-                    {{ macros.method_fields() }}
-
-                    <pre class="result"><code class="language-json"></code></pre>
-                </div>
-
-            </div>
-
-        </div>
-
-        <div id="needs" class="api_method" data-method-url="/api/2/needs/">
-
-            <h2>needs</h2>
-            <p>The latest 100 food bank needs that we've discovered.</p>
-
-            <div class="columns">
-
-                <div class="column is-7">
-                    {{ macros.field_table(fields["needs"]) }}
-                </div>
-
-                <div class="column">
-                    <table class="table is-fullwidth">
-                        <tr>
-                            <td>format</td>
-                            <td>{{ macros.api_formats(formats["needs"]) }}</td>
-                        </tr>
-                    </table>
-
-                    {{ macros.method_fields() }}
-
-                    <pre class="result"><code class="language-json"></code></pre>
-                </div>
-
-            </div>
-
-        </div>
-
-        <div id="need" class="api_method" data-method-url="/api/2/need/:id:/">
-
-            <h2>need</h2>
-            <p>When given a need identifier returns the details of that need.</p>
-
-            <div class="columns">
-
-                <div class="column is-7">
-                    {{ macros.field_table(fields["need"]) }}
-                </div>
-
-                <div class="column">
-                    <table class="table is-fullwidth">
-                        <tr>
-                            <td>id</td>
-                            <td>
-                            <span class="select">
-                                <select class="control api_method_argument" id="id_argument" name="id">
-                                {% for need_id in eg_needs %}
-                                    <option value="{{ need_id }}">{{ need_id }}</option>
-                                {% endfor %}
-                                </select>
-                            </span>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td>format</td>
-                            <td>{{ macros.api_formats(formats["need"]) }}</td>
-                        </tr>
-                    </table>
-
-                    {{ macros.method_fields() }}
-
-                    <pre class="result"><code class="language-json"></code></pre>
-                </div>
-
-            </div>
-
-        </div>
-
-        <div id="constituencies" class="api_method" data-method-url="/api/2/constituencies/">
-
-            <h2>constituencies</h2>
-            <p>Returns a list of all UK parliamentary constituencies.</p>
-
-            <div class="columns">
-
-                <div class="column is-7">
-                    {{ macros.field_table(fields["constituencies"]) }}
-                </div>
-
-                <div class="column">
-                    <table class="table is-fullwidth">
-                        <tr>
-                            <td>format</td>
-                            <td>{{ macros.api_formats(formats["constituencies"]) }}</td>
-                        </tr>
-                    </table>
-
-                    {{ macros.method_fields() }}
-
-                    <pre class="result"><code class="language-json"></code></pre>
-                </div>
-
-            </div>
-
-        </div>
-
-        <div id="constituency" class="api_method" data-method-url="/api/2/constituency/:constituency:/">
-
-            <h2>constituency</h2>
-            <p>Returns a parliamentary constituency, the food banks and food bank locations in it, and what they are asking to have donated.</p>
-
-            <div class="columns">
-
-                <div class="column is-7">
-                    {{ macros.field_table(fields["constituency"]) }}
-                </div>
-
-                <div class="column">
-                    <table class="table is-fullwidth">
-                        <tr>
-                            <td>Parliamentary Constituency</td>
-                            <td>
-                            <span class="select">
-                                <select class="control api_method_argument" id="constituency_argument" name="constituency">
-                                {% for constituency in eg_parl_cons %}
-                                    <option value="{{ constituency|slugify }}">{{ constituency }}</option>
-                                {% endfor %}
-                                </select>
-                            </span>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td>format</td>
-                            <td>{{ macros.api_formats(formats["constituency"]) }}</td>
-                        </tr>
-                    </table>
-
-                    {{ macros.method_fields() }}
-
-                    <pre class="result"><code class="language-json"></code></pre>
-                </div>
-
-            </div>
-
-        </div>
-
-    </div>
+    {% endfor %}
+    {% endfor %}
+    </main>
 
 </div>
+
+<datalist id="foodbank_examples">
+{% for foodbank in eg_foodbanks %}
+    <option value="{{ foodbank|slugify }}">{{ foodbank }}</option>
+{% endfor %}
+</datalist>
+<datalist id="constituency_examples">
+{% for constituency in eg_parl_cons %}
+    <option value="{{ constituency|slugify }}">{{ constituency }}</option>
+{% endfor %}
+</datalist>
+<datalist id="need_examples">
+{% for need_id in eg_needs %}
+    <option value="{{ need_id }}">{{ need_id }}</option>
+{% endfor %}
+</datalist>
+<datalist id="address_examples">
+{% for search in eg_searches %}{% if search.type == "address" %}
+    <option value="{{ search.query }}">{{ search.query }}</option>
+{% endif %}{% endfor %}
+</datalist>
+<datalist id="lat_lng_examples">
+{% for search in eg_searches %}{% if search.type == "lat_lng" %}
+    <option value="{{ search.query }}">{{ search.query }}</option>
+{% endif %}{% endfor %}
+</datalist>
 
 {% endblock %}
