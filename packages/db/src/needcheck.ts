@@ -124,10 +124,11 @@ export async function finishCrawlItem(session: Session, crawlItemId: number, nee
 }
 
 // crawlers.py:404-407's `FoodbankChange.objects.filter(foodbank=foodbank,
-// published=True).latest("created")`.
+// published=True).latest("created")`. `+published` keeps the planner on
+// change_foodbank_created_idx: see PUBLISHED_FOR_ONE_FOODBANK in needs.ts.
 export async function getLastPublishedNeed(session: Session, foodbankId: number): Promise<FoodbankChangeRow | null> {
   const row = await session
-    .prepare("SELECT * FROM foodbankchange_full WHERE foodbank_id = ?1 AND published = 1 ORDER BY created DESC LIMIT 1")
+    .prepare("SELECT * FROM foodbankchange_full WHERE foodbank_id = ?1 AND +published = 1 ORDER BY created DESC LIMIT 1")
     .bind(foodbankId)
     .first();
   return row ? mapNeedRow(row as Record<string, unknown>) : null;

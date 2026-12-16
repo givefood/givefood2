@@ -102,9 +102,10 @@ export async function getAllNeedsForCsv(session: Session): Promise<FoodbankChang
 // not simply "the latest" (getLastPublishedNeed in needcheck.ts answers a
 // different question: the pipeline's own "what did we last publish" check,
 // unbounded by any particular need's created time).
+// `+published`: see PUBLISHED_FOR_ONE_FOODBANK in needs.ts.
 export async function getPrevPublishedNeed(session: Session, foodbankId: number, beforeCreated: string): Promise<FoodbankChangeRow | null> {
   const row = await session
-    .prepare("SELECT * FROM foodbankchange_full WHERE foodbank_id = ? AND published = 1 AND created < ? ORDER BY created DESC LIMIT 1")
+    .prepare("SELECT * FROM foodbankchange_full WHERE foodbank_id = ? AND +published = 1 AND created < ? ORDER BY created DESC LIMIT 1")
     .bind(foodbankId, beforeCreated)
     .first();
   return row ? mapNeedRow(row as Record<string, unknown>) : null;
@@ -196,8 +197,9 @@ export async function getTranslationCountForNeed(session: Session, needId: numbe
 export async function recomputeFoodbankNeedFields(session: Session, foodbankId: number, publicChange = false): Promise<void> {
   const [lastNeed, latestPublished] = await Promise.all([
     session.prepare("SELECT created FROM foodbankchange WHERE foodbank_id = ? ORDER BY created DESC LIMIT 1").bind(foodbankId).first<{ created: string }>(),
+    // `+published`: see PUBLISHED_FOR_ONE_FOODBANK in needs.ts.
     session
-      .prepare("SELECT id, created FROM foodbankchange WHERE foodbank_id = ? AND published = 1 ORDER BY created DESC LIMIT 1")
+      .prepare("SELECT id, created FROM foodbankchange WHERE foodbank_id = ? AND +published = 1 ORDER BY created DESC LIMIT 1")
       .bind(foodbankId)
       .first<{ id: number; created: string }>(),
   ]);
