@@ -120,8 +120,34 @@
     margin-bottom:0.5rem;
 }
 .api_meta {
-    font-size:0.85rem;
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:0.4rem;
+    font-size:0.8rem;
     color:#5f5f66;
+    margin-top:0.75rem;
+}
+.format_badge {
+    display:inline-flex;
+    align-items:center;
+    gap:0.3rem;
+    padding:0.15rem 0.55rem 0.15rem 0.45rem;
+    border:1px solid #d5d8de;
+    border-radius:999px;
+    background:#fff;
+    color:#353740;
+    line-height:1.4;
+}
+.format_badge svg {
+    flex:none;
+    color:#0068a8;
+}
+.format_geojson svg {
+    color:#257942;
+}
+.api_cache {
+    margin-left:0.35rem;
 }
 .param_table {
     table-layout:fixed;
