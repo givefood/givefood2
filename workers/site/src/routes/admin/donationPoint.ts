@@ -17,6 +17,7 @@ import { FOODBANK_DONATION_POINT_FIELDS, parseAdminFields } from "../../lib/admi
 import { resolveConstituencyId } from "../../lib/constituencyLookup";
 import { plusCodesFor } from "../../lib/plusCodes";
 import { adminPageContext } from "./pageContext";
+import { companyFromName } from "../../lib/donationPointCompany";
 
 // gfadmin/views.py:1834-1862 donationpoint_form -- create (no :dpSlug) and
 // edit (with :dpSlug) in one handler. views.py:1850 redirects to
@@ -134,7 +135,7 @@ export async function adminDonationPointForm(c: Context<AppEnv>): Promise<Respon
         wheelchairAccessible: parsed.values.wheelchair_accessible as number | null,
         url: parsed.values.url as string | null,
         inStoreOnly: Number(parsed.values.in_store_only),
-        company: parsed.values.company as string | null,
+        company: (parsed.values.company as string | null) || companyFromName(String(parsed.values.name)),
         storeId: parsed.values.store_id as string | null,
         notes: parsed.values.notes as string | null,
         latLng: String(parsed.values.lat_lng),
