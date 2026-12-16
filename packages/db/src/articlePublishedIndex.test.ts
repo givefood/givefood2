@@ -2,7 +2,6 @@ import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MIGRATIONS_SQL as SCHEMA_AFTER } from "./schema.testkit";
 import { describe, expect, it } from "vitest";
 import { getArticlesByFoodbankId, getFeaturedArticles, getRecentArticles } from "./homepage";
 import { getRecentArticlesForAdmin } from "./adminLists";
@@ -112,11 +111,18 @@ import type { Session } from "./types";
 const INDEX_NAME = "article_published_all_idx";
 const MIGRATIONS_DIR = fileURLToPath(new URL("../migrations/", import.meta.url).href);
 
+// 0031 adds article_foodbank_published_idx, which takes the per-food-bank
+// readers off this file's index. It is left out of BOTH schemas so this file
+// keeps testing 0024 alone; foodbankLookupIndexes.test.ts tests 0031.
+const LATER_ARTICLE_INDEX_MIGRATION = "0031_foodbank_lookup_indexes.sql";
+
 const migrationFiles = readdirSync(MIGRATIONS_DIR)
-  .filter((file) => file.endsWith(".sql"))
+  .filter((file) => file.endsWith(".sql") && file !== LATER_ARTICLE_INDEX_MIGRATION)
   .sort();
 
 const declaringMigrations = migrationFiles.filter((file) => readFileSync(join(MIGRATIONS_DIR, file), "utf8").includes(INDEX_NAME));
+
+const SCHEMA_AFTER = migrationFiles.map((file) => readFileSync(join(MIGRATIONS_DIR, file), "utf8")).join("\n");
 
 const SCHEMA_BEFORE = migrationFiles
   .filter((file) => !declaringMigrations.includes(file))

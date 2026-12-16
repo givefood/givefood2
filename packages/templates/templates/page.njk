@@ -32,6 +32,23 @@
     window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},plausible.init=plausible.init||function(i){plausible.o=i||{}};
     plausible.init({customProperties: {language: "{{ language_code }}"}});
   </script>
+  {# Cross-document view transitions (gf.css) reject their promises when the
+     browser skips or aborts one: a fast second click, a rotated phone. Nobody
+     awaits them, so each became an "Unhandled rejection" in fivebar's script
+     errors (about a fifth of them from 3 to 16 Dec 2026, mostly iOS Safari).
+     Marking them handled keeps real errors visible. Inline in the head because
+     pagereveal fires at the first render, before deferred scripts run. #}
+  <script>
+    for (const type of ['pageswap', 'pagereveal']) {
+      addEventListener(type, (event) => {
+        const transition = event.viewTransition;
+        if (!transition) return;
+        for (const promise of [transition.ready, transition.finished, transition.updateCallbackDone]) {
+          if (promise) promise.catch(() => {});
+        }
+      });
+    }
+  </script>
   {% if page_translatable %}{% for language in languages %}
   <link rel="alternate" hreflang="{{ language.code }}" href="{{ domain }}{{ language.url }}">{% endfor %}{% endif %}
   {% block head %}{% endblock %}

@@ -61,6 +61,22 @@ export interface RssNeedRow {
   foodbank_alt_name: string | null;
 }
 
+// ONE FOOD BANK'S PUBLISHED NEEDS, NEWEST FIRST: write the published test as
+// `+published = 1`, never `published = 1`. The live D1 has no sqlite_stat1,
+// and without statistics SQLite answers `foodbank_id = ? AND published = 1
+// ORDER BY created DESC` from the partial change_pub_created_idx -- every
+// published need in the country, newest first, filtered one by one until
+// LIMIT is met. For a food bank with few or old needs that read all ~26k
+// published rows (the per-food-bank RSS feed averaged 34,616 rows and 90 ms
+// a call in December 2026). The unary + stops `published` being used to pick
+// an index, so the planner takes change_foodbank_created_idx (foodbank_id,
+// created DESC): that food bank's needs only, already in order, ties in the
+// same rowid order as before. Safe because published is always an INTEGER 0
+// or 1 (checked on live D1), so dropping its affinity changes no comparison.
+// Queries across ALL food banks keep the plain spelling: for them the
+// partial index is the right one.
+const PUBLISHED_FOR_ONE_FOODBANK = "+fc.published = 1";
+
 // gfwfbn `rss` (givefood/views.py:132-189) -- `FoodbankChange.objects
 // .filter(published=True).exclude(change_text__in=("Nothing","Facebook",
 // "Unknown")).select_related('foodbank').order_by("-created")[:limit]`,
@@ -68,13 +84,17 @@ export interface RssNeedRow {
 // foodbank.slug/name/alt_name (not a slugify() guess -- unlike
 // getRecentlyUpdated's homepage use, this needs `reverse("wfbn:foodbank",
 // args=[need.foodbank.slug])` and `need.foodbank.full_name()` for real).
+//
+// `+fc.published` for one food bank, plain `fc.published` for all of them:
+// see PUBLISHED_FOR_ONE_FOODBANK above.
 export async function getRecentPublishedNeedsForRss(session: Session, limit: number, foodbankId?: number): Promise<RssNeedRow[]> {
-  const foodbankFilter = foodbankId !== undefined ? "AND fc.foodbank_id = ? " : "";
+  const oneFoodbank = foodbankId !== undefined;
+  const foodbankFilter = oneFoodbank ? "AND fc.foodbank_id = ? " : "";
   const result = await session
     .prepare(
       "SELECT fc.id, fc.need_id, fc.change_text, fc.created, f.slug AS foodbank_slug, f.name AS foodbank_name, f.alt_name AS foodbank_alt_name " +
         "FROM foodbankchange fc JOIN foodbank f ON f.id = fc.foodbank_id " +
-        `WHERE fc.published = 1 AND fc.change_text NOT IN ('Unknown', 'Facebook', 'Nothing') ${foodbankFilter}` +
+        `WHERE ${oneFoodbank ? PUBLISHED_FOR_ONE_FOODBANK : "fc.published = 1"} AND fc.change_text NOT IN ('Unknown', 'Facebook', 'Nothing') ${foodbankFilter}` +
         "ORDER BY fc.created DESC LIMIT ?",
     )
     .bind(...(foodbankId !== undefined ? [foodbankId, limit] : [limit]))
