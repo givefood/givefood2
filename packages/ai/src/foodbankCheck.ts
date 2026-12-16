@@ -559,7 +559,14 @@ export async function runFoodbankCheck(
         contacts_url: foodbank.contacts_url,
       },
       locations: locations.map((l) => ({ name: l.name, address: l.address, postcode: l.postcode })),
-      donation_points: donationPoints.map((d) => ({ name: d.name, address: d.address, postcode: d.postcode })),
+      // OUR DONATION POINTS ARE NOT SHOWN TO THE MODEL, Dec 2026. Shown
+      // Waveney's 75, it either copied all 75 back as "found" or, told the
+      // finder lists none, answered none -- never the ~55 its donate-food
+      // page names in plain text, most without a postcode. On 24 food banks'
+      // real pages, Dover's 8 came back word for word though its pages name
+      // none, and North Lakes' 50 though its pages name a handful. The
+      // comparison below is ours to do, on postcode, so the model needs only
+      // what the pages say.
     },
     null,
     2,
