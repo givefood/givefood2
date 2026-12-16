@@ -14,6 +14,22 @@ export interface FieldRow {
   deprecated: boolean;
 }
 
+export interface OperationParam {
+  name: string;
+  in: string;
+  required: boolean;
+  description: string;
+  example: string | null;
+}
+
+export interface Operation {
+  summary: string;
+  description: string;
+  params: OperationParam[];
+  // s-maxage of a successful response, from its Cache-Control example.
+  cacheSeconds: number | null;
+}
+
 export interface FieldTable {
   rows: FieldRow[];
   // True when the rows describe each GeoJSON feature's `properties`, for an
@@ -184,6 +200,38 @@ export class OpenApiFields {
     const rows: FieldRow[] = [];
     this.rowsFor(props, 0, rows);
     return { rows, geojsonProperties: true };
+  }
+
+  // What the docs page says about a GET on `path` besides its fields.
+  operation(path: string): Operation {
+    const op = this.op(path);
+    const params = ((op.parameters ?? []) as Schema[]).map((raw) => {
+      const param = this.resolve(raw).schema;
+      return {
+        name: param.name as string,
+        in: param.in as string,
+        required: param.required === true,
+        description: (param.description as string | undefined) ?? "",
+        example: typeof param.example === "string" ? param.example : null,
+      };
+    });
+    const ok = this.resolve(((op.responses as Schema)["200"] ?? {}) as Schema).schema;
+    const header = (ok.headers as Record<string, Schema> | undefined)?.["Cache-Control"];
+    const example = header ? ((this.resolve(header).schema.schema as Schema | undefined)?.example as string | undefined) : undefined;
+    const sMaxAge = example ? /s-maxage=(\d+)/.exec(example) : null;
+    return {
+      summary: (op.summary as string | undefined) ?? "",
+      description: (op.description as string | undefined) ?? "",
+      params,
+      cacheSeconds: sMaxAge ? Number(sMaxAge[1]) : null,
+    };
+  }
+
+  private op(path: string): Schema {
+    const paths = this.spec.paths as Record<string, Schema>;
+    const op = (paths[path]?.get ?? null) as Schema | null;
+    if (!op) throw new Error(`No GET ${path} in the spec`);
+    return op;
   }
 
   // The `format` values a GET on `path` accepts, in the spec's order.

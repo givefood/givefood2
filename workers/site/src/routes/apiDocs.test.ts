@@ -17,7 +17,7 @@ import type { AppEnv } from "../types";
 // is not static:
 //
 //   * api2Docs' `eg_needs` is a LIVE query, and the only visible product of it
-//     is the contents of one <select> a reader picks a sample need id out of.
+//     is the contents of one <datalist> a reader picks a sample need id out of.
 //     Every plausible break there is silent: drop `published = 1` and the page
 //     offers unpublished needs (an admin-only draft, published to the docs);
 //     drop toDashedUuid and every option is a dashless id that
@@ -214,18 +214,28 @@ function paneHtml(html: string, id: string): string {
   return html.slice(start, next < 0 ? undefined : next);
 }
 
+const FIELD_NAME = '<td class="field_name">(?:<button type="button" class="field_toggle" aria-expanded="true">|<span class="field_label">)([^<]+)<';
+
 function fieldNames(pane: string): string[] {
-  return [...pane.matchAll(/<td class="field_name">([^<]+)<\/td>/g)].map((m) => m[1]!);
+  return [...pane.matchAll(new RegExp(FIELD_NAME, "g"))].map((m) => m[1]!);
 }
 
 function topLevelFieldNames(pane: string): string[] {
-  return [...pane.matchAll(/<tr class="depth-0">\s*<td class="field_name">([^<]+)<\/td>/g)].map((m) => m[1]!);
+  return [...pane.matchAll(new RegExp(`<tr class="depth-0"[^>]*>\\s*${FIELD_NAME}`, "g"))].map((m) => m[1]!);
 }
 
+// The Try it input for one parameter in one pane, as its opening tag.
+function argInput(pane: string, name: string): string {
+  const input = new RegExp(`<input class="input api_method_argument"[^>]*name="${name}"[^>]*>`).exec(pane);
+  if (!input) throw new Error(`no ${name} input in the pane`);
+  return input[0];
+}
+
+// The <option> list of a <select> or <datalist>.
 function options(html: string, selectAttr: string): string[] {
-  const select = new RegExp(`<select[^>]*${selectAttr}[^>]*>([\\s\\S]*?)</select>`).exec(html);
-  if (!select) throw new Error(`no <select> matching ${selectAttr} in the rendered page`);
-  return [...select[1]!.matchAll(/<option value="([^"]*)">([^<]*)<\/option>/g)].map((m) => `${m[1]}|${m[2]}`);
+  const select = new RegExp(`<(select|datalist)[^>]*${selectAttr}[^>]*>([\\s\\S]*?)</\\1>`).exec(html);
+  if (!select) throw new Error(`no <select> or <datalist> matching ${selectAttr} in the rendered page`);
+  return [...select[2]!.matchAll(/<option value="([^"]*)">([^<]*)<\/option>/g)].map((m) => `${m[1]}|${m[2]}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -373,7 +383,7 @@ describe("api2Docs -- GET /api/2/docs/", () => {
   it("offers the five most recent PUBLISHED needs, newest first, as dashed uuids", async () => {
     const html = await body("/api/2/docs/");
 
-    expect(options(html, 'id="id_argument"')).toEqual([
+    expect(options(html, 'id="need_examples"')).toEqual([
       `${dashed(9)}|${dashed(9)}`,
       `${dashed(8)}|${dashed(8)}`,
       `${dashed(7)}|${dashed(7)}`,
@@ -426,10 +436,10 @@ describe("api2Docs -- GET /api/2/docs/", () => {
     const html = await res.text();
 
     expect(res.status).toBe(200);
-    expect(options(html, 'id="id_argument"')).toEqual([]);
+    expect(options(html, 'id="need_examples"')).toEqual([]);
     // The rest of the page is untouched -- this is the assertion that says the
-    // empty case degrades one <select>, not the document.
-    expect(options(html, 'id="foodbank_argument"')).toHaveLength(4);
+    // empty case degrades one <datalist>, not the document.
+    expect(options(html, 'id="foodbank_examples"')).toHaveLength(4);
   });
 
   // gfapi2/views.py:36-39, verbatim. These four names are what a reader clicks
@@ -437,7 +447,7 @@ describe("api2Docs -- GET /api/2/docs/", () => {
   // half: "Black Country" must become "black-country" (the |slugify filter,
   // Django's own, applied in the template rather than in the view).
   it("offers the four documented example food banks, slugified for the URL", async () => {
-    expect(options(await body("/api/2/docs/"), 'id="foodbank_argument"')).toEqual([
+    expect(options(await body("/api/2/docs/"), 'id="foodbank_examples"')).toEqual([
       "sid-valley|Sid Valley",
       "kingsbridge|Kingsbridge",
       "meon-valley|Meon Valley",
@@ -452,15 +462,27 @@ describe("api2Docs -- GET /api/2/docs/", () => {
   // The two `lat_lng` entries are the reason `type` exists -- they build a
   // different query parameter from the five addresses.
   it("offers the seven documented example searches, typo and all, with the right query parameter", async () => {
-    expect(options(await body("/api/2/docs/"), 'name="search"')).toEqual([
-      "?address=12 Millbank, Westminster, London SW1P 4QE|12 Millbank, Westminster, London SW1P 4QE",
-      "?address=Mount Pleasant Rd, Porthleven, Helston TR13 9JSE|Mount Pleasant Rd, Porthleven, Helston TR13 9JSE",
-      "?address=Gartocharn, Scotland|Gartocharn, Scotland",
-      "?address=Bexhill-on-Sea|Bexhill-on-Sea",
-      "?address=ZE2 9AU|ZE2 9AU",
-      "?lat_lng=51.178889,-1.826111|51.178889,-1.826111",
-      "?lat_lng=52.090833,0.131944|52.090833,0.131944",
+    const html = await body("/api/2/docs/");
+
+    expect(options(html, 'id="address_examples"')).toEqual([
+      "12 Millbank, Westminster, London SW1P 4QE|12 Millbank, Westminster, London SW1P 4QE",
+      "Mount Pleasant Rd, Porthleven, Helston TR13 9JSE|Mount Pleasant Rd, Porthleven, Helston TR13 9JSE",
+      "Gartocharn, Scotland|Gartocharn, Scotland",
+      "Bexhill-on-Sea|Bexhill-on-Sea",
+      "ZE2 9AU|ZE2 9AU",
     ]);
+    expect(options(html, 'id="lat_lng_examples"')).toEqual([
+      "51.178889,-1.826111|51.178889,-1.826111",
+      "52.090833,0.131944|52.090833,0.131944",
+    ]);
+    // Each search pane's inputs offer the list of their own kind, and start
+    // from the first address with no lat_lng, since lat_lng wins when both are
+    // given.
+    for (const pane of ["foodbanks-search", "locations-search", "donationpoints-search"]) {
+      const paneBody = paneHtml(html, pane);
+      expect(argInput(paneBody, "address"), pane).toContain('value="12 Millbank, Westminster, London SW1P 4QE" list="address_examples"');
+      expect(argInput(paneBody, "lat_lng"), pane).toContain('value="" list="lat_lng_examples"');
+    }
   });
 
   // THE DELIBERATE DIVERGENCE. gfapi2/views.py:57 was
@@ -473,7 +495,7 @@ describe("api2Docs -- GET /api/2/docs/", () => {
   // constituencies that really exist, since each name is slugified straight
   // into a live /api/2/constituency/<slug>/ URL.
   it("offers five fixed constituencies rather than Django's random five of 650", async () => {
-    expect(options(await body("/api/2/docs/"), 'id="constituency_argument"')).toEqual([
+    expect(options(await body("/api/2/docs/"), 'id="constituency_examples"')).toEqual([
       "broadland-and-fakenham|Broadland and Fakenham",
       "great-yarmouth|Great Yarmouth",
       "north-norfolk|North Norfolk",
@@ -507,7 +529,7 @@ describe("api2Docs -- GET /api/2/docs/", () => {
 
     expect(panes).toEqual(Object.keys(PANES));
     expect(Object.values(PANES).sort()).toEqual(Object.keys(API2_OPENAPI.paths).filter((p) => p !== "/items/").sort());
-    for (const pane of panes) expect(html).toContain(`<a href="#${pane!.replace("-", "/")}">`);
+    for (const pane of panes) expect(html).toMatch(new RegExp(`<a href="#${pane!.replace("-", "/")}"[ >]`));
   });
 
   it("documents the fields the food bank endpoint really returns, not the old hand-written list", async () => {
@@ -528,7 +550,7 @@ describe("api2Docs -- GET /api/2/docs/", () => {
     const pane = paneHtml(await body("/api/2/docs/"), "foodbank");
 
     expect(pane).toContain("Whether <code>address</code> is an office");
-    expect(pane).not.toMatch(/<(?!\/?(code|strong|div|table|thead|tbody|tr|th|td|p|h2|span|select|option|input|a|img|pre)\b)[a-z]/);
+    expect(pane).not.toMatch(/<(?!\/?(code|strong|div|table|thead|tbody|tr|th|td|p|h2|h3|span|form|label|button|select|option|input|a|img|pre)\b)[a-z]/);
   });
 
   it("links to the OpenAPI spec, the rules and the MCP server", async () => {
@@ -547,6 +569,66 @@ describe("api2Docs -- GET /api/2/docs/", () => {
     expect(html).toContain('<div id="foodbank" class="api_method active"');
   });
 
+  // Each pane's title, description, parameters and cache time come from the
+  // spec, like its fields. /items/'s `item` filter stays off the page, as
+  // /items/ does (Jason, Nov 2026).
+  it("takes each pane's title, parameters and cache time from the spec, without `item`", async () => {
+    const html = await body("/api/2/docs/");
+
+    for (const [pane, path] of Object.entries(PANES)) {
+      const op = (API2_OPENAPI.paths as Record<string, any>)[path].get;
+      const paneBody = paneHtml(html, pane);
+      const specParams = op.parameters
+        .map((p: { name?: string; $ref?: string }) => p.name ?? (API2_OPENAPI.components.parameters as Record<string, { name: string }>)[p.$ref!.split("/").pop()!]!.name)
+        .filter((name: string) => name !== "item");
+      expect(paneBody, pane).toContain(`<h2>${op.summary}</h2>`);
+      expect([...paneBody.matchAll(/<td class="param_name"><code>([^<]+)<\/code>/g)].map((m) => m[1]), pane).toEqual(specParams);
+    }
+    expect(html).not.toContain('name="item"');
+    expect(paneHtml(html, "foodbank")).toContain("JSON · XML · YAML · GeoJSON · cached for a day");
+    expect(paneHtml(html, "needs")).toContain("cached for an hour");
+  });
+
+  // What Try it sends first: the first example of each list, so the default
+  // pane works without typing, and an empty need id rather than a made-up one
+  // when nothing is published.
+  it("starts each Try it input from the first example", async () => {
+    const html = await body("/api/2/docs/");
+
+    expect(argInput(paneHtml(html, "foodbank"), "slug")).toContain('value="sid-valley" list="foodbank_examples"');
+    expect(argInput(paneHtml(html, "foodbank-charity"), "slug")).toContain('value="sid-valley" list="foodbank_examples"');
+    expect(argInput(paneHtml(html, "need"), "id")).toContain(`value="${dashed(9)}" list="need_examples"`);
+    expect(argInput(paneHtml(html, "constituency"), "slug")).toContain('value="broadland-and-fakenham" list="constituency_examples"');
+    expect(argInput(paneHtml(html, "foodbank"), "slug")).toContain('data-in="path"');
+
+    db.prepare("DELETE FROM foodbankchange").run();
+    expect(argInput(paneHtml(await body("/api/2/docs/"), "need"), "id")).toContain('value="" list="need_examples"');
+  });
+
+  // The three full lists run to megabytes, so they wait for Send rather than
+  // loading when their pane opens (api2.js reads data-large).
+  it("marks only the three full lists as too large to fetch on open", async () => {
+    const html = await body("/api/2/docs/");
+
+    expect([...html.matchAll(/<div id="([^"]+)" class="api_method[^"]*" data-method-url="[^"]+" data-large>/g)].map((m) => m[1])).toEqual([
+      "foodbanks",
+      "locations",
+      "donationpoints",
+    ]);
+  });
+
+  // api2.js builds the collapsible tree and the filter from these: depth for
+  // nesting, the dotted key for matching, and a toggle only on rows with
+  // children. Without JavaScript every row shows, expanded.
+  it("gives each field row its depth and dotted key, and a toggle only where it has children", async () => {
+    const pane = paneHtml(await body("/api/2/docs/"), "foodbank");
+
+    expect(pane).toContain('<tr class="depth-0" data-depth="0" data-key="locations">');
+    expect(pane).toMatch(/<tr class="depth-1" data-depth="1" data-key="locations\.name">\s*<td class="field_name"><span class="field_label">name<\/span>/);
+    expect(pane).toMatch(/data-key="locations">\s*<td class="field_name"><button type="button" class="field_toggle" aria-expanded="true">locations<\/button>/);
+    expect(pane).toMatch(/data-key="slug">\s*<td class="field_name"><span class="field_label">slug<\/span>/);
+  });
+
   // The /api/ alias again (index.ts:253), this time on the page that queries.
   // Worth its own test because the alias is a SECOND registration of the same
   // handler: a change that touched only the /api/2/ line would leave the two
@@ -554,7 +636,7 @@ describe("api2Docs -- GET /api/2/docs/", () => {
   it("is served identically at /api/docs/, with its own canonical", async () => {
     const alias = await body("/api/docs/");
 
-    expect(options(alias, 'id="id_argument"')[0]).toBe(`${dashed(9)}|${dashed(9)}`);
+    expect(options(alias, 'id="need_examples"')[0]).toBe(`${dashed(9)}|${dashed(9)}`);
     expect(alias).toContain(`<link rel="canonical" href="${ORIGIN}/api/docs/">`);
   });
 

@@ -29,51 +29,132 @@ export async function api2Index(c: Context<AppEnv>): Promise<Response> {
   return c.html(await render("api2/index.njk", pageContext(c)));
 }
 
-// Each method on the docs page, keyed by the name its pane and sidebar link
-// use, and the spec path whose response it documents. The field tables and
-// format options come from openapi.ts, so the page can't drift from the spec.
-// /items/ is left off the page on purpose (Jason, Nov 2026): it is in the
-// spec only.
-const DOC_METHODS: Record<string, string> = {
-  foodbanks: "/foodbanks/",
-  foodbank: "/foodbank/{slug}/",
-  "foodbank-charity": "/foodbank/{slug}/charity/",
-  "foodbanks-search": "/foodbanks/search/",
-  locations: "/locations/",
-  "locations-search": "/locations/search/",
-  donationpoints: "/donationpoints/",
-  "donationpoints-search": "/donationpoints/search/",
-  needs: "/needs/",
-  need: "/need/{id}/",
-  constituencies: "/constituencies/",
-  constituency: "/constituency/{slug}/",
-};
+// Each method on the docs page, in sidebar order and grouped as the sidebar
+// groups them, with the spec path it documents. Its id names its pane, and
+// its hash (the id with the first "-" as "/") is the URL fragment that opens
+// it. Everything else on a pane (title, description, parameters, formats,
+// cache time and fields) comes from openapi.ts, so the page can't drift from
+// the spec. /items/ and the `item` parameter are left off the page on purpose
+// (Jason, Nov 2026): they are in the spec only. The full lists are not
+// fetched until asked for, since they run to megabytes.
+const DOC_GROUPS: { name: string; methods: { id: string; path: string; large?: boolean }[] }[] = [
+  {
+    name: "Food banks",
+    methods: [
+      { id: "foodbanks", path: "/foodbanks/", large: true },
+      { id: "foodbank", path: "/foodbank/{slug}/" },
+      { id: "foodbank-charity", path: "/foodbank/{slug}/charity/" },
+      { id: "foodbanks-search", path: "/foodbanks/search/" },
+    ],
+  },
+  {
+    name: "Locations",
+    methods: [
+      { id: "locations", path: "/locations/", large: true },
+      { id: "locations-search", path: "/locations/search/" },
+    ],
+  },
+  {
+    name: "Donation points",
+    methods: [
+      { id: "donationpoints", path: "/donationpoints/", large: true },
+      { id: "donationpoints-search", path: "/donationpoints/search/" },
+    ],
+  },
+  {
+    name: "Needs",
+    methods: [
+      { id: "needs", path: "/needs/" },
+      { id: "need", path: "/need/{id}/" },
+    ],
+  },
+  {
+    name: "Constituencies",
+    methods: [
+      { id: "constituencies", path: "/constituencies/" },
+      { id: "constituency", path: "/constituency/{slug}/" },
+    ],
+  },
+];
+
+export const DOC_DEFAULT_METHOD = "foodbank";
+
+const HIDDEN_PARAMS = new Set(["item"]);
 
 const FORMAT_LABELS: Record<string, string> = { json: "JSON", xml: "XML", yaml: "YAML", geojson: "GeoJSON" };
 
-// Built once per isolate: the spec is a constant.
-function buildDocTables() {
-  const spec = new OpenApiFields(API2_OPENAPI as unknown as Record<string, unknown>);
-  const fields: Record<string, { rows: unknown[]; geojson_properties: boolean }> = {};
-  const formats: Record<string, { value: string; label: string }[]> = {};
-  for (const [method, path] of Object.entries(DOC_METHODS)) {
-    const table = spec.table(path);
-    fields[method] = {
-      geojson_properties: table.geojsonProperties,
-      rows: table.rows.map((row) => ({ ...row, description_html: descriptionHtml(row.description) })),
-    };
-    formats[method] = spec.formats(path).map((value) => ({ value, label: FORMAT_LABELS[value] ?? value }));
-  }
-  return { fields, formats };
+const CACHE_LABELS: Record<number, string> = { 3600: "an hour", 86400: "a day", 604800: "a week" };
+
+// The <datalist> of examples each Try it input offers, by spec path and
+// parameter name. The lists themselves are rendered once, in docs.njk.
+function examplesList(path: string, param: string): string | null {
+  if (param === "slug") return path.startsWith("/constituency/") ? "constituency_examples" : "foodbank_examples";
+  if (param === "id") return "need_examples";
+  if (param === "address") return "address_examples";
+  if (param === "lat_lng") return "lat_lng_examples";
+  return null;
 }
 
-let docTables: ReturnType<typeof buildDocTables> | undefined;
-export function api2DocTables(): ReturnType<typeof buildDocTables> {
-  docTables ??= buildDocTables();
-  return docTables;
+// The spec's own words for `format`, after the values it takes. The first is
+// the default on every endpoint.
+function formatDescription(values: string[], description: string): string {
+  if (values.length < 2) return description;
+  const list = values.map((v) => `\`${v}\``);
+  return `One of ${list.join(", ")}. The default is ${list[0]}. ${description.replace(/^Response format\.\s*/, "")}`.trim();
+}
+
+// Built once per isolate: the spec is a constant.
+function buildDocMethods() {
+  const spec = new OpenApiFields(API2_OPENAPI as unknown as Record<string, unknown>);
+  return DOC_GROUPS.map((group) => ({
+    name: group.name,
+    methods: group.methods.map(({ id, path, large }) => {
+      const table = spec.table(path);
+      const op = spec.operation(path);
+      const params = op.params.filter((p) => !HIDDEN_PARAMS.has(p.name));
+      const formats = spec.formats(path).map((value) => ({ value, label: FORMAT_LABELS[value] ?? value }));
+      const keys: string[] = [];
+      const rows = table.rows.map((row, i) => {
+        keys.length = row.depth;
+        keys.push(row.name);
+        const next = table.rows[i + 1];
+        return {
+          ...row,
+          key: keys.join("."),
+          has_children: !!next && next.depth > row.depth,
+          description_html: descriptionHtml(row.description),
+        };
+      });
+      return {
+        id,
+        hash: id.replace("-", "/"),
+        path,
+        api_path: `/api/2${path}`,
+        large: !!large,
+        summary: op.summary,
+        description_html: op.description.split(/\n\s*\n/).map(descriptionHtml),
+        cache: op.cacheSeconds === null ? null : (CACHE_LABELS[op.cacheSeconds] ?? `${op.cacheSeconds} seconds`),
+        formats,
+        formats_text: formats.map((f) => f.label).join(" · "),
+        params: params.map((p) => ({
+          ...p,
+          description_html: descriptionHtml(p.name === "format" ? formatDescription(formats.map((f) => f.value), p.description) : p.description),
+          list: examplesList(path, p.name),
+        })),
+        fields: { geojson_properties: table.geojsonProperties, rows },
+      };
+    }),
+  }));
+}
+
+let docMethods: ReturnType<typeof buildDocMethods> | undefined;
+export function api2DocMethods(): ReturnType<typeof buildDocMethods> {
+  docMethods ??= buildDocMethods();
+  return docMethods;
 }
 
 // gfapi2/views.py:33-40 -- static, verbatim from the Python source.
+// The first of each list is what a Try it input starts with.
 const EG_FOODBANKS = ["Sid Valley", "Kingsbridge", "Meon Valley", "Black Country"];
 const EG_SEARCHES = [
   { type: "address", query: "12 Millbank, Westminster, London SW1P 4QE" },
@@ -105,7 +186,8 @@ export async function api2Docs(c: Context<AppEnv>): Promise<Response> {
   return c.html(
     await render("api2/docs.njk", {
       ...pageContext(c),
-      ...api2DocTables(),
+      groups: api2DocMethods(),
+      default_method: DOC_DEFAULT_METHOD,
       eg_foodbanks: EG_FOODBANKS,
       eg_searches: EG_SEARCHES,
       eg_needs: recentNeeds.map((need) => toDashedUuid(need.need_id)),
