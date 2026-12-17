@@ -656,21 +656,42 @@ describe("wfbnFoodbankLocation -- which row, if any", () => {
     expect(handlerQueries().some((q) => q.sql.includes("foodbanklocation_full"))).toBe(false);
   });
 
-  it("404s on an unknown location slug under a real food bank", async () => {
-    expect((await get("/needs/at/salisbury/nope/")).status).toBe(404);
+  // A location that has gone, under a food bank that hasn't: a 302 to the
+  // food bank's locations list, or to its own page when it has none left
+  // (the list 404s then). Old links to deleted locations were a steady
+  // source of 404s in fivebar's Errors page (Dec 2026). 302 rather than 301
+  // because a slug can come back, and a browser remembers a 301.
+  it("redirects an unknown location slug under a real food bank to its locations list", async () => {
+    const res = await get("/needs/at/salisbury/nope/");
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/needs/at/salisbury/locations/");
   });
 
-  // The other half of the pair check, stated as a 404 rather than as a
-  // different page: "wilton" is a real location slug, just not Cardiff's.
-  it("404s on a location slug that belongs to a different food bank", async () => {
-    expect((await get("/needs/at/cardiff/wilton/")).status).toBe(404);
+  it("keeps the language prefix on that redirect", async () => {
+    const res = await get("/cy/needs/at/salisbury/nope/");
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/cy/needs/at/salisbury/locations/");
   });
 
-  // ROUTE ORDER, which is index.ts's decision but is only observable here.
-  // /needs/at/:slug/:locslug/ is a catch-all registered AFTER /locations/,
-  // /donationpoints/, /news/, /charity/ and the rest; location 16's slug is
-  // literally "locations", so if the catch-all came first this URL would serve
-  // its detail page instead of the list. Nothing else in the suite would fail.
+  it("redirects to the food bank's own page when it has no locations to list", async () => {
+    const res = await get("/needs/at/unknown-town/nope/");
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/needs/at/unknown-town/");
+  });
+
+  it("still 404s a dotted segment, which is a missing file rather than a missing location", async () => {
+    expect((await get("/needs/at/salisbury/favicon.ico")).status).toBe(404);
+  });
+
+  // The other half of the pair check, stated as a redirect to Cardiff's own
+  // list rather than as a different page: "wilton" is a real location slug,
+  // just not Cardiff's.
+  it("does not serve a location slug that belongs to a different food bank", async () => {
+    const res = await get("/needs/at/cardiff/wilton/");
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("/needs/at/cardiff/locations/");
+  });
+
   it("does not swallow the sibling list routes despite the catch-all shape", async () => {
     const list = await body("/needs/at/salisbury/locations/");
 
@@ -1168,9 +1189,21 @@ describe("wfbnFoodbankDonationpoint -- which row, if any", () => {
     expect(handlerQueries().some((q) => q.sql.includes("foodbankdonationpoint_full"))).toBe(false);
   });
 
-  it("404s on an unknown donation point slug, and on one belonging to another food bank", async () => {
-    expect((await get("/needs/at/salisbury/donationpoint/nope/")).status).toBe(404);
-    expect((await get("/needs/at/cardiff/donationpoint/corner-shop/")).status).toBe(404);
+  // Same as a gone location (see wfbnFoodbankLocation's tests): a 302 to the
+  // food bank's donation points list rather than a 404.
+  it("redirects an unknown donation point slug, or one belonging to another food bank, to the list", async () => {
+    for (const [path, location] of [
+      ["/needs/at/salisbury/donationpoint/nope/", "/needs/at/salisbury/donationpoints/"],
+      ["/needs/at/cardiff/donationpoint/corner-shop/", "/needs/at/cardiff/donationpoints/"],
+    ] as const) {
+      const res = await get(path);
+      expect(res.status, path).toBe(302);
+      expect(res.headers.get("location"), path).toBe(location);
+    }
+  });
+
+  it("still 404s a dotted donation point segment", async () => {
+    expect((await get("/needs/at/salisbury/donationpoint/favicon.png")).status).toBe(404);
   });
 
   it("does not answer a POST", async () => {

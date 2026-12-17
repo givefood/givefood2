@@ -552,12 +552,13 @@ describe("the 204", () => {
 // ===========================================================================
 
 describe("where the beacon is and is not mounted", () => {
-  it("does not fire on GET, which falls through to the location page and 404s", async () => {
+  it("does not fire on GET, which falls through to the location page and redirects", async () => {
     // index.ts:375 registers POST only. Django's view is `@require_POST`, which
     // answers 405; here the GET is instead swallowed by
     // `app.get("/needs/at/:slug/:locslug/")` (index.ts:315) with locslug="hit",
-    // which finds no such location and 404s. DIVERGENCE FROM DJANGO on the
-    // status code, pinned as the port's actual behaviour.
+    // which finds no such location and redirects to the food bank's list (or
+    // its page), as it does for any location that has gone. DIVERGENCE FROM
+    // DJANGO on the status code, pinned as the port's actual behaviour.
     //
     // What matters far more than the number: NO data point. A GET that counted
     // would let any crawler, prefetcher or link-preview bot inflate a food
@@ -565,9 +566,9 @@ describe("where the beacon is and is not mounted", () => {
     const request = new Request(`${ORIGIN}/needs/at/${SALISBURY}/hit/`);
     const res = await app.fetch(request, env(), execCtx);
 
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(302);
     expect(points).toEqual([]);
-    // Proof of WHICH route answered, and therefore of why the status is 404
+    // Proof of WHICH route answered, and therefore of why the status is 302
     // and not 405: `SELECT *` is wfbnFoodbankLocation's getFoodbankBySlug, and
     // hit.ts never issues it.
     expect(foodbankQueries()).toContain("SELECT * FROM foodbank_full WHERE slug = ?");
@@ -576,10 +577,12 @@ describe("where the beacon is and is not mounted", () => {
   it("does not fire on HEAD, PUT, DELETE or PATCH either", async () => {
     // HEAD is included because lib/appendSlash.ts probes with one, and because
     // a link-checker or an uptime monitor sends nothing else.
-    for (const method of ["HEAD", "PUT", "DELETE", "PATCH"]) {
+    // HEAD is answered by the GET route (the location page's redirect, see
+    // above); the rest have no route at all.
+    for (const [method, status] of [["HEAD", 302], ["PUT", 404], ["DELETE", 404], ["PATCH", 404]] as const) {
       const request = new Request(`${ORIGIN}/needs/at/${SALISBURY}/hit/`, { method });
       const res = await app.fetch(request, env(), execCtx);
-      expect(res.status, method).toBe(404);
+      expect(res.status, method).toBe(status);
     }
     expect(points).toEqual([]);
   });

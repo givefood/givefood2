@@ -335,6 +335,19 @@ app.get("/needs/in/constituency/:slug/", wfbnConstituency);
 // (already relied on by those existing routes), so this must still be
 // registered after them for the same reason gfwfbn/urls/i18n.py lists
 // foodbank_location dead last.
+// Retired subpages, all from the Django site's earlier days and gone before
+// the port: a food bank's or a location's politics/, history/ and
+// socialmedia/ pages, and the old /needs/click/<slug>/ link. Crawlers and
+// old links still ask for them (fivebar's Errors page, Dec 2026), so they
+// get a 301 to the page they belonged to rather than a 404. Registered ahead
+// of the location catch-all below so a food bank's own subpage isn't taken
+// for a location.
+const RETIRED_SUBPAGE = ":sub{politics|history|socialmedia}";
+app.get(`/needs/at/:slug/${RETIRED_SUBPAGE}/`, (c) => c.redirect(`/needs/at/${c.req.param("slug")}/`, 301));
+app.get(`/needs/at/:slug/:locslug/${RETIRED_SUBPAGE}/`, (c) =>
+  c.redirect(`/needs/at/${c.req.param("slug")}/${c.req.param("locslug")}/`, 301),
+);
+app.get("/needs/click/:slug/", (c) => c.redirect(`/needs/at/${c.req.param("slug")}/`, 301));
 app.get("/needs/at/:slug/:locslug/", wfbnFoodbankLocation);
 // gfwfbn `place` (at/place/<county>/<place>/, i18n-patterned) -- PERMANENTLY
 // out of scope, not deferred: maintainer decision 2026-08-31. This is
@@ -384,6 +397,10 @@ for (const locale of LOCALES) {
   app.get(`/${locale}/needs/in/constituency/:slug/`, wfbnConstituency);
   app.get(`/${locale}/needs/at/:slug/updates/:action{subscribe|confirm|unsubscribe}/`, wfbnFoodbankUpdates);
   app.post(`/${locale}/needs/at/:slug/updates/:action{subscribe|confirm|unsubscribe}/`, wfbnFoodbankUpdates);
+  app.get(`/${locale}/needs/at/:slug/${RETIRED_SUBPAGE}/`, (c) => c.redirect(`/${locale}/needs/at/${c.req.param("slug")}/`, 301));
+  app.get(`/${locale}/needs/at/:slug/:locslug/${RETIRED_SUBPAGE}/`, (c) =>
+    c.redirect(`/${locale}/needs/at/${c.req.param("slug")}/${c.req.param("locslug")}/`, 301),
+  );
   app.get(`/${locale}/needs/at/:slug/:locslug/`, wfbnFoodbankLocation);
   app.get(`/${locale}/needs/at/place/:county/:place/`, (c) => c.notFound());
 }
@@ -439,6 +456,10 @@ for (const locale of LOCALES) {
 // (givefood/urls.py's "Translated pages" block) except privacy,
 // which sits in the "Untranslated pages" block and so get no locale loop.
 app.get("/about-us/", publicAboutUs);
+// /colophon/ was removed on purpose (see OUT_OF_SCOPE below) and /about/ was
+// never a page, but both still get asked for: About us is the nearest thing.
+app.get("/colophon/", (c) => c.redirect("/about-us/", 301));
+app.get("/about/", (c) => c.redirect("/about-us/", 301));
 app.get("/apps/", publicApps);
 app.get("/bot/", publicBot);
 app.get("/donate/", publicDonate);
@@ -457,6 +478,8 @@ app.get("/annual-reports/", annualReportIndex);
 for (const locale of LOCALES) {
   if (locale === "en") continue;
   app.get(`/${locale}/about-us/`, publicAboutUs);
+  app.get(`/${locale}/colophon/`, (c) => c.redirect(`/${locale}/about-us/`, 301));
+  app.get(`/${locale}/about/`, (c) => c.redirect(`/${locale}/about-us/`, 301));
   app.get(`/${locale}/apps/`, publicApps);
   app.get(`/${locale}/bot/`, publicBot);
   app.get(`/${locale}/donate/`, publicDonate);
@@ -662,8 +685,8 @@ for (const [path, target] of Object.entries(AD_DISPLAY_PATHS)) {
 // itself, its route, its template, its entry in the footer nav and in
 // /llms.txt. Django still has it (views.py:987-1008); this port does not,
 // which is a deliberate content decision rather than an unported gap, so it
-// is NOT in OUT_OF_SCOPE below -- there is nothing to answer for the path
-// that app.notFound() does not already answer.
+// is NOT in OUT_OF_SCOPE below. Since Dec 2026 the path 301s to /about-us/
+// (registered beside that route), because old links still ask for it.
 const OUT_OF_SCOPE = [
   // A dev scratch page (givefood/urls.py:75 -> views.maplibre_test), never
   // part of the public site. Dropped rather than ported, maintainer

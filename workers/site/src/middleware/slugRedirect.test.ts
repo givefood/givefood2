@@ -51,8 +51,8 @@ import type { Env } from "../../worker-configuration";
 //
 // givefood/middleware.py:177:
 //     pattern = r'^(/[a-z]{2})?/needs/at/([-\w]+)(/[-\w]+)?/?$'
-// and this module's line 46:
-//     `^(/(?:${PREFIX_PATTERN}))?/needs/at/([-\\w]+)(/[-\\w]+)?/?$`
+// and this module's SLUG_PATTERN:
+//     `^(/(?:${PREFIX_PATTERN}))?/needs/at/([-\\w]+)(/[-\\w]+|/donationpoint/[-\\w]+(?:/openinghours)?)?/?$`
 //
 // The bodies are otherwise the same shape, deliberately: same three capture
 // groups, same "strip the slashes off the subpath", same
@@ -518,26 +518,41 @@ describe("slugRedirect: the path pattern", () => {
     expect(prepared).toEqual([]);
   });
 
-  it("never touches D1 for a food bank page deeper than one subsegment", async () => {
-    // `(/[-\w]+)?` is ONE optional segment, in Django too (middleware.py:177),
-    // so a renamed food bank's donation point pages, location pages and
-    // subscription URLs are NOT redirected -- they 404 instead. Pinned as
-    // parity with the original rather than as a good outcome; the fix, if it
-    // is ever wanted, is a change both codebases would need.
-    //
-    // The dotted ones are a second, separate reason: `[-\w]` excludes ".", so
-    // rss.xml and geo.json miss the pattern even though they are a single
-    // segment.
+  it("redirects a renamed food bank's donation point and opening hours pages", async () => {
+    // Django allowed one segment after the slug (middleware.py:177's
+    // `(/[-\w]+)?`), so every donation point of a renamed food bank 404'd
+    // while the same page served under the new slug -- fivebar's Errors page
+    // showed /needs/at/north-enfield/donationpoint/tesco-lea-valley/ doing
+    // exactly that (Dec 2026). The path after the slug is carried over whole,
+    // slashed, and the prefix with it.
+    seed("durham", "county-durham");
+
+    const cases: [string, string][] = [
+      ["/needs/at/durham/donationpoint/asda/", "/needs/at/county-durham/donationpoint/asda/"],
+      ["/needs/at/durham/donationpoint/asda", "/needs/at/county-durham/donationpoint/asda/"],
+      ["/needs/at/durham/donationpoint/asda/openinghours/", "/needs/at/county-durham/donationpoint/asda/openinghours/"],
+      ["/cy/needs/at/durham/donationpoint/asda/", "/cy/needs/at/county-durham/donationpoint/asda/"],
+    ];
+    for (const [path, location] of cases) {
+      expect(await req(path), path).toMatchObject({ status: 301, location });
+    }
+  });
+
+  it("never touches D1 for other deep pages, or a dotted file, under a food bank", async () => {
+    // Only donationpoint/<dp>/ (and its openinghours/) is let past one
+    // segment. The dotted ones are a second, separate reason: `[-\w]`
+    // excludes ".", so rss.xml and geo.json miss the pattern even though they
+    // are a single segment -- and the redirect's own trailing slash would
+    // break them if they didn't.
     seed("durham", "county-durham");
 
     for (const path of [
-      "/needs/at/durham/donationpoint/asda/",
-      "/needs/at/durham/donationpoint/asda/openinghours/",
       "/needs/at/durham/updates/subscribe/",
+      "/needs/at/durham/screenshots/homepage.png",
+      "/needs/at/durham/hackney-central/geo.json",
       "/needs/at/durham/rss.xml",
       "/needs/at/durham/geo.json",
       "/needs/at/durham/favicon.png",
-      "/cy/needs/at/durham/donationpoint/asda/",
     ]) {
       expect(await req(path), path).toMatchObject({ status: 200, location: null });
     }

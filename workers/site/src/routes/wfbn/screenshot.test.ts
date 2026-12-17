@@ -551,7 +551,6 @@ describe("wfbnFoodbankScreenshot: the registered URL set", () => {
     ["/needs/at/salisbury/screenshots/homepage.jpg", "the URL Django registered is .png"],
     ["/needs/at/salisbury/screenshots/homepage", "no extension at all"],
     ["/needs/at/salisbury/screenshots/photo.png", "not one of the five names in the URL pattern"],
-    ["/needs/at/salisbury/screenshots/", "no page name -- this is the location-detail route with locslug=screenshots, and no such location exists"],
     ["/needs/at/screenshots/homepage.png", "the slug segment missing, so 'screenshots' lands in it and the literal has nothing to match"],
     ["/needs/at/salisbury/screenshot/homepage.png", "the registered literal is plural -- 'screenshots' -- and this is not"],
   ])("404s %s (%s), never launching a browser", async (path) => {
@@ -559,6 +558,18 @@ describe("wfbnFoodbankScreenshot: the registered URL set", () => {
     await drain();
 
     expect(res.status).toBe(404);
+    expect(launchMock).not.toHaveBeenCalled();
+    expect(cachePuts).toEqual([]);
+  });
+
+  // No page name: this is the location-detail route with locslug=screenshots,
+  // and no such location exists, so it redirects as any gone location does
+  // (to the food bank's list or page) -- still never launching a browser.
+  it("redirects /needs/at/salisbury/screenshots/ (no page name) like a gone location, never launching a browser", async () => {
+    const { res } = await get("/needs/at/salisbury/screenshots/");
+    await drain();
+
+    expect(res.status).toBe(302);
     expect(launchMock).not.toHaveBeenCalled();
     expect(cachePuts).toEqual([]);
   });

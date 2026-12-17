@@ -22,6 +22,32 @@ import { isOpen, openingHoursDays } from "../../lib/openingHours";
 // from there, and that file is out of this task's scope to touch).
 const FACEBOOK_LOCALES: Record<string, string> = { en: "en_GB", cy: "cy_GB", ga: "en_GB", gd: "en_GB" };
 
+// A location or donation point that no longer exists, under a food bank that
+// still does: send the visitor to the food bank's list of them (or to the
+// food bank's own page, when it has none left, since that list 404s) rather
+// than to a 404. Deleted donation points and locations were the biggest
+// group of 404s with a working parent in fivebar's Errors page (Dec 2026),
+// from old links, bookmarks and search results.
+//
+// 302, not 301: a slug can come back (an admin check re-adds a donation
+// point under the same name), and a browser remembers a 301. Only 200s are
+// cached (pageCacheControl.ts), so nothing here is stored either way.
+//
+// The location route is also /needs/at/<slug>/<anything>/, so a retired food
+// bank subpage that has no route of its own lands here too.
+function goneChildRedirect(
+  c: Context<AppEnv>,
+  foodbank: { slug: string },
+  listRoute: "wfbn:foodbank_locations" | "wfbn:foodbank_donationpoints",
+  listCount: number | null,
+): Response {
+  const locale = c.get("lang") as "en" | "cy" | "ga" | "gd";
+  const target = listCount
+    ? urlForLocale(locale, listRoute, foodbank.slug)
+    : urlForLocale(locale, "wfbn:foodbank", foodbank.slug);
+  return c.redirect(target, 302);
+}
+
 // gfwfbn `foodbank_location` (GET /needs/at/<slug>/<locslug>/,
 // i18n-patterned). Ported from gfwfbn/views.py:837-863 -- the real source
 // has @cache_page stacked twice there, a known pre-existing Django bug
@@ -42,7 +68,12 @@ export async function wfbnFoodbankLocation(c: Context<AppEnv>): Promise<Response
   // locslug has already paid for it. One extra rows_read plus this food bank's
   // own location rows, against a round trip saved on every real page view.
   const location = await getFoodbankLocationBySlugs(session, foodbank.slug, locslug);
-  if (!location) return c.notFound();
+  if (!location) {
+    // A dotted or odd segment (favicon.ico, a mistyped favicon.PNG) is a
+    // file that isn't there, not a location that went away.
+    if (!/^[-\w]+$/.test(locslug)) return c.notFound();
+    return goneChildRedirect(c, foodbank, "wfbn:foodbank_locations", foodbank.no_locations);
+  }
 
   const locale = c.get("lang") as "en" | "cy" | "ga" | "gd";
   const fullName = fullNameLocaleAware(foodbank.name, foodbank.alt_name, locale);
@@ -130,7 +161,10 @@ export async function wfbnFoodbankDonationpoint(c: Context<AppEnv>): Promise<Res
   const { foodbank, hasServiceArea: hasServiceAreaValue } = await getFoodbankBySlugWithServiceArea(session, slug);
   if (!foodbank) return c.notFound();
   const donationpoint = await getDonationPointBySlugs(session, slug, dpslug);
-  if (!donationpoint) return c.notFound();
+  if (!donationpoint) {
+    if (!/^[-\w]+$/.test(dpslug)) return c.notFound();
+    return goneChildRedirect(c, foodbank, "wfbn:foodbank_donationpoints", foodbank.no_donation_points);
+  }
 
   const locale = c.get("lang") as "en" | "cy" | "ga" | "gd";
   const fullName = fullNameLocaleAware(foodbank.name, foodbank.alt_name, locale);
