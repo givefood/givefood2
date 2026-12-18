@@ -603,3 +603,54 @@ export async function getFoodbanksByCountry(session: Session, countryName: strin
     .all();
   return result.results.map(mapFoodbankRow);
 }
+
+// The public MCP server's get_need_changes (workers/site/src/routes/mcp.ts):
+// the food banks whose CURRENT published need changed after `since`, oldest
+// change first, with the coordinates and slug that tool filters on.
+//
+// `changed` is the need's `modified`, not its `created`, because a need is
+// found (created) and published later, after review -- on production in
+// Dec 2026 about four in ten published needs were modified an hour or more
+// after they were created. A client polling "changed since my last call" on
+// `created` would never see a need found before that call and published
+// after it. `modified` is also stamped when a published need is edited, and
+// when it is categorised or its subscribers are notified (needAdmin.ts), so
+// the same need can come round again; the tool says so.
+//
+// Only the food bank's latest published need counts (latest_need_id, which
+// recomputeFoodbankNeedFields keeps pointing at a published need): that is
+// the list the website shows. A scan of foodbank (about 1,050 rows) plus a
+// primary-key probe each -- the same order of cost as a nearest search's
+// coordinate read.
+//
+// `dataAsOf` is the newest foodbank.modified this read could see (one row
+// from foodbank_modified_idx), in the same batch so it comes from the same
+// replica: publishing a need stamps foodbank.modified, so it is a lower
+// bound on how far this replica has caught up, which the tool uses to say
+// where the next poll should start without skipping a write a lagging read
+// replica hasn't got yet.
+export interface NeedChangeRow {
+  id: number;
+  slug: string;
+  latitude: number | null;
+  longitude: number | null;
+  changed: string;
+}
+
+export async function getFoodbanksWithNeedChangedSince(
+  session: Session,
+  since: string,
+): Promise<{ rows: NeedChangeRow[]; dataAsOf: string | null }> {
+  const [changes, mark] = await session.batch([
+    session
+      .prepare(
+        "SELECT f.id, f.slug, f.latitude, f.longitude, fc.modified AS changed FROM foodbank f " +
+          "JOIN foodbankchange fc ON fc.id = f.latest_need_id " +
+          "WHERE fc.published = 1 AND fc.modified > ? ORDER BY fc.modified, f.id",
+      )
+      .bind(since),
+    session.prepare("SELECT MAX(modified) AS m FROM foodbank"),
+  ]);
+  const top = (mark!.results[0] as { m: string | null } | undefined)?.m ?? null;
+  return { rows: changes!.results as unknown as NeedChangeRow[], dataAsOf: top };
+}
