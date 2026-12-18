@@ -1,5 +1,7 @@
 import { coerceBooleans, type Session } from "./types";
-import { mapFoodbankRow, type FoodbankRow } from "./foodbank";
+import { attachNeeds, mapFoodbankRow, type FoodbankRow, type FoodbankWithLatestNeed } from "./foodbank";
+import { mapNeedRowsById } from "./needs";
+import type { NeedTranslationRow } from "./needTranslations";
 import { LOCATION_BOOLEAN_COLUMNS, type FoodbankLocationRowNarrow } from "./locations";
 
 export interface ConstituencyRow {
@@ -43,8 +45,13 @@ export async function getAllConstituencySlugs(session: Session): Promise<string[
 
 // sitemap.md's variant of the above -- same narrow-column reasoning, plus
 // `name` for the link text (the XML sitemap has no link text, only <loc>).
+//
+// `ORDER BY id` spells out the table order this has always returned. Without
+// it, 0033's parlcon_name_idx (name, slug, country, centroid) covers this
+// SELECT and is smaller than the table, so the planner walks it instead and
+// the sitemap quietly comes out in name order.
 export async function getAllConstituencySlugsWithNames(session: Session): Promise<Array<{ slug: string; name: string }>> {
-  const result = await session.prepare("SELECT slug, name FROM parliamentaryconstituency").all();
+  const result = await session.prepare("SELECT slug, name FROM parliamentaryconstituency ORDER BY id").all();
   return result.results as unknown as Array<{ slug: string; name: string }>;
 }
 
@@ -59,8 +66,9 @@ export interface ConstituencyListRow {
   country: string | null;
   centroid: string;
 }
+const ALL_CONSTITUENCIES_BY_NAME_SQL = "SELECT name, slug, country, centroid FROM parliamentaryconstituency ORDER BY name";
 export async function getAllConstituenciesOrderedByName(session: Session): Promise<ConstituencyListRow[]> {
-  const result = await session.prepare("SELECT name, slug, country, centroid FROM parliamentaryconstituency ORDER BY name").all();
+  const result = await session.prepare(ALL_CONSTITUENCIES_BY_NAME_SQL).all();
   return result.results as unknown as ConstituencyListRow[];
 }
 
@@ -97,9 +105,10 @@ export async function getConstituencyBySlug(session: Session, slug: string): Pro
 // getConstituencyBySlug, which stays as-is for the one caller that
 // genuinely needs the blob (the geojson feed).
 export type ConstituencyRowNarrow = Omit<ConstituencyRow, "boundary_geojson">;
+const CONSTITUENCY_COLUMNS_NARROW = "id, name, slug, country, mp, mp_party, mp_parl_id, mp_display_name, email, centroid, latitude, longitude";
 export async function getConstituencyBySlugNarrow(session: Session, slug: string): Promise<ConstituencyRowNarrow | null> {
   const row = await session
-    .prepare("SELECT id, name, slug, country, mp, mp_party, mp_parl_id, mp_display_name, email, centroid, latitude, longitude FROM parliamentaryconstituency WHERE slug = ?")
+    .prepare(`SELECT ${CONSTITUENCY_COLUMNS_NARROW} FROM parliamentaryconstituency WHERE slug = ?`)
     .bind(slug)
     .first();
   return row ? (row as unknown as ConstituencyRowNarrow) : null;
@@ -153,5 +162,93 @@ export async function getFoodbanksForConstituency(
   return {
     foodbanks: foodbanksResult.results.map((r) => mapFoodbankRow(r as Record<string, unknown>)),
     locations: locationsResult.results.map((r) => coerceBooleans<FoodbankLocationRowNarrow>(r as Record<string, unknown>, LOCATION_BOOLEAN_COLUMNS)),
+  };
+}
+
+// Everything the constituency page (wfbn/constituencies.ts wfbnConstituency)
+// reads, keyed on the SLUG, in ONE session.batch() -- one D1 round trip.
+//
+// December 2026. The page used to wait on D1 three times in a row (four in
+// Welsh, Irish and Gaelic): the constituency and the full list; then its
+// food banks and locations, which needed the constituency's id; then every
+// one of those food banks AND every location's parent, with their latest
+// needs, which needed the ids from the step before; then the needs'
+// translations. Each of those is a round trip, and round trips, not query
+// work, are what an uncached page spends its time on. Every step's input is
+// a function of the slug, so each one is written as a subquery on it and
+// they all go out together.
+//
+// The statements are the page's old ones with the dependent ids replaced
+// by subqueries, so the rows are the same rows:
+//   * the food banks and locations keep their old WHERE and their old,
+//     deliberately unsorted order (frozen bug B3);
+//   * `withNeeds` is getFoodbanksByIds over the same id set -- the
+//     constituency's food banks UNION the locations' parents, which can sit
+//     in other constituencies -- with their latest needs attached the same
+//     way (attachNeeds). It is keyed by id by the caller, never read in
+//     order, so it is returned in whatever order D1 gives;
+//   * the translations are getNeedTranslationsByIds for those food banks'
+//     latest needs, sent only when `language` is not English, as before.
+// An unknown slug makes every subquery NULL, so every list comes back empty
+// and `constituency` null; the caller 404s on that, as it did.
+const CONSTITUENCY_ID_BY_SLUG = "(SELECT id FROM parliamentaryconstituency WHERE slug = ?1)";
+const PAGE_FOODBANK_IDS =
+  `SELECT id FROM foodbank WHERE parliamentary_constituency_id = ${CONSTITUENCY_ID_BY_SLUG} ` +
+  `UNION SELECT foodbank_id FROM foodbanklocation WHERE parliamentary_constituency_id = ${CONSTITUENCY_ID_BY_SLUG}`;
+
+export interface ConstituencyPageRows {
+  constituency: ConstituencyRowNarrow | null;
+  allConstituencies: ConstituencyListRow[];
+  foodbanks: FoodbankRow[];
+  locations: FoodbankLocationRowNarrow[];
+  withNeeds: FoodbankWithLatestNeed[];
+  translations: Map<number, NeedTranslationRow> | null;
+}
+
+export async function getConstituencyPageRows(
+  session: Session,
+  slug: string,
+  language: "en" | "cy" | "ga" | "gd",
+): Promise<ConstituencyPageRows> {
+  const statements = [
+    session.prepare(`SELECT ${CONSTITUENCY_COLUMNS_NARROW} FROM parliamentaryconstituency WHERE slug = ?`).bind(slug),
+    session.prepare(ALL_CONSTITUENCIES_BY_NAME_SQL),
+    session.prepare(`SELECT * FROM foodbank_full WHERE parliamentary_constituency_id = ${CONSTITUENCY_ID_BY_SLUG}`).bind(slug),
+    session
+      .prepare(`SELECT ${LOCATION_COLUMNS_NARROW} FROM foodbanklocation_full WHERE parliamentary_constituency_id = ${CONSTITUENCY_ID_BY_SLUG}`)
+      .bind(slug),
+    session.prepare(`SELECT * FROM foodbank_full WHERE id IN (${PAGE_FOODBANK_IDS})`).bind(slug),
+    session
+      .prepare(`SELECT * FROM foodbankchange_full WHERE id IN (SELECT latest_need_id FROM foodbank WHERE id IN (${PAGE_FOODBANK_IDS}))`)
+      .bind(slug),
+  ];
+  if (language !== "en") {
+    statements.push(
+      session
+        .prepare(
+          "SELECT need_id, change_text, excess_change_text FROM foodbankchangetranslation " +
+            `WHERE language = ?2 AND need_id IN (SELECT latest_need_id FROM foodbank WHERE id IN (${PAGE_FOODBANK_IDS}))`,
+        )
+        .bind(slug, language),
+    );
+  }
+  const results = await session.batch(statements);
+  const rowsOf = (i: number) => results[i]!.results as Record<string, unknown>[];
+  const parents = rowsOf(4).map((r) => mapFoodbankRow(r));
+  return {
+    constituency: (rowsOf(0)[0] as unknown as ConstituencyRowNarrow | undefined) ?? null,
+    allConstituencies: rowsOf(1) as unknown as ConstituencyListRow[],
+    foodbanks: rowsOf(2).map((r) => mapFoodbankRow(r)),
+    locations: rowsOf(3).map((r) => coerceBooleans<FoodbankLocationRowNarrow>(r, LOCATION_BOOLEAN_COLUMNS)),
+    withNeeds: attachNeeds(parents, mapNeedRowsById(rowsOf(5))),
+    translations:
+      language === "en"
+        ? null
+        : new Map(
+            (rowsOf(6) as unknown as Array<{ need_id: number } & NeedTranslationRow>).map((row) => [
+              row.need_id,
+              { change_text: row.change_text, excess_change_text: row.excess_change_text },
+            ]),
+          ),
   };
 }

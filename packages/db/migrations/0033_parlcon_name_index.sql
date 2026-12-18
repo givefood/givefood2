@@ -1,0 +1,20 @@
+-- ==================== 0033_parlcon_name_index.sql =========================
+-- A covering index for the constituency list, read in name order on every
+-- constituency page and on /needs/in/constituencies/ (December 2026). Additive
+-- only: no table, row or existing index changes.
+--
+-- Live D1 query insights, 17 Dec 2026:
+--
+--   getAllConstituenciesOrderedByName   3,122 calls   1,300 rows/call
+--                                       5.3 ms avg, 20.8 ms p95
+--
+-- It was a full table scan plus a sort (`SCAN parliamentaryconstituency |
+-- USE TEMP B-TREE FOR ORDER BY`) over rows whose last column,
+-- boundary_geojson, holds 28 MB across the 650 rows. With every column the
+-- query reads in the index, in the order it wants them, it is an index-only
+-- walk with no sort and no table rows.
+--
+-- Tie order: the old sort kept rows with the same name in rowid order; this
+-- index breaks a tie by slug. No two live constituencies share a name (checked
+-- 18 Dec 2026), so the list is the same.
+CREATE INDEX parlcon_name_idx ON parliamentaryconstituency(name, slug, country, centroid);

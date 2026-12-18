@@ -572,13 +572,17 @@ describe("what the request costs", () => {
   // Rewrite the predicate as a bound parameter, or as `type != 'excess'`, and
   // the page still renders identically while D1 reads every row in
   // foodbankchangeline -- the single largest table in this schema, and D1
-  // meters rows read.
+  // meters rows read. And it NAMES the index (INDEXED BY): live D1 has no
+  // statistics, and without the hint its planner preferred fcl_type_idx plus
+  // a row lookup per line, 648 ms against 205 ms (December 2026).
   it("issues exactly one statement, a read, over exactly one D1 session", async () => {
     const before = (db.prepare("SELECT COUNT(*) AS n FROM foodbankchangeline").get() as { n: number }).n;
 
     await get(PATH);
 
-    expect(prepared).toEqual(["SELECT category, COUNT(*) AS count FROM foodbankchangeline WHERE type = 'need' GROUP BY category ORDER BY count DESC"]);
+    expect(prepared).toEqual([
+      "SELECT category, COUNT(*) AS count FROM foodbankchangeline INDEXED BY fcl_cat_need_idx WHERE type = 'need' GROUP BY category ORDER BY count DESC",
+    ]);
     expect(prepared[0]!).not.toMatch(/\b(INSERT|UPDATE|DELETE|CREATE|DROP|ALTER)\b/i);
     // No bound parameters at all: the whole statement is a fixed string, so
     // there is nothing on this page a query string could reach.

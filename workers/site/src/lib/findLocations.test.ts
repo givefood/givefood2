@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { R_EARTHDISTANCE, R_PYTHON, haversineMeters, miles } from "@givefood/geo";
-import type { CoordinateRow, FoodbankChangeRow, FoodbankLocationRow, FoodbankWithLatestNeed, Session } from "@givefood/db";
+import type { CoordinateRow, FoodbankChangeRow, FoodbankLocationRow, FoodbankWithLatestNeed, LocationCoordinateRow, Session } from "@givefood/db";
 
 // findLocations() is the query behind the /needs/ index page and every
 // /needs/at/<slug>/nearby/ page -- between them the busiest pair of pages
@@ -10,10 +10,11 @@ import type { CoordinateRow, FoodbankChangeRow, FoodbankLocationRow, FoodbankWit
 //
 //   * two candidate scans, ranked as ONE list (PLAN.md §7.5.2), not
 //     Django's two independently-capped querysets;
-//   * a third round trip for the *parent* food bank of every winning
-//     location, because a location row carries no facebook_page and no
-//     latest_need of its own -- Django got those through
-//     `location.foodbank` on a prefetched queryset;
+//   * the *parent* food bank of every winning location, because a
+//     location row carries no facebook_page and no latest_need of its own
+//     -- Django got those through `location.foodbank` on a prefetched
+//     queryset. Read alongside the organisations, since the candidate rows
+//     carry foodbank_id;
 //   * two different decoration shapes behind one result type, so the
 //     template can render either kind of row with one macro.
 //
@@ -26,7 +27,7 @@ import type { CoordinateRow, FoodbankChangeRow, FoodbankLocationRow, FoodbankWit
 
 const db = vi.hoisted(() => ({
   getOpenFoodbankCoordinates: vi.fn(),
-  getOpenLocationCoordinates: vi.fn(),
+  getOpenLocationCoordinatesWithFoodbankId: vi.fn(),
   getFoodbanksByIds: vi.fn(),
   getLocationsByIds: vi.fn(),
 }));
@@ -45,18 +46,21 @@ const LAT = 51.5074;
 const LNG = -0.1278;
 
 const coord = (id: number, latitude: number, longitude: number): CoordinateRow => ({ id, latitude, longitude });
+// A location's candidate row also carries its parent's id: findLocations
+// fetches the parent in the same wave as the location itself.
+const locCoord = (id: number, latitude: number, longitude: number, foodbank_id: number): LocationCoordinateRow => ({ id, latitude, longitude, foodbank_id });
 
 // Real UK coordinates so the distances below are the sort of numbers these
 // pages actually publish, and deliberately interleaved by type: nearest is
 // a LOCATION, then two food banks, then a location. A implementation that
 // ranked the two kinds separately and concatenated them would produce a
 // plausible-looking list and fail every ordering assertion here.
-const BATTERSEA = coord(201, 51.47, -0.17); // ~5 km  -- location, parent food bank 301
+const BATTERSEA = locCoord(201, 51.47, -0.17, 301); // ~5 km  -- location, parent food bank 301
 const CROYDON = coord(101, 51.3762, -0.0982); // ~15 km -- food bank
 const WATFORD = coord(102, 51.6565, -0.3903); // ~25 km -- food bank
-const OXFORD_LOC = coord(202, 51.752, -1.2577); // ~80 km -- location, parent food bank 302
-const CLAPHAM = coord(203, 51.462, -0.138); // ~5 km  -- location, ALSO parent food bank 301
-const CROYDON_OUTREACH = coord(204, 51.38, -0.1); // ~15 km -- location whose parent IS food bank 101
+const OXFORD_LOC = locCoord(202, 51.752, -1.2577, 302); // ~80 km -- location, parent food bank 302
+const CLAPHAM = locCoord(203, 51.462, -0.138, 301); // ~5 km  -- location, ALSO parent food bank 301
+const CROYDON_OUTREACH = locCoord(204, 51.38, -0.1, 101); // ~15 km -- location whose parent IS food bank 101
 
 // `foodbank.id` and `foodbanklocation.id` are separate AUTOINCREMENT
 // sequences, so the two tables' primary keys overlap for almost every
@@ -64,7 +68,7 @@ const CROYDON_OUTREACH = coord(204, 51.38, -0.1); // ~15 km -- location whose pa
 // for legibility, which would hide a port that hydrated both kinds through
 // one id map; these two exist so that at least one test does not.
 const SHARED_ID_FOODBANK = coord(500, 51.45, -0.2); // ~8 km  -- food bank 500
-const SHARED_ID_LOCATION = coord(500, 51.6, -0.15); // ~10 km -- location 500, parent food bank 301
+const SHARED_ID_LOCATION = locCoord(500, 51.6, -0.15, 301); // ~10 km -- location 500, parent food bank 301
 
 const FOODBANK_COORDS = [CROYDON, WATFORD];
 const LOCATION_COORDS = [BATTERSEA, OXFORD_LOC];
@@ -175,7 +179,7 @@ const fetchLocations = (_session: Session, ids: readonly number[]): Promise<Food
 beforeEach(() => {
   vi.clearAllMocks();
   db.getOpenFoodbankCoordinates.mockResolvedValue(FOODBANK_COORDS);
-  db.getOpenLocationCoordinates.mockResolvedValue(LOCATION_COORDS);
+  db.getOpenLocationCoordinatesWithFoodbankId.mockResolvedValue(LOCATION_COORDS);
   db.getFoodbanksByIds.mockImplementation(fetchFoodbanks);
   db.getLocationsByIds.mockImplementation(fetchLocations);
 });
@@ -267,7 +271,7 @@ describe("findLocations ranking", () => {
     // which is also required to be stable. Byte-identical ordering between
     // Django and the Worker depends on that agreement.
     db.getOpenFoodbankCoordinates.mockResolvedValue([coord(101, LAT, LNG)]);
-    db.getOpenLocationCoordinates.mockResolvedValue([coord(201, LAT, LNG)]);
+    db.getOpenLocationCoordinatesWithFoodbankId.mockResolvedValue([locCoord(201, LAT, LNG, 301)]);
     const results = await findLocations(SESSION, LAT, LNG, 2);
     expect(identify(results)).toEqual(["organisation:croydon", "location:battersea-centre"]);
     expect(results.map((r) => r.distance_mi)).toEqual([0, 0]);
@@ -295,13 +299,13 @@ describe("findLocations quantity and skipFirst", () => {
     // is what "ranked as ONE list" actually means on a /needs/ search made
     // from a town whose nearest help is all outreach centres, or all
     // full food banks.
-    db.getOpenLocationCoordinates.mockResolvedValue([BATTERSEA, SHARED_ID_LOCATION]);
+    db.getOpenLocationCoordinatesWithFoodbankId.mockResolvedValue([BATTERSEA, SHARED_ID_LOCATION]);
     expect(identify(await findLocations(SESSION, LAT, LNG, 2))).toEqual([
       "location:battersea-centre",
       "location:shared-id-centre",
     ]);
 
-    db.getOpenLocationCoordinates.mockResolvedValue([OXFORD_LOC]);
+    db.getOpenLocationCoordinatesWithFoodbankId.mockResolvedValue([OXFORD_LOC]);
     expect(identify(await findLocations(SESSION, LAT, LNG, 2))).toEqual([
       "organisation:croydon",
       "organisation:watford",
@@ -355,7 +359,7 @@ describe("findLocations quantity and skipFirst", () => {
     // the test that has to be argued with. Every skip_first=False search is
     // unaffected (§7.5.2's proof), which is why only this test needs the
     // larger candidate set.
-    db.getOpenLocationCoordinates.mockResolvedValue([BATTERSEA, CROYDON_OUTREACH, SHARED_ID_LOCATION]);
+    db.getOpenLocationCoordinatesWithFoodbankId.mockResolvedValue([BATTERSEA, CROYDON_OUTREACH, SHARED_ID_LOCATION]);
     const results = await findLocations(SESSION, LAT, LNG, 2, true);
     expect(identify(results)).toEqual(["location:shared-id-centre", "location:croydon-outreach"]);
   });
@@ -385,7 +389,7 @@ describe("findLocations quantity and skipFirst", () => {
     // candidate set. nearby.ts turns an empty array into null for the
     // template's `{% if nearby %}` guard, so this must be [] and not a throw.
     db.getOpenFoodbankCoordinates.mockResolvedValue([CROYDON]);
-    db.getOpenLocationCoordinates.mockResolvedValue([]);
+    db.getOpenLocationCoordinatesWithFoodbankId.mockResolvedValue([]);
     expect(await findLocations(SESSION, LAT, LNG, 20, true)).toEqual([]);
   });
 });
@@ -395,7 +399,7 @@ describe("findLocations empty and partial candidate sets", () => {
     // Reachable for real during a migration or a bad deploy. The /needs/
     // index page must render an empty results section, not 500.
     db.getOpenFoodbankCoordinates.mockResolvedValue([]);
-    db.getOpenLocationCoordinates.mockResolvedValue([]);
+    db.getOpenLocationCoordinatesWithFoodbankId.mockResolvedValue([]);
     expect(await findLocations(SESSION, LAT, LNG, 20)).toEqual([]);
   });
 
@@ -410,7 +414,7 @@ describe("findLocations empty and partial candidate sets", () => {
   });
 
   it("works when only the food bank scan returns rows", async () => {
-    db.getOpenLocationCoordinates.mockResolvedValue([]);
+    db.getOpenLocationCoordinatesWithFoodbankId.mockResolvedValue([]);
     expect(identify(await findLocations(SESSION, LAT, LNG, 20))).toEqual([
       "organisation:croydon",
       "organisation:watford",
@@ -427,7 +431,7 @@ describe("findLocations empty and partial candidate sets", () => {
     db.getOpenFoodbankCoordinates.mockResolvedValue([
       { id: 101, latitude: null, longitude: null } as unknown as CoordinateRow,
     ]);
-    db.getOpenLocationCoordinates.mockResolvedValue([BATTERSEA]);
+    db.getOpenLocationCoordinatesWithFoodbankId.mockResolvedValue([BATTERSEA]);
     const results = await findLocations(SESSION, LAT, LNG, 2);
     expect(identify(results)).toEqual(["location:battersea-centre", "organisation:croydon"]);
     const stranded = results[1]!;
@@ -461,20 +465,23 @@ describe("findLocations hydration round trips", () => {
     // received the full candidate id lists, every uncached /needs/ request
     // would pull thousands of 40-80 column rows to render twenty.
     await findLocations(SESSION, LAT, LNG, 2);
-    expect(db.getFoodbanksByIds).toHaveBeenNthCalledWith(1, SESSION, [101]);
+    expect(db.getFoodbanksByIds).toHaveBeenCalledWith(SESSION, [101, 301]);
+    expect(db.getFoodbanksByIds).toHaveBeenCalledTimes(1);
     expect(db.getLocationsByIds).toHaveBeenCalledWith(SESSION, [201]);
   });
 
-  it("issues a third read for the parent food bank of every winning location", async () => {
+  it("reads the winning locations' parent food banks in the same read as the organisations", async () => {
     // A foodbanklocation row carries no facebook_page and no latest_need,
     // so the location branch cannot be decorated without its parent. Django
-    // got this free through `Prefetch("foodbank", ...)`; here it is an
-    // explicit extra round trip, and it must be keyed on the WINNING
-    // locations' foodbank_ids, not on anything wider.
+    // got this free through `Prefetch("foodbank", ...)`. It used to be a
+    // third round trip, after the location rows; since December 2026 the
+    // candidate rows carry foodbank_id, so the parents join the
+    // organisations in one getFoodbanksByIds -- organisations first, then
+    // parents, each in rank order. Still keyed on the WINNING locations'
+    // parents, not on anything wider.
     await findLocations(SESSION, LAT, LNG, 4);
-    expect(db.getFoodbanksByIds).toHaveBeenNthCalledWith(1, SESSION, [101, 102]);
-    expect(db.getFoodbanksByIds).toHaveBeenNthCalledWith(2, SESSION, [301, 302]);
-    expect(db.getFoodbanksByIds).toHaveBeenCalledTimes(2);
+    expect(db.getFoodbanksByIds).toHaveBeenCalledWith(SESSION, [101, 102, 301, 302]);
+    expect(db.getFoodbanksByIds).toHaveBeenCalledTimes(1);
   });
 
   it("deduplicates parents, so two locations of one food bank cost one lookup", async () => {
@@ -483,57 +490,56 @@ describe("findLocations hydration round trips", () => {
     // share one parent. Without the Set this would bind the same id twenty
     // times into one IN clause.
     db.getOpenFoodbankCoordinates.mockResolvedValue([]);
-    db.getOpenLocationCoordinates.mockResolvedValue([BATTERSEA, CLAPHAM]);
+    db.getOpenLocationCoordinatesWithFoodbankId.mockResolvedValue([BATTERSEA, CLAPHAM]);
     await findLocations(SESSION, LAT, LNG, 2);
-    expect(db.getFoodbanksByIds).toHaveBeenNthCalledWith(2, SESSION, [301]);
+    expect(db.getFoodbanksByIds).toHaveBeenCalledWith(SESSION, [301]);
+    expect(db.getFoodbanksByIds).toHaveBeenCalledTimes(1);
   });
 
-  it("skips the parent query entirely when no location made the cut", async () => {
-    // The `parentFoodbankIds.length === 0 ? [] : await ...` guard. On a
-    // food-bank-only result set this saves a whole D1 round trip on one of
-    // the two hottest pages, so it is worth a test of its own -- a
-    // refactor to an unconditional call would be invisible in the output.
-    db.getOpenLocationCoordinates.mockResolvedValue([]);
+  it("asks for no parents when no location made the cut", async () => {
+    // A food-bank-only result set: the one read carries the organisations
+    // and nothing else.
+    db.getOpenLocationCoordinatesWithFoodbankId.mockResolvedValue([]);
     await findLocations(SESSION, LAT, LNG, 2);
     expect(db.getFoodbanksByIds).toHaveBeenCalledTimes(1);
+    expect(db.getFoodbanksByIds).toHaveBeenCalledWith(SESSION, [101, 102]);
     expect(db.getLocationsByIds).toHaveBeenCalledWith(SESSION, []);
   });
 
-  it("re-reads a food bank that both won on its own and parents a winning location", async () => {
-    // Current behaviour, documented rather than endorsed: `parentFoodbankIds`
-    // is not subtracted from `organisationIds`, so id 101 is fetched twice
-    // in two separate D1 queries. Harmless for correctness -- the later
-    // entry simply overwrites the earlier one in the id map -- but it is a
-    // redundant round trip on a page that already makes three.
+  it("reads a food bank that both won on its own and parents a winning location once", async () => {
+    // It used to be fetched twice, in two separate D1 queries, because the
+    // parent ids were not known until the location rows came back. Now the
+    // organisation ids and the predicted parent ids go through one Set.
     db.getOpenFoodbankCoordinates.mockResolvedValue([CROYDON]);
-    db.getOpenLocationCoordinates.mockResolvedValue([CROYDON_OUTREACH]);
+    db.getOpenLocationCoordinatesWithFoodbankId.mockResolvedValue([CROYDON_OUTREACH]);
     const results = await findLocations(SESSION, LAT, LNG, 2);
-    expect(db.getFoodbanksByIds).toHaveBeenNthCalledWith(1, SESSION, [101]);
-    expect(db.getFoodbanksByIds).toHaveBeenNthCalledWith(2, SESSION, [101]);
+    expect(db.getFoodbanksByIds).toHaveBeenCalledWith(SESSION, [101]);
+    expect(db.getFoodbanksByIds).toHaveBeenCalledTimes(1);
     expect(identify(results)).toEqual(["location:croydon-outreach", "organisation:croydon"]);
   });
 
-  it("lets the later parent read win in the id map when one food bank is fetched twice", async () => {
-    // The other half of the duplicate-fetch above, and the reason it is
-    // merely wasteful rather than wrong: `new Map([...organisationFoodbanks,
-    // ...parentFoodbanks])` is last-wins, so the organisation branch reads
-    // whatever the SECOND query returned. Two separate D1 reads can
-    // genuinely disagree -- an admin saving a new need between them is all
-    // it takes -- so pin which one the page shows rather than assuming the
-    // question never comes up. Reversing the spread would flip this.
-    db.getOpenFoodbankCoordinates.mockResolvedValue([CROYDON]);
-    db.getOpenLocationCoordinates.mockResolvedValue([CROYDON_OUTREACH]);
-    db.getFoodbanksByIds
-      .mockImplementationOnce(fetchFoodbanks)
-      .mockImplementationOnce((session: Session, ids: readonly number[]) =>
-        fetchFoodbanks(session, ids).then((rows) =>
-          rows.map((row) => ({ ...row, name: "Croydon (second read)", latestNeed: need(9999, "Second read") })),
-        ),
-      );
-    const results = await findLocations(SESSION, LAT, LNG, 2);
-    const organisation = results.find((r) => r.type === "organisation")!;
-    expect(organisation.name).toBe("Croydon (second read)");
-    expect(organisation.latest_need_id).toBe(9999);
+  it("takes the parent from the location ROW, fetching it late when the candidate list guessed wrong", async () => {
+    // The candidate list is memoised for up to five minutes (packages/db
+    // memo.ts), so a location an admin has just moved to another food bank
+    // can still carry its old foodbank_id there. The row is the authority:
+    // the page must show the new parent, and the one extra read that takes
+    // happens only in that window. Here the list says Croydon Outreach
+    // belongs to 101 and its row says 301.
+    db.getOpenFoodbankCoordinates.mockResolvedValue([]);
+    db.getOpenLocationCoordinatesWithFoodbankId.mockResolvedValue([CROYDON_OUTREACH]);
+    db.getLocationsByIds.mockResolvedValue([{ ...LOCATIONS.get(204)!, foodbank_id: 301 }]);
+    const [result] = await findLocations(SESSION, LAT, LNG, 1);
+    expect(db.getFoodbanksByIds).toHaveBeenNthCalledWith(1, SESSION, [101]);
+    expect(db.getFoodbanksByIds).toHaveBeenNthCalledWith(2, SESSION, [301]);
+    expect(db.getFoodbanksByIds).toHaveBeenCalledTimes(2);
+    expect(result!.facebook_page).toBe("https://facebook.com/wandsworthfoodbank");
+    expect(result!.latest_need_id).toBe(9301);
+  });
+
+  it("makes no late read when every winning location's parent was predicted", async () => {
+    // The ordinary case: the late read is a fallback, never a second wave.
+    await findLocations(SESSION, LAT, LNG, 4);
+    expect(db.getFoodbanksByIds).toHaveBeenCalledTimes(1);
   });
 
   it("hydrates a food bank and a location that share an id from their own tables", async () => {
@@ -544,9 +550,9 @@ describe("findLocations hydration round trips", () => {
     // name. Nothing else in this file exercises it, because every other
     // fixture uses conveniently disjoint id ranges.
     db.getOpenFoodbankCoordinates.mockResolvedValue([SHARED_ID_FOODBANK]);
-    db.getOpenLocationCoordinates.mockResolvedValue([SHARED_ID_LOCATION]);
+    db.getOpenLocationCoordinatesWithFoodbankId.mockResolvedValue([SHARED_ID_LOCATION]);
     const results = await findLocations(SESSION, LAT, LNG, 2);
-    expect(db.getFoodbanksByIds).toHaveBeenNthCalledWith(1, SESSION, [500]);
+    expect(db.getFoodbanksByIds).toHaveBeenCalledWith(SESSION, [500, 301]);
     expect(db.getLocationsByIds).toHaveBeenCalledWith(SESSION, [500]);
     expect(identify(results)).toEqual(["organisation:shared-id-food-bank", "location:shared-id-centre"]);
     expect(results[0]!.name).toBe("Shared Id Food Bank");
@@ -572,7 +578,7 @@ describe("findLocations hydration round trips", () => {
         }, 0),
       );
     });
-    db.getOpenLocationCoordinates.mockImplementation(() => {
+    db.getOpenLocationCoordinatesWithFoodbankId.mockImplementation(() => {
       trace.push("locations:issued");
       return Promise.resolve(LOCATION_COORDS).then((rows) => {
         trace.push("locations:settled");
@@ -583,14 +589,12 @@ describe("findLocations hydration round trips", () => {
     expect(trace).toEqual(["foodbanks:issued", "locations:issued", "locations:settled", "foodbanks:settled"]);
   });
 
-  it("issues the two hydration reads concurrently, and the parent read only after them", async () => {
+  it("issues the two hydration reads concurrently, parents included, and nothing after them", async () => {
     // Same reasoning as the scan test above, for the second wave: the
     // winners' full rows are read in one Promise.all, so a page showing ten
     // food banks and ten locations pays one round trip, not two. The parent
-    // read genuinely cannot join that wave -- it is keyed on foodbank_ids
-    // that only exist once the location rows are back -- so this also pins
-    // the shape as "two waves, three reads", which is what the /needs/
-    // latency budget in PLAN.md assumes.
+    // read used to be a third read after this wave; it is part of it now,
+    // because the candidate rows carry foodbank_id.
     const trace: string[] = [];
     db.getFoodbanksByIds.mockImplementation((session: Session, ids: readonly number[]) => {
       const label = `foodbanks[${ids.join(",")}]`;
@@ -614,12 +618,10 @@ describe("findLocations hydration round trips", () => {
     });
     await findLocations(SESSION, LAT, LNG, 4);
     expect(trace).toEqual([
-      "foodbanks[101,102]:issued",
+      "foodbanks[101,102,301,302]:issued",
       "locations:issued",
       "locations:settled",
-      "foodbanks[101,102]:settled",
-      "foodbanks[301,302]:issued",
-      "foodbanks[301,302]:settled",
+      "foodbanks[101,102,301,302]:settled",
     ]);
   });
 
@@ -629,7 +631,7 @@ describe("findLocations hydration round trips", () => {
     // A read that reached for the raw binding instead could serve a stale
     // replica -- e.g. a food bank edited in the admin a second earlier.
     await findLocations(SESSION, LAT, LNG, 4);
-    for (const mock of [db.getOpenFoodbankCoordinates, db.getOpenLocationCoordinates, db.getFoodbanksByIds, db.getLocationsByIds]) {
+    for (const mock of [db.getOpenFoodbankCoordinates, db.getOpenLocationCoordinatesWithFoodbankId, db.getFoodbanksByIds, db.getLocationsByIds]) {
       expect(mock).toHaveBeenCalled();
       for (const call of mock.mock.calls) expect(call[0]).toBe(SESSION);
     }
@@ -642,7 +644,7 @@ describe("findLocations organisation decoration", () => {
     // `foodbank.foodbank_slug = foodbank.slug`. The template renders both
     // kinds of row through the same markup, so an organisation has to
     // answer to the location field names too.
-    db.getOpenLocationCoordinates.mockResolvedValue([]);
+    db.getOpenLocationCoordinatesWithFoodbankId.mockResolvedValue([]);
     const [croydon] = await findLocations(SESSION, LAT, LNG, 1);
     expect(croydon!.name).toBe("Croydon");
     expect(croydon!.foodbank_name).toBe("Croydon");
@@ -656,7 +658,7 @@ describe("findLocations organisation decoration", () => {
     // in the LOCATION loop. A food bank is its own parent, so its columns
     // go out verbatim -- including a null phone_number, which the template
     // is expected to hide rather than receive a substitute for.
-    db.getOpenLocationCoordinates.mockResolvedValue([]);
+    db.getOpenLocationCoordinatesWithFoodbankId.mockResolvedValue([]);
     const [croydon, watford] = await findLocations(SESSION, LAT, LNG, 2);
     expect(croydon!.phone_number).toBe("020 1111 1111");
     expect(croydon!.contact_email).toBe("croydon@example.org");
@@ -666,7 +668,7 @@ describe("findLocations organisation decoration", () => {
   });
 
   it("reads the latest need off the food bank row itself", async () => {
-    db.getOpenLocationCoordinates.mockResolvedValue([]);
+    db.getOpenLocationCoordinatesWithFoodbankId.mockResolvedValue([]);
     const [croydon] = await findLocations(SESSION, LAT, LNG, 1);
     expect(croydon!.latest_need_change_text).toBe("Tinned soup\nPasta");
     expect(croydon!.latest_need_id).toBe(9101);
@@ -780,7 +782,7 @@ describe("findLocations: a null latest_need, and missing rows", () => {
   // The state is ordinary, not exotic: the admin creates it by adding a food
   // bank before its first need, or by unpublishing its only published one.
   it("returns a blank need for a winning food bank that has none", async () => {
-    db.getOpenLocationCoordinates.mockResolvedValue([]);
+    db.getOpenLocationCoordinatesWithFoodbankId.mockResolvedValue([]);
     db.getFoodbanksByIds.mockImplementation((session: Session, ids: readonly number[]) =>
       fetchFoodbanks(session, ids).then((rows) => rows.map((row) => ({ ...row, latestNeed: null }))),
     );
@@ -804,7 +806,7 @@ describe("findLocations: a null latest_need, and missing rows", () => {
     // whole page with it -- all twenty results, the donation-points tab and
     // the by-item tab. A fixture where every row lacks a need cannot tell
     // "degrades that row" from "degrades everything", so exactly one does.
-    db.getOpenLocationCoordinates.mockResolvedValue([]);
+    db.getOpenLocationCoordinatesWithFoodbankId.mockResolvedValue([]);
     db.getFoodbanksByIds.mockImplementation((session: Session, ids: readonly number[]) =>
       fetchFoodbanks(session, ids).then((rows) => rows.map((row, i) => (i === 0 ? { ...row, latestNeed: null } : row))),
     );
@@ -852,7 +854,7 @@ describe("findLocations: a null latest_need, and missing rows", () => {
   // hydrates. Only DELETION shortens the result -- foodbankAdmin.ts:29 for a
   // food bank, locationsAdmin.ts:288 for a location.
   it("drops a ranked food bank that vanished between the scan and the hydration read", async () => {
-    db.getOpenLocationCoordinates.mockResolvedValue([]);
+    db.getOpenLocationCoordinatesWithFoodbankId.mockResolvedValue([]);
     db.getFoodbanksByIds.mockResolvedValue([]);
     await expect(findLocations(SESSION, LAT, LNG, 1)).resolves.toEqual([]);
   });

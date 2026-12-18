@@ -175,7 +175,7 @@ export async function getNeedsByFoodbankIds(session: Session, foodbankIds: reado
   return mapNeedRowsById(result.results);
 }
 
-function mapNeedRowsById(rows: readonly unknown[]): Map<number, FoodbankChangeRow> {
+export function mapNeedRowsById(rows: readonly unknown[]): Map<number, FoodbankChangeRow> {
   const mapped = rows.map((r) => mapNeedRow(r as Record<string, unknown>));
   return new Map(mapped.map((row) => [row.id, row]));
 }

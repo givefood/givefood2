@@ -1,4 +1,5 @@
 import { coerceBooleans, queryCoordinates, sortByName, type CoordinateRow, type Session } from "./types";
+import { memoised } from "./memo";
 
 // Exported so other narrow, boundary_geojson-excluding row shapes (e.g.
 // constituencies.ts's getFoodbanksForConstituency) can coerce the same
@@ -362,11 +363,17 @@ export interface LocationCoordinateRow extends CoordinateRow {
   foodbank_id: number;
 }
 
+//
+// Memoised like queryCoordinates (memo.ts): findLocations.ts now ranks
+// from this list too, because carrying foodbank_id lets it fetch a winning
+// location's parent food bank in the same wave as the location itself.
 export async function getOpenLocationCoordinatesWithFoodbankId(session: Session): Promise<LocationCoordinateRow[]> {
-  const result = await session
-    .prepare("SELECT id, latitude, longitude, foodbank_id FROM foodbanklocation")
-    .all();
-  return result.results as unknown as LocationCoordinateRow[];
+  return memoised("coordinates:locations-with-foodbank-id", async () => {
+    const result = await session
+      .prepare("SELECT id, latitude, longitude, foodbank_id FROM foodbanklocation")
+      .all();
+    return result.results as unknown as LocationCoordinateRow[];
+  });
 }
 
 // Foodbank.has_service_area() -- a live count, not a cached field (the

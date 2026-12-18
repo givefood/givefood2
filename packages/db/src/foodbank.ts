@@ -1,4 +1,5 @@
 import { coerceBooleans, mapCoordinateRows, queryCoordinates, type CoordinateRow, type Session } from "./types";
+import { memoised } from "./memo";
 import { normalizeUuid } from "./uuid";
 import { getNeedsByIds, getNeedsByFoodbankIds, mapNeedRow, type FoodbankChangeRow } from "./needs";
 
@@ -452,7 +453,7 @@ function orderFoodbankRows(rows: readonly unknown[], ids: readonly number[]): Fo
   return ids.map((id) => byId.get(id)).filter((row): row is FoodbankRow => row !== undefined);
 }
 
-function attachNeeds(ordered: readonly FoodbankRow[], needsById: Map<number, FoodbankChangeRow>): FoodbankWithLatestNeed[] {
+export function attachNeeds(ordered: readonly FoodbankRow[], needsById: Map<number, FoodbankChangeRow>): FoodbankWithLatestNeed[] {
   return ordered.map((row) => ({
     ...row,
     latestNeed: row.latest_need_id === null ? null : (needsById.get(row.latest_need_id) ?? null),
@@ -567,6 +568,35 @@ export async function getFoodbankIdByUuid(session: Session, uuid: string): Promi
 export async function getFoodbankIdBySlug(session: Session, slug: string): Promise<number | null> {
   const row = await session.prepare("SELECT id FROM foodbank WHERE slug = ?").bind(slug).first<{ id: number }>();
   return row ? row.id : null;
+}
+
+// The hit beacon's lookup, without a D1 round trip on a warm isolate
+// (December 2026). The beacon fires on every food bank page view and is the
+// busiest route in the Worker; its median was 71 ms, nearly all of it this
+// lookup, made only so an unknown slug can 404 as Django's did.
+//
+// Every food bank's slug->id is memoised per isolate (memo.ts: 1,044 rows,
+// about 13 kB of slugs, re-read every 5 minutes). A slug in the map is
+// answered from it. A slug NOT in the map is asked of D1 exactly as before,
+// so a food bank added inside the TTL is still counted, and an unknown slug
+// still 404s -- at the old cost, which only junk traffic pays.
+//
+// The one thing the memo changes: a food bank deleted inside the TTL is
+// still answered with its id for up to 5 minutes. Its hits go to Analytics
+// Engine and are dropped by the hourly rollup, whose INSERT joins on
+// foodbank.slug (workers/jobs hitRollup), so nothing is ever counted
+// against a food bank that does not exist.
+//
+// Map.get is an exact, case-sensitive match, the same as the column's
+// BINARY collation, so "Salisbury" misses the map, goes to D1 and 404s.
+export async function getFoodbankIdBySlugMemoised(session: Session, slug: string): Promise<number | null> {
+  const ids = await memoised("foodbank-id-by-slug", async () => {
+    const result = await session.prepare("SELECT id, slug FROM foodbank").all<{ id: number; slug: string }>();
+    return new Map(result.results.map((row) => [row.slug, row.id]));
+  });
+  const id = ids.get(slug);
+  if (id !== undefined) return id;
+  return getFoodbankIdBySlug(session, slug);
 }
 
 // `ParliamentaryConstituency.foodbank_obj()` -- the food-bank half of
