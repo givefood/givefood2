@@ -57,7 +57,7 @@ import type { AppEnv } from "../../types";
 // checks swapped; an empty excess stored as "" instead of NULL; the slug's
 // trim() removed; the missing-food-bank guard reverted to Django's throw, and
 // its GET half silenced; the CSRF check removed; the error re-render handed a
-// blank form (issue #12's own shape, killed by five tests); the datalist
+// blank form (issue #12's own shape, killed by five tests); the dropdown
 // emptied; `published` pinned false;
 // show_preview pinned true. TWO of those survived an earlier draft and are why
 // two tests below look the way they do -- see "shows no preview on a refused
@@ -405,11 +405,13 @@ function errorBanner(html: string): string | null {
   return match ? decode(match[1]!.trim()) : null;
 }
 
-// What is actually IN the food bank box, not what the handler passed to the
-// template -- need_new.njk:66 puts `value` before the remaining attributes.
+// What is actually SELECTED in the food bank dropdown, not what the handler
+// passed to the template. "" is the "(none)" option.
 function slugField(html: string): string | null {
-  const match = html.match(/id="id_foodbank"[^>]*value="([^"]*)"/);
-  return match ? decode(match[1]!) : null;
+  const block = html.match(/<select id="id_foodbank"[^>]*>([\s\S]*?)<\/select>/);
+  if (!block) return null;
+  const selected = block[1]!.match(/<option value="([^"]*)" selected>/);
+  return selected ? decode(selected[1]!) : "";
 }
 
 // A <textarea>'s value is its BODY, not an attribute, which is the one place a
@@ -429,13 +431,13 @@ function csrfField(html: string): string | null {
   return match ? match[1]! : null;
 }
 
-// The datalist need_new.njk:67-71 renders, in render order -- so this is the
-// assertion for BOTH which food banks the operator can pick by name and what
-// order they are offered in.
-function datalist(html: string): Array<[string, string]> {
-  const block = html.match(/<datalist id="foodbank_slugs">([\s\S]*?)<\/datalist>/);
+// The food bank options need_new.njk renders after "(none)", in render
+// order -- so this is the assertion for BOTH which food banks the operator can
+// pick by name and what order they are offered in.
+function foodbankOptions(html: string): Array<[string, string]> {
+  const block = html.match(/<select id="id_foodbank"[^>]*>([\s\S]*?)<\/select>/);
   if (!block) return [];
-  return [...block[1]!.matchAll(/<option value="([^"]*)">([^<]*)<\/option>/g)].map((m) => [decode(m[1]!), decode(m[2]!)]);
+  return [...block[1]!.matchAll(/<option value="([^"]+)"(?: selected)?>([^<]*)<\/option>/g)].map((m) => [decode(m[1]!), decode(m[2]!)]);
 }
 
 function hasPreview(html: string): boolean {
@@ -479,10 +481,8 @@ describe("adminNeedNew on GET", () => {
     expect(html).toContain('<a class="navbar-item is-active" href="/admin/needs/">Needs</a>');
   });
 
-  // The datalist IS the port's replacement for Django's name-based <select>
-  // (forms.py:232's ModelChoiceField). Losing it would leave a bare slug box
-  // and an operator who has a NAME on the phone and not a slug -- which is the
-  // whole reason the module comment says it was added back.
+  // The dropdown is Django's name-based <select> (forms.py:232's
+  // ModelChoiceField): the operator has a NAME on the phone, not a slug.
   //
   // THE ORDER IS THE TEST. The ids are deliberately not in name order, so
   // three plausible implementations give three different answers: an
@@ -496,7 +496,7 @@ describe("adminNeedNew on GET", () => {
     seedFoodbank(WESTBURY);
     seedFoodbank({ id: 5, name: "bath Foodbank", slug: "bath" });
 
-    const options = datalist((await get("/admin/need/new/")).html);
+    const options = foodbankOptions((await get("/admin/need/new/")).html);
 
     expect(options).toEqual([
       ["bath", "bath Foodbank"],
@@ -549,9 +549,9 @@ describe("adminNeedNew on GET", () => {
 
     expect(res.status).toBe(200);
     expect(errorBanner(html)).toBe('No food bank with slug "nosuchbank"');
-    // The typo stays in the box so it can be corrected, rather than being
-    // blanked and retyped from memory.
-    expect(slugField(html)).toBe("nosuchbank");
+    // No option matches, so the dropdown falls back to "(none)" and the
+    // banner is what names the bad slug.
+    expect(slugField(html)).toBe("");
     expect(hasPreview(html)).toBe(false);
   });
 
@@ -1104,7 +1104,7 @@ describe("adminNeedNew refusing a save", () => {
     expect(errorBanner(html)).toBe('No food bank with slug "salisbry"');
     expect(needRows()).toEqual([]);
 
-    expect(slugField(html)).toBe("salisbry");
+    expect(slugField(html)).toBe("");
     expect(textarea(html, "id_change_text")).toBe(SHOPPING_LIST);
     expect(textarea(html, "id_excess_change_text")).toBe(EXCESS_LIST);
     // The checkbox is a value too, and the one most easily lost: it re-renders
@@ -1132,7 +1132,7 @@ describe("adminNeedNew refusing a save", () => {
 
   // A refused page has to be RE-SUBMITTABLE, which is a different claim from
   // "the values are still there": without a CSRF token the next press of Submit
-  // is a 403, and without the datalist the operator has lost the only way to
+  // is a 403, and without the dropdown the operator has lost the only way to
   // find a food bank by name -- which is precisely what a mistyped slug means
   // they need. needNew.ts:66 fetches the options inside renderForm rather than
   // at each call site for exactly this reason.
@@ -1143,7 +1143,7 @@ describe("adminNeedNew refusing a save", () => {
 
     expect(csrfField(html)).toBe(CSRF_RAW);
     expect(html).toContain("Submit");
-    expect(datalist(html)).toEqual([
+    expect(foodbankOptions(html)).toEqual([
       ["salisbury", "Salisbury Foodbank"],
       ["westbury", "Westbury Foodbank"],
     ]);
@@ -1176,7 +1176,7 @@ describe("adminNeedNew refusing a save", () => {
   // Slug matching is byte-exact -- getFoodbankBySlug is a plain `WHERE slug =
   // ?` and SQLite's default collation is BINARY -- so the capitalised form a
   // human would type is NOT found. Pinned rather than "helpfully" lower-cased
-  // here, because the datalist exists to stop this happening and because a
+  // here, because the dropdown exists to stop this happening and because a
   // lookup that normalised its input would diverge from every other slug read
   // in the port. What matters is that it is a banner and not a 500.
   it("does not resolve a capitalised slug, and says so instead of 500ing", async () => {
