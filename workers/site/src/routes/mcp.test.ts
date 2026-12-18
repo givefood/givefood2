@@ -620,6 +620,7 @@ describe("routing", () => {
       "find_donation_points",
       "get_food_bank",
       "get_most_requested_items",
+      "get_need_changes",
     ]);
   });
 
@@ -715,7 +716,7 @@ describe("a legacy (2025-06-18) client session, end to end", () => {
 
     const list = await postRpc("/mcp", { jsonrpc: "2.0", id: 2, method: "tools/list" }, h);
     const tools = ((await list.json()) as any).result.tools as Array<Record<string, any>>;
-    expect(tools).toHaveLength(4);
+    expect(tools).toHaveLength(5);
     expect(tools.map((t) => t.name)).toEqual(MCP_TOOLS.map((t) => t.name));
     // The item enum IS the website's dropdown; a hand-copied list drifts.
     expect(tools[0]!.inputSchema.properties.item.enum).toEqual([...ITEM_CATEGORIES]);
@@ -732,6 +733,8 @@ describe("a legacy (2025-06-18) client session, end to end", () => {
     expect(fb.data.slug).toBe("lambeth");
     const most = await ok("get_most_requested_items", {});
     expect(most.data.items.length).toBeGreaterThan(0);
+    const changes = await ok("get_need_changes", { since: "2026-11-30" });
+    expect(changes.data.changes.length).toBeGreaterThan(0);
     // The text block is the same JSON as structuredContent (lib/mcp.ts).
     expect(JSON.parse(fb.message)).toEqual(fb.data);
   });
@@ -2123,5 +2126,248 @@ describe("counting tool calls on fivebar", () => {
     await post({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "no_such_tool" } });
     await app.fetch(new Request(`${ORIGIN}/mcp`, { headers: CALLER }), e, ctx);
     expect(pending).toEqual([]);
+  });
+});
+
+// ===========================================================================
+// get_need_changes: POLLING
+// ===========================================================================
+
+describe("get_need_changes", () => {
+  // Every seeded published need was found AND last modified at NEED_CREATED
+  // (2026-12-01 09:00), so a since before that sees every food bank with a
+  // published latest need, in id order (the tie-break).
+  const WITH_NEEDS = ["lambeth", "nothingfb", "unknownfb", "facebookfb", "newham-north", "stalbans", "glasgow-ne", "truro"];
+  const AT_SEED = "2026-12-01T09:00:00.000000Z";
+
+  const slugs = (r: ToolCall) => (r.data.changes as Array<Record<string, any>>).map((c) => c.food_bank);
+
+  // A new list published for a food bank: a new need row, latest_need_id
+  // moved to it, and the food bank's modified stamped -- what
+  // setNeedPublished + recomputeFoodbankNeedFields leave behind.
+  function publish(foodbankId: number, needId: number, text: string, created: string, modified: string): void {
+    seedNeed(needId, foodbankId, text, { created, modified });
+    db.prepare("UPDATE foodbank SET latest_need_id = ?, last_need = ?, modified = ? WHERE id = ?").run(needId, created, modified, foodbankId);
+  }
+
+  it("a since before every list lists each food bank with a published list once, oldest change first", async () => {
+    const r = await ok("get_need_changes", { since: "2026-11-30" });
+    expect(slugs(r)).toEqual(WITH_NEEDS);
+    expect(r.data.since).toBe("2026-11-30T00:00:00.000000Z");
+    expect(r.data.checked_at).toBe(NOW.toISOString());
+    expect(r.data.more).toBe(false);
+    expect(r.data.next_since).toBe(AT_SEED);
+    expect(r.data.attribution).toContain("Give Food");
+    // No near, no food_banks: neither is echoed.
+    expect(r.data).not.toHaveProperty("near");
+    expect(r.data).not.toHaveProperty("food_banks");
+  });
+
+  it("each change is the food bank's list as get_food_bank gives it, with an allowlisted shape", async () => {
+    const r = await ok("get_need_changes", { since: "2026-11-30" });
+    const lambeth = r.data.changes[0];
+    const fb = await ok("get_food_bank", { food_bank: "lambeth" });
+    expect(lambeth).toEqual({
+      food_bank: "lambeth",
+      name: fb.data.name,
+      changed: AT_SEED,
+      // API 2's dashed form of the need's id.
+      need_id: "n0000000-0000-0000-0000-000000000101",
+      needs: fb.data.needs,
+      shopping_list_url: fb.data.shopping_list_url,
+      url: `${ORIGIN}/needs/at/lambeth/`,
+    });
+  });
+
+  it("polls: next_since picks up only what changed after it, then nothing", async () => {
+    const first = await ok("get_need_changes", { since: "2026-11-30" });
+    publish(1, 150, "Rice\nTinned Fish", "2026-12-23 09:20:00.000000", "2026-12-23 09:30:00.123456");
+
+    const second = await ok("get_need_changes", { since: first.data.next_since });
+    expect(slugs(second)).toEqual(["lambeth"]);
+    expect(second.data.changes[0].needs).toEqual({ status: "listed", needed: ["Rice", "Tinned Fish"], not_needed: [], found: "2026-12-23" });
+    expect(second.data.changes[0].changed).toBe("2026-12-23T09:30:00.123456Z");
+    expect(second.data.next_since).toBe("2026-12-23T09:30:00.123456Z");
+
+    const third = await ok("get_need_changes", { since: second.data.next_since });
+    expect(third.data.changes).toEqual([]);
+    expect(third.data.next_since).toBe(second.data.next_since);
+  });
+
+  // The point of reading modified: a list found before the last poll but
+  // published after it must still turn up.
+  it("a list found before since but published after it is a change", async () => {
+    publish(18, 150, "Soup", "2026-12-20 08:00:00.000000", "2026-12-23 09:00:00.000000");
+    const r = await ok("get_need_changes", { since: "2026-12-22T00:00:00Z" });
+    expect(slugs(r)).toEqual(["truro"]);
+    expect(r.data.changes[0].needs.found).toBe("2026-12-20");
+  });
+
+  // lambeth's newer need (102) is unpublished; latest_need_id still points
+  // at 101, so it is no change, and its PRIVATE text never appears.
+  it("an unpublished need is no change", async () => {
+    db.prepare("UPDATE foodbankchange SET modified = ? WHERE id = 102").run("2026-12-23 09:00:00.000000");
+    const r = await ok("get_need_changes", { since: "2026-12-10" });
+    expect(r.data.changes).toEqual([]);
+    expect(r.text).not.toContain("PRIVATE");
+  });
+
+  // next_since never runs ahead of what the read could see: with nothing
+  // changed it is since itself, not now, unless a food bank edit the read
+  // saw is later.
+  it("next_since is the newest write the read saw, never the clock", async () => {
+    const quiet = await ok("get_need_changes", { since: "2026-12-22" });
+    expect(quiet.data.next_since).toBe("2026-12-22T00:00:00.000000Z");
+    db.prepare("UPDATE foodbank SET modified = ? WHERE id = 2").run("2026-12-22 12:00:00.000000");
+    const edited = await ok("get_need_changes", { since: "2026-12-22" });
+    expect(edited.data.changes).toEqual([]);
+    expect(edited.data.next_since).toBe("2026-12-22T12:00:00.000000Z");
+  });
+
+  it("with near, next_since still counts changes elsewhere, so they are not read again", async () => {
+    publish(18, 150, "Soup", "2026-12-23 09:00:00.000000", "2026-12-23 09:00:00.000000");
+    const r = await ok("get_need_changes", { since: "2026-12-22", near: "SE1 7PB" });
+    expect(r.data.changes).toEqual([]);
+    expect(r.data.next_since).toBe("2026-12-23T09:00:00.000000Z");
+  });
+
+  describe("limit and more", () => {
+    beforeEach(() => {
+      // Distinct times, in an order that isn't id order.
+      const times: Record<number, string> = {
+        101: "2026-12-02 10:00:00.000000",
+        103: "2026-12-02 09:00:00.000000",
+        104: "2026-12-02 11:00:00.000000",
+        105: "2026-12-02 12:00:00.000000",
+      };
+      for (const [id, t] of Object.entries(times)) db.prepare("UPDATE foodbankchange SET modified = ? WHERE id = ?").run(t, Number(id));
+    });
+
+    it("pages oldest first, and next_since carries on where the page stopped", async () => {
+      const page1 = await ok("get_need_changes", { since: "2026-12-02", limit: 2 });
+      expect(slugs(page1)).toEqual(["nothingfb", "lambeth"]);
+      expect(page1.data.more).toBe(true);
+      expect(page1.data.next_since).toBe("2026-12-02T10:00:00.000000Z");
+      const page2 = await ok("get_need_changes", { since: page1.data.next_since, limit: 2 });
+      expect(slugs(page2)).toEqual(["unknownfb", "facebookfb"]);
+      expect(page2.data.more).toBe(false);
+      expect(page2.data.next_since).toBe("2026-12-02T12:00:00.000000Z");
+    });
+
+    it("never ends a page between two changes at the same instant", async () => {
+      db.prepare("UPDATE foodbankchange SET modified = ? WHERE id = 104").run("2026-12-02 10:00:00.000000");
+      // nothingfb 09:00, then lambeth and unknownfb both 10:00: a limit of 2
+      // would split them, so the page stops after nothingfb.
+      const page1 = await ok("get_need_changes", { since: "2026-12-02", limit: 2 });
+      expect(slugs(page1)).toEqual(["nothingfb"]);
+      expect(page1.data.more).toBe(true);
+      const page2 = await ok("get_need_changes", { since: page1.data.next_since, limit: 2 });
+      expect(slugs(page2)).toEqual(["lambeth", "unknownfb"]);
+      expect(page2.data.more).toBe(true);
+      const page3 = await ok("get_need_changes", { since: page2.data.next_since, limit: 2 });
+      expect(slugs(page3)).toEqual(["facebookfb"]);
+      expect(page3.data.more).toBe(false);
+    });
+
+    it("a page that is all one instant takes all of it rather than none", async () => {
+      const r = await ok("get_need_changes", { since: "2026-11-30", limit: 1 });
+      // The eight seeded at NEED_CREATED, less the four moved to the 2nd,
+      // all share one instant.
+      expect(slugs(r)).toEqual(["newham-north", "stalbans", "glasgow-ne", "truro"]);
+      expect(r.data.more).toBe(true);
+      expect(r.data.next_since).toBe(AT_SEED);
+    });
+  });
+
+  describe("near", () => {
+    it("keeps food banks within within_miles, with their distance", async () => {
+      const r = await ok("get_need_changes", { since: "2026-11-30", near: "SE1 7PB" });
+      expect(slugs(r)).toEqual(["lambeth", "nothingfb", "unknownfb", "facebookfb", "newham-north"]);
+      expect(r.data.within_miles).toBe(10);
+      expect(r.data.near.matched).toBe("SE1 7PB");
+      for (const c of r.data.changes) expect(c.distance_miles).toBeLessThanOrEqual(10);
+      const tight = await ok("get_need_changes", { since: "2026-11-30", near: "SE1 7PB", within_miles: 2 });
+      expect(slugs(tight)).not.toContain("newham-north");
+      expect(tight.data.within_miles).toBe(2);
+    });
+
+    it("counts a food bank whose centre is near even when its address is not", async () => {
+      seedLocation(3000, 9, "stalbans-se1", "St Albans SE1 Centre", SE17PB.lat, SE17PB.lng);
+      const r = await ok("get_need_changes", { since: "2026-11-30", near: "SE1 7PB" });
+      const stalbans = r.data.changes.find((c: any) => c.food_bank === "stalbans");
+      expect(stalbans.distance_miles).toBe(0);
+    });
+
+    it("within_miles is clamped to 1-50", async () => {
+      expect((await ok("get_need_changes", { since: "2026-11-30", near: "SE1 7PB", within_miles: 500 })).data.within_miles).toBe(50);
+      expect((await ok("get_need_changes", { since: "2026-11-30", near: "SE1 7PB", within_miles: 0 })).data.within_miles).toBe(1);
+    });
+  });
+
+  describe("food_banks", () => {
+    it("keeps only those food banks, following old slugs", async () => {
+      const r = await ok("get_need_changes", { since: "2026-11-30", food_banks: ["lambeth-old", "truro", "southwark"] });
+      expect(r.data.food_banks).toEqual(["lambeth", "truro", "southwark"]);
+      expect(slugs(r)).toEqual(["lambeth", "truro"]);
+    });
+
+    it("accepts links and a comma-separated string", async () => {
+      const r = await ok("get_need_changes", { since: "2026-11-30", food_banks: "https://www.givefood.org.uk/needs/at/truro/, lambeth" });
+      expect(slugs(r)).toEqual(["lambeth", "truro"]);
+    });
+
+    it("an unknown slug is an error naming it, not a quiet empty poll", async () => {
+      const r = await call("get_need_changes", { since: "2026-11-30", food_banks: ["lambeth", "lambth"] });
+      expect(r.isError).toBe(true);
+      expect(r.message).toContain('"lambth"');
+    });
+
+    it("more than 20 is an error", async () => {
+      const many = Array.from({ length: 21 }, (_, i) => `fb-${i}`);
+      const r = await call("get_need_changes", { since: "2026-11-30", food_banks: many });
+      expect(r.isError).toBe(true);
+      expect(r.message).toContain("20");
+    });
+
+    it("near and food_banks together is an error", async () => {
+      const r = await call("get_need_changes", { since: "2026-11-30", near: "SE1 7PB", food_banks: ["lambeth"] });
+      expect(r.isError).toBe(true);
+    });
+  });
+
+  describe("since", () => {
+    it.each([
+      // An offset is honoured: 10:00 at +01:00 is the seeded instant itself,
+      // which is not after it.
+      ["2026-12-01T10:00:00+01:00", 0],
+      ["2026-12-01T09:59:59.999999+01:00", WITH_NEEDS.length],
+      ["2026-12-01T09:00:00Z", 0],
+      ["2026-12-01 08:59:59.999999", WITH_NEEDS.length],
+      ["2026-12-01T08:59", WITH_NEEDS.length],
+    ])("%s", async (since, count) => {
+      expect((await ok("get_need_changes", { since })).data.changes).toHaveLength(count as number);
+    });
+
+    it.each(["yesterday", "2026-02-31", "2026-12-01T25:00:00Z", "17/12/2026"])("%s is an error", async (since) => {
+      const r = await call("get_need_changes", { since });
+      expect(r.isError).toBe(true);
+      expect(r.message).toContain("ISO 8601");
+    });
+
+    it("more than 31 days ago is an error", async () => {
+      const r = await call("get_need_changes", { since: "2026-11-21" });
+      expect(r.isError).toBe(true);
+      expect(r.message).toContain("31 days");
+      expect((await ok("get_need_changes", { since: "2026-11-22T10:00:00Z" })).data.changes).toHaveLength(WITH_NEEDS.length);
+    });
+
+    it("is required", async () => {
+      expect((await call("get_need_changes", {})).isError).toBe(true);
+    });
+  });
+
+  it("reads in two waves: the changes, then the food banks", async () => {
+    const r = await ok("get_need_changes", { since: "2026-11-30", near: "SE1 7PB" });
+    expect(r.waits).toBe(2);
   });
 });
