@@ -7,6 +7,7 @@ import { api3App } from "../routes/api3";
 import type { AppEnv } from "../types";
 import { serverTiming } from "../middleware/serverTiming";
 import { dbSession } from "./session";
+import { unwrapRetrying } from "./d1Retry";
 
 // lib/session.ts is one expression, and it is the single point at which every
 // D1 read and write the PUBLIC Worker performs decides which copy of the
@@ -261,12 +262,16 @@ describe("what it hands back", () => {
   // method" -- and both would break the nine packages/db modules that call
   // session.batch(), plus any future bookmark propagation, at runtime only.
   // D1DatabaseSession is a native class, so a spread of one is not one.
+  //
+  // Since GIVEFOOD2-SITE-2 the value is lib/d1Retry.ts's Proxy over that
+  // session, so "the same object" means the one the Proxy wraps.
   it("returns the session object the binding gave it, not a copy of it", async () => {
     const db = dbDouble();
 
     const { value } = await inRequest(envWith(db.DB), (c) => dbSession(c));
 
-    expect(value).toBe(db.returned[0]);
+    expect(value).not.toBe(db.returned[0]);
+    expect(unwrapRetrying(value)).toBe(db.returned[0]);
   });
 
   // The two methods a wrapper would lose, exercised THROUGH the returned value
@@ -282,8 +287,8 @@ describe("what it hands back", () => {
 
     expect(batched).toEqual([]);
     expect(bookmark).toBe("bookmark-for-session-1");
-    expect(db.records[0]!.batchSelf[0]).toBe(session);
-    expect(db.records[0]!.bookmarkSelf[0]).toBe(session);
+    expect(db.records[0]!.batchSelf[0]).toBe(db.returned[0]);
+    expect(db.records[0]!.bookmarkSelf[0]).toBe(db.returned[0]);
   });
 
   // Every call site spells it `const session = dbSession(c)` and passes the
@@ -365,8 +370,8 @@ describe("how it reaches the binding", () => {
     const a = await isolate.run(envWith(first.DB), (c) => dbSession(c));
     const b = await isolate.run(envWith(second.DB), (c) => dbSession(c));
 
-    expect(a.value).toBe(first.returned[0]);
-    expect(b.value).toBe(second.returned[0]);
+    expect(unwrapRetrying(a.value)).toBe(first.returned[0]);
+    expect(unwrapRetrying(b.value)).toBe(second.returned[0]);
     expect(first.calls).toHaveLength(1);
     expect(second.calls).toHaveLength(1);
   });
@@ -457,8 +462,8 @@ describe("one session per call", () => {
 
     expect(db.calls.map((call) => call.args)).toEqual([["first-unconstrained"], ["first-unconstrained"]]);
     expect(value![0]).not.toBe(value![1]);
-    expect(value![0]).toBe(db.returned[0]);
-    expect(value![1]).toBe(db.returned[1]);
+    expect(unwrapRetrying(value![0])).toBe(db.returned[0]);
+    expect(unwrapRetrying(value![1])).toBe(db.returned[1]);
   });
 });
 
