@@ -16,8 +16,7 @@
 // HTML before anything reads it. A value that doesn't decode to something
 // shaped like an address is left exactly as it was.
 //
-// Plain bounded regexes, so the cost stays linear in the page (see
-// readHtml in workers/site's adminLiveChecks.ts for why that matters).
+// Plain bounded regexes, so the cost stays linear in the page.
 
 const ADDRESS_RE = /^[^\s@<>"'&]+@[^\s@<>"'&]+$/;
 
