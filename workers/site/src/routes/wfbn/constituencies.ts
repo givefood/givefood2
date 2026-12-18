@@ -2,10 +2,8 @@ import type { Context } from "hono";
 import {
   getAllConstituenciesOrderedByName,
   getConstituencyBySlugNarrow,
+  getConstituencyPageRows,
   getConstituencySlugByPcon24cd,
-  getFoodbanksByIds,
-  getFoodbanksForConstituency,
-  getNeedTranslationsByIds,
   type ConstituencyListRow,
   type FoodbankWithLatestNeed,
   type Session,
@@ -125,42 +123,36 @@ export async function constituencySlugFromPostcode(session: Session, postcode: s
 export async function wfbnConstituency(c: Context<AppEnv>): Promise<Response> {
   const slug = c.req.param("slug")!;
   const session = dbSession(c);
-  // Neither call depends on the other's result (allConstituencies only
-  // needs `session`) -- fetched together rather than the nearby-search
-  // one waiting behind every other query below it.
-  const [constituency, allConstituencies] = await Promise.all([
-    getConstituencyBySlugNarrow(session, slug),
-    getAllConstituenciesOrderedByName(session),
-  ]);
-  if (!constituency) return c.notFound();
-
   const locale = c.get("lang") as "en" | "cy" | "ga" | "gd";
 
-  const { foodbanks: rawFoodbanks, locations } = await getFoodbanksForConstituency(session, constituency.id);
-  // Every foodbank needing latest_need attached: the constituency's own
-  // open food banks, PLUS every location's PARENT food bank (which can
-  // differ from the constituency's own food-bank list -- a location can
-  // sit in a different constituency than its parent's registered
-  // address). One batched WHERE-IN, not N+1 (getFoodbanksByIds' own
-  // reasoning), same as this file's other batched calls.
-  const foodbankIds = Array.from(new Set([...rawFoodbanks.map((fb) => fb.id), ...locations.map((loc) => loc.foodbank_id)]));
-  const foodbanksWithNeed = await getFoodbanksByIds(session, foodbankIds);
+  // ONE D1 round trip for the whole page (December 2026), where there used
+  // to be three in a row -- four outside English. See
+  // getConstituencyPageRows for how each dependent step became a subquery on
+  // the slug. What it returns is what the old steps returned:
+  //   * `rawFoodbanks`/`locations`: getFoodbanksForConstituency's two lists;
+  //   * `foodbanksWithNeed`: every food bank needing latest_need attached --
+  //     the constituency's own open food banks, PLUS every location's PARENT
+  //     food bank (which can differ from the constituency's own food-bank
+  //     list -- a location can sit in a different constituency than its
+  //     parent's registered address);
+  //   * `constituencyTranslations`: FoodbankChangeTranslation for those
+  //     food banks' latest needs (needs.py:216-259), null in English.
+  //     Django's real Nothing/Unknown/Facebook checks here compare the
+  //     ALREADY-TRANSLATED change_text (unlike foodbank.ts's own page, which
+  //     splits raw-for-the-gate vs translated-for-display -- see that file's
+  //     comment) -- constituency.njk's template already reads
+  //     `foodbank.get_change_text` for its checks, so no template change is
+  //     needed, only making this route's get_change_text translation-aware.
+  const {
+    constituency,
+    allConstituencies,
+    foodbanks: rawFoodbanks,
+    locations,
+    withNeeds: foodbanksWithNeed,
+    translations: constituencyTranslations,
+  } = await getConstituencyPageRows(session, slug, locale);
+  if (!constituency) return c.notFound();
   const byId = new Map(foodbanksWithNeed.map((fb) => [fb.id, fb]));
-
-  // FoodbankChangeTranslation batch lookup (needs.py:216-259) -- ONE D1
-  // round trip covering every food bank on this page (constituency.html's
-  // `foodbank.needs.get_change_text` is locale-aware; this table backs
-  // that lookup). Django's real Nothing/Unknown/Facebook checks here
-  // compare the ALREADY-TRANSLATED change_text (unlike foodbank.ts's own
-  // page, which splits raw-for-the-gate vs translated-for-display -- see
-  // that file's comment) -- constituency.njk's template already reads
-  // `foodbank.get_change_text` for its checks, so no template change is
-  // needed, only making this route's get_change_text translation-aware.
-  const constituencyNeedIds = Array.from(
-    new Set(foodbanksWithNeed.map((fb) => fb.latestNeed?.id).filter((id): id is number => id !== undefined && id !== null)),
-  );
-  const constituencyTranslations =
-    locale !== "en" && constituencyNeedIds.length > 0 ? await getNeedTranslationsByIds(session, constituencyNeedIds, locale) : null;
 
   // ParliamentaryConstituency.foodbanks() (givefood/models/political.py:100-135)
   // -- concatenates the food-bank list then the location list, NEITHER

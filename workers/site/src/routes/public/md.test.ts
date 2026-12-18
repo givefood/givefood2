@@ -297,7 +297,7 @@ describe("mdSitemapMd -- /md/sitemap.md", () => {
       "SELECT slug, name FROM foodbank",
       "SELECT foodbank_slug, slug, name FROM foodbanklocation_full",
       "SELECT foodbank_slug, slug, name FROM foodbankdonationpoint_full",
-      "SELECT slug, name FROM parliamentaryconstituency",
+      "SELECT slug, name FROM parliamentaryconstituency ORDER BY id",
     ]);
   });
 });

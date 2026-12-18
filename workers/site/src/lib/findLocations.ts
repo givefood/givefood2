@@ -2,9 +2,10 @@ import {
   getFoodbanksByIds,
   getLocationsByIds,
   getOpenFoodbankCoordinates,
-  getOpenLocationCoordinates,
+  getOpenLocationCoordinatesWithFoodbankId,
   type CoordinateRow,
   type FoodbankLocationRow,
+  type LocationCoordinateRow,
   type FoodbankWithLatestNeed,
   type Session,
 } from "@givefood/db";
@@ -67,7 +68,9 @@ export interface LocationSearchRows {
   location: FoodbankLocationRow | null;
 }
 
-type Candidate = { kind: "organisation" | "location"; coord: CoordinateRow };
+type Candidate =
+  | { kind: "organisation"; coord: CoordinateRow }
+  | { kind: "location"; coord: LocationCoordinateRow };
 
 export async function findLocations(
   session: Session,
@@ -88,9 +91,11 @@ export async function findLocationsWithRows(
   quantity: number,
   skipFirst = false,
 ): Promise<Array<{ result: LocationSearchResult; rows: LocationSearchRows }>> {
+  // Both lists are memoised per isolate (packages/db memo.ts), so on a warm
+  // isolate this costs no round trip at all.
   const [foodbankCoords, locationCoords] = await Promise.all([
     getOpenFoodbankCoordinates(session),
-    getOpenLocationCoordinates(session),
+    getOpenLocationCoordinatesWithFoodbankId(session),
   ]);
 
   const candidates: Candidate[] = [
@@ -108,16 +113,31 @@ export async function findLocationsWithRows(
     skipFirst,
   );
 
+  // ONE WAVE, NOT TWO (December 2026). The parents of the winning locations
+  // used to be fetched only after the locations came back, because that is
+  // where their foodbank_id was -- a third sequential round trip on every
+  // search. The candidate list now carries foodbank_id, so the parents are
+  // asked for alongside the organisations, in the same getFoodbanksByIds.
+  //
+  // The location ROW stays the authority on which food bank it belongs to:
+  // the memoised list can be up to memo.ts's TTL old, and a location moved to
+  // another food bank inside that window would otherwise be shown under its
+  // old parent. So the rows are checked against what was fetched, and any
+  // parent the list did not predict is fetched then. That second trip happens
+  // only in that window, never in the ordinary case.
   const organisationIds = ranked.filter((r) => r.item.kind === "organisation").map((r) => r.item.coord.id);
   const locationIds = ranked.filter((r) => r.item.kind === "location").map((r) => r.item.coord.id);
-  const [organisationFoodbanks, winningLocations] = await Promise.all([
-    getFoodbanksByIds(session, organisationIds),
+  const predictedParentIds = ranked.flatMap((r) => (r.item.kind === "location" ? [r.item.coord.foodbank_id] : []));
+  const foodbankIds = Array.from(new Set([...organisationIds, ...predictedParentIds]));
+  const [fetchedFoodbanks, winningLocations] = await Promise.all([
+    getFoodbanksByIds(session, foodbankIds),
     getLocationsByIds(session, locationIds),
   ]);
   const locationById = new Map(winningLocations.map((loc) => [loc.id, loc]));
-  const parentFoodbankIds = Array.from(new Set(winningLocations.map((loc) => loc.foodbank_id)));
-  const parentFoodbanks = parentFoodbankIds.length === 0 ? [] : await getFoodbanksByIds(session, parentFoodbankIds);
-  const foodbankById = new Map([...organisationFoodbanks, ...parentFoodbanks].map((fb) => [fb.id, fb]));
+  const fetchedIds = new Set(foodbankIds);
+  const missingParentIds = Array.from(new Set(winningLocations.map((loc) => loc.foodbank_id))).filter((id) => !fetchedIds.has(id));
+  const lateParents = missingParentIds.length === 0 ? [] : await getFoodbanksByIds(session, missingParentIds);
+  const foodbankById = new Map([...fetchedFoodbanks, ...lateParents].map((fb) => [fb.id, fb]));
 
   // flatMap, NOT map, AND THE DIFFERENCE IS A 500 (github #48). Ranking and
   // hydration are separate D1 reads, so a row deleted between them is ranked

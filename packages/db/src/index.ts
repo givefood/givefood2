@@ -1,5 +1,6 @@
 export type { Session, CoordinateRow } from "./types";
 export { normalizeUuid, toDashedUuid } from "./uuid";
+export { memoised, clearMemo, MEMO_TTL_MS } from "./memo";
 
 export * from "./dumps";
 export * from "./foodbank";

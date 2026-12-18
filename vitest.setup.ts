@@ -42,3 +42,11 @@ for (const method of ["run", "get", "all", "iterate"]) {
     return original.apply(this, params);
   };
 }
+
+// Empty packages/db's per-isolate memo (memo.ts) before every test. It is
+// module-level state, so without this the first test to rank coordinates
+// would fix the candidate list for every later test in the file, whatever
+// rows they seed.
+const { clearMemo } = await import("./packages/db/src/memo");
+const { beforeEach } = await import("vitest");
+beforeEach(() => clearMemo());

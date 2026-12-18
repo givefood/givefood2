@@ -1,5 +1,5 @@
 import type { Context } from "hono";
-import { getFoodbankIdBySlug } from "@givefood/db";
+import { getFoodbankIdBySlugMemoised } from "@givefood/db";
 import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
 
@@ -17,11 +17,13 @@ import { dbSession } from "../../lib/session";
 // (wfbn/includes/hit.njk fires this from every foodbank page, so an
 // unknown slug should behave the same as it does everywhere else) --
 // nothing else about the row is read, and the id itself is discarded once
-// the existence check passes.
+// the existence check passes. Since December 2026 that check is answered
+// from a per-isolate memo of every slug, and only a slug the memo does not
+// know goes to D1 -- see getFoodbankIdBySlugMemoised.
 export async function wfbnFoodbankHit(c: Context<AppEnv>): Promise<Response> {
   const slug = c.req.param("slug")!;
   const session = dbSession(c);
-  const foodbankId = await getFoodbankIdBySlug(session, slug);
+  const foodbankId = await getFoodbankIdBySlugMemoised(session, slug);
   if (foodbankId === null) return c.notFound();
 
   // `cf` is typed `any` by @cloudflare/workers-types (it varies by

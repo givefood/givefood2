@@ -5,6 +5,8 @@
 // `env.DB.withSession(bookmark ?? "first-unconstrained")` and propagate
 // `session.getBookmark()` themselves; this package only ever receives an
 // already-created session, never the raw `D1Database` binding.
+import { memoised } from "./memo";
+
 export type Session = D1DatabaseSession;
 
 // D1/SQLite has no native boolean -- these columns are INTEGER 0/1/NULL.
@@ -67,7 +69,15 @@ export function mapCoordinateRows(rows: readonly unknown[]): CoordinateRow[] {
   return rows.map((r) => mapCoordinateRow(r as Record<string, unknown>));
 }
 
+// Memoised per isolate for memo.ts's TTL, keyed by the SQL text: every
+// caller passes a whole-table candidate set with no bound parameters, so
+// the text alone says which list it is. See memo.ts for why, and for why a
+// row deleted inside the TTL is harmless. The array is shared between
+// requests: callers rank it with nearest(), which maps before it sorts,
+// and must never sort or splice it in place.
 export async function queryCoordinates(session: Session, sql: string): Promise<CoordinateRow[]> {
-  const result = await session.prepare(sql).all();
-  return mapCoordinateRows(result.results);
+  return memoised(`coordinates:${sql}`, async () => {
+    const result = await session.prepare(sql).all();
+    return mapCoordinateRows(result.results);
+  });
 }

@@ -99,11 +99,29 @@ export interface CategoryCountRow {
 
 // gfdash `item_categories` (views.py:199-206) --
 // `FoodbankChangeLine.objects.filter(type="need").values("category")
-// .annotate(count=Count("category")).order_by("-count")`. Covered by
-// fcl_cat_need_idx (category, need_id) WHERE type = 'need'.
+// .annotate(count=Count("category")).order_by("-count")`.
+//
+// INDEXED BY, DELIBERATELY. fcl_cat_need_idx (category, need_id) WHERE
+// type = 'need' answers this on its own: a walk of the index, already in
+// category order, never touching a table row. Live D1 has no sqlite_stat1,
+// and without statistics the planner picked fcl_type_idx instead -- every
+// 'need' entry of that, then a lookup of each of ~295,000 rows for its
+// category, then a sort to group them. Measured on production 18 Dec 2026:
+// 648 ms and 590,090 rows read as planned, 205 ms and 295,070 rows with
+// this hint. Pinned here rather than by running ANALYZE, because statistics
+// can move other queries' plans too (they did on 16 Dec: see needs.ts's
+// PUBLISHED_FOR_ONE_FOODBANK). If fcl_cat_need_idx is ever dropped, this
+// statement fails loudly ("no such index") rather than going slow quietly.
+//
+// Same rows. Only the order among EQUAL counts could differ, and there the
+// hinted plan is the predictable one (category order, as the groups come off
+// the index). Production has no tied counts: the hinted and unhinted output
+// were identical on 18 Dec 2026.
 export async function getNeedItemCategoryCounts(session: Session): Promise<CategoryCountRow[]> {
   const result = await session
-    .prepare("SELECT category, COUNT(*) AS count FROM foodbankchangeline WHERE type = 'need' GROUP BY category ORDER BY count DESC")
+    .prepare(
+      "SELECT category, COUNT(*) AS count FROM foodbankchangeline INDEXED BY fcl_cat_need_idx WHERE type = 'need' GROUP BY category ORDER BY count DESC",
+    )
     .all<CategoryCountRow>();
   return result.results;
 }

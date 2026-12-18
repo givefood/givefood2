@@ -437,22 +437,43 @@ describe("an unknown slug", () => {
 // ===========================================================================
 
 describe("what reaches the database", () => {
-  it("sends exactly one statement, a SELECT of the id", async () => {
+  it("sends exactly one statement, the slug->id read, and nothing on the next beacon", async () => {
     // hit.ts:8-12: the Django view's atomic upsert is GONE, replaced by an
     // Analytics Engine write. This endpoint carries roughly a third of the
     // Worker's total request volume, so a D1 WRITE creeping back onto this path
     // is both a correctness regression against PLAN.md §10.7.3 and, at 11M
     // writes a month, a bill.
     //
-    // The first request of the run also warms middleware/slugRedirect.ts's
-    // 5-minute memo, so one throwaway beacon is fired and the log reset before
-    // the statement that is actually counted.
+    // December 2026: the lookup is answered from a per-isolate memo of every
+    // food bank's slug->id (packages/db getFoodbankIdBySlugMemoised), so the
+    // first beacon reads that map once and the next one, inside the memo's
+    // 5 minutes, reaches D1 not at all. (The first beacon also warms
+    // middleware/slugRedirect.ts's own memo; foodbankQueries() leaves its
+    // read out.)
     await beacon(`/needs/at/${SALISBURY}/hit/`);
+    expect(foodbankQueries()).toEqual(["SELECT id, slug FROM foodbank"]);
     prepared.length = 0;
 
     await beacon(`/needs/at/${SALISBURY}/hit/`);
 
-    expect(prepared).toEqual(["SELECT id FROM foodbank WHERE slug = ?"]);
+    expect(prepared).toEqual([]);
+    expect(points).toHaveLength(2);
+  });
+
+  it("asks D1 for a slug the memo does not know, so a food bank added inside the TTL is still counted", async () => {
+    // The memo is a fast path, never the authority on what does not exist: a
+    // miss falls through to the old one-row lookup. Without that, a food bank
+    // added in the admin would have its views thrown away (404) for up to
+    // 5 minutes.
+    await beacon(`/needs/at/${SALISBURY}/hit/`);
+    seedFoodbank(9, "frome");
+    prepared.length = 0;
+
+    const res = await beacon("/needs/at/frome/hit/");
+
+    expect(res.status).toBe(204);
+    expect(foodbankQueries()).toEqual(["SELECT id FROM foodbank WHERE slug = ?"]);
+    expect(points.at(-1)).toEqual({ indexes: ["frome"], blobs: ["frome", "GB"], doubles: [1] });
   });
 
   it("writes no rows -- foodbankhit is left completely empty", async () => {
@@ -482,8 +503,11 @@ describe("what reaches the database", () => {
     // would be invisible in every other assertion in this file and would put a
     // 60-column read on the site's busiest path.
     await beacon(`/needs/at/${SALISBURY}/hit/`);
+    await beacon("/needs/at/no-such-food-bank/hit/");
 
-    expect(foodbankQueries()).toContain("SELECT id FROM foodbank WHERE slug = ?");
+    // The memo's read takes two columns of every row; the fallback, one
+    // column of one row. Neither is ever SELECT *.
+    expect(foodbankQueries()).toEqual(["SELECT id, slug FROM foodbank", "SELECT id FROM foodbank WHERE slug = ?"]);
     expect(foodbankQueries().some((sql) => sql.includes("SELECT *"))).toBe(false);
   });
 });
@@ -657,7 +681,7 @@ describe("when the Analytics Engine binding fails", () => {
     expect(errors).toHaveBeenCalled();
     // The lookup still happened -- the failure is on the write, after the 404
     // gate, which is why a failing binding cannot be mistaken for a bad slug.
-    expect(foodbankQueries()).toEqual(["SELECT id FROM foodbank WHERE slug = ?"]);
+    expect(foodbankQueries()).toEqual(["SELECT id, slug FROM foodbank"]);
   });
 });
 

@@ -452,24 +452,36 @@ describe("wfbnFoodbankNearby -- the response envelope", () => {
       ["SELECT * FROM foodbankchange_full WHERE id = (SELECT latest_need_id FROM foodbank WHERE slug = ?)", ["salisbury"]],
       // The two candidate scans, issued concurrently and bound to nothing.
       ["SELECT id, latitude, longitude FROM foodbank", []],
-      ["SELECT id, latitude, longitude FROM foodbanklocation", []],
-      // Wave two: the ranked winners, by id, in ranked order. Three food banks
-      // and four locations out of a five-and-five candidate set.
-      ["SELECT * FROM foodbank_full WHERE id IN (?, ?, ?)", [2, 3, 5]],
+      // The location scan carries each location's parent id, so the parents
+      // can join wave two instead of waiting for a wave of their own.
+      ["SELECT id, latitude, longitude, foodbank_id FROM foodbanklocation", []],
+      // Wave two, and the last: the ranked winners, by id, in ranked order --
+      // three food banks and four locations out of a five-and-five candidate
+      // set -- with the winning locations' parents appended to the food bank
+      // read, deduplicated against it (Wilton, id 1, is Bemerton's parent;
+      // 2, 3 and 5 are already there as winners).
+      ["SELECT * FROM foodbank_full WHERE id IN (?, ?, ?, ?)", [2, 3, 5, 1]],
       // ...and their needs, issued WITH that read rather than after it
       // (github #53). The binds are the food bank ids and the need ids are
-      // found by a subquery, which is what removes the dependency -- so this
-      // line sits before the location read rather than after it, and the wave
-      // count drops by one.
-      ["SELECT * FROM foodbankchange_full WHERE id IN (SELECT latest_need_id FROM foodbank WHERE id IN (?, ?, ?))", [2, 3, 5]],
+      // found by a subquery, which is what removes the dependency.
+      ["SELECT * FROM foodbankchange_full WHERE id IN (SELECT latest_need_id FROM foodbank WHERE id IN (?, ?, ?, ?))", [2, 3, 5, 1]],
       ["SELECT * FROM foodbanklocation_full WHERE id IN (?, ?, ?, ?)", [101, 102, 104, 105]],
-      // Wave three: the winning locations' parents, deduplicated (Wilton
-      // appears twice over -- as a winner in its own right and as Bemerton's
-      // parent) and, per findLocations' documented redundancy, re-read even
-      // though wave two already had them.
-      ["SELECT * FROM foodbank_full WHERE id IN (?, ?, ?, ?)", [1, 2, 3, 5]],
-      ["SELECT * FROM foodbankchange_full WHERE id IN (SELECT latest_need_id FROM foodbank WHERE id IN (?, ?, ?, ?))", [1, 2, 3, 5]],
     ]);
+  });
+
+  // packages/db memo.ts: the two candidate lists are memoised per isolate,
+  // so a second visit inside the TTL ranks from memory. Two waits become one
+  // -- the by-slug pair, then the hydration wave -- with the same page.
+  it("skips both coordinate scans on a second request inside the memo's TTL", async () => {
+    const first = await (await get("/needs/at/salisbury/nearby/")).text();
+    prepared = [];
+    const second = await (await get("/needs/at/salisbury/nearby/")).text();
+
+    expect(prepared.map((p) => p.sql)).not.toContain("SELECT id, latitude, longitude FROM foodbank");
+    expect(prepared.map((p) => p.sql)).not.toContain("SELECT id, latitude, longitude, foodbank_id FROM foodbanklocation");
+    expect(prepared.map((p) => p.sql)).toContain("SELECT * FROM foodbanklocation_full WHERE id IN (?, ?, ?, ?)");
+    const strip = (html: string) => html.replace(/<!--[^]*?-->/g, "");
+    expect(strip(second)).toBe(strip(first));
   });
 
   // An unknown slug is Django's get_object_or_404. It must reach the real 404

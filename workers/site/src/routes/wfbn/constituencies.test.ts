@@ -86,7 +86,10 @@ import { constituencySlugFromPostcode, mpPhotoUrl } from "./constituencies";
 // render_time_ms, passing c.req.path where unprefixedPath is wanted,
 // withholding `locale` from either render(), reading the vestigial
 // latitude/longitude COLUMNS instead of the centroid, enable_write -> false,
-// dropping the need-id dedup, and reversing the nearby ranking.
+// dropping the need-id dedup, and reversing the nearby ranking. (The need-id
+// dedup went with the bound id lists in December 2026, when the page's reads
+// became subqueries on the slug in one batch; its test now pins that the
+// statement binds two parameters however large the page.)
 //
 // TWO SURVIVED THE FIRST ROUND and shaped the file: hardcoding the DETAIL
 // page's render_time_ms (the index page's timer was asserted, the detail
@@ -1064,10 +1067,17 @@ describe("the constituency page: which rows appear", () => {
     const table = rows(await body("/needs/in/constituency/salisbury/"));
     expect(table.find((r) => r.name === "Andover Outreach")?.needCell).toBe("Tea<br>Coffee");
 
+    // Since December 2026 the id set is a subquery on the slug rather than
+    // a bound list (getConstituencyPageRows: one round trip for the page), so
+    // the union is asserted in the SQL and by running it: 1-5 are the
+    // constituency's own, then the locations' parents -- 1 again (UNION
+    // dedupes it), 8 (Andover) and 999 (the orphan, which has no row).
     const byIds = prepared.find((p) => p.sql.startsWith("SELECT * FROM foodbank_full WHERE id IN"));
-    // 1-5 are the constituency's own, then the parents in location order:
-    // 1 again (deduped away), 8 (Andover) and 999 (the orphan).
-    expect(byIds?.params).toEqual([1, 2, 3, 4, 5, 8, 999]);
+    expect(byIds?.sql).toContain("UNION SELECT foodbank_id FROM foodbanklocation WHERE parliamentary_constituency_id = ");
+    expect(byIds?.params).toEqual(["salisbury"]);
+    const idSet = byIds!.sql.slice(byIds!.sql.indexOf("(") + 1, -1);
+    const ids = (db.prepare(idSet).all(...byIds!.params) as { id: number }[]).map((r) => r.id).sort((a, b) => a - b);
+    expect(ids).toEqual([1, 2, 3, 4, 5, 8, 999]);
   });
 });
 
@@ -1173,34 +1183,38 @@ describe("the constituency page: locale-aware need text", () => {
   });
 
   it("swaps in the Welsh need list, batched into ONE query for the whole page", async () => {
-    // getNeedTranslationsByIds' WHERE-IN, not one lookup per row -- the N+1
-    // this page would otherwise do once per food bank. The bound parameters
-    // are asserted because the language is the FIRST binding and a swapped
-    // argument order would return nothing and silently fall back to English
-    // on every row.
+    // One WHERE-IN for the page, not one lookup per row -- the N+1 this page
+    // would otherwise do once per food bank. Since December 2026 the need ids
+    // are a subquery on the slug, so it goes out in the page's single batch.
+    // The bound parameters are asserted because the slug is ?1 and the
+    // language ?2: a swapped order would return nothing and silently fall
+    // back to English on every row.
     const html = await body("/cy/needs/in/constituency/salisbury/");
     expect(rows(html).find((r) => r.name === "Wilton")?.needCell).toBe("Ffa<br>Pasta<br>Reis");
 
     const lookup = prepared.filter((p) => p.sql.includes("foodbankchangetranslation"));
     expect(lookup).toHaveLength(1);
-    expect(lookup[0]?.params).toEqual(["cy", 100, 101, 102, 103, 106]);
+    expect(lookup[0]?.sql).toContain("WHERE language = ?2 AND need_id IN (SELECT latest_need_id FROM foodbank WHERE id IN (");
+    expect(lookup[0]?.params).toEqual(["salisbury", "cy"]);
+    expect(roundTrips).toHaveLength(1);
   });
 
-  it("asks for each need id ONCE, even when two food banks share a latest need", async () => {
-    // The `new Set` around constituencyNeedIds. Two food banks pointing at one
-    // foodbankchange row is a data anomaly rather than a schema state
-    // (foodbankchange.foodbank_id is a single FK), but nothing prevents it,
-    // and without the dedup every duplicate adds a bound parameter to a
-    // WHERE-IN that already carries one per food bank. D1 caps a statement at
-    // 100 bound parameters, and the largest constituencies are exactly where
-    // this list is longest -- so the failure would be a 500 on the biggest
-    // pages only, which is the worst possible place for it to appear first.
+  it("binds two parameters however many food banks the page has, shared latest needs included", async () => {
+    // This used to bind one parameter per need id, behind a `new Set` that
+    // stopped two food banks sharing a latest need (a data anomaly, but
+    // nothing prevents it) from binding it twice. D1 caps a statement at 100
+    // bound parameters, and the largest constituencies are where that list
+    // was longest. The need ids are now a subquery, so the statement binds
+    // the slug and the language and nothing else -- the cap cannot be
+    // reached -- and the shared need still renders translated on both rows.
     // Set up here rather than in the shared fixture so the anomaly does not
     // quietly change every other assertion in the file.
     db.prepare("UPDATE foodbank SET latest_need_id = 100 WHERE id = 6").run();
-    await get("/cy/needs/in/constituency/salisbury/");
+    const html = await body("/cy/needs/in/constituency/salisbury/");
     const lookup = prepared.filter((p) => p.sql.includes("foodbankchangetranslation"));
-    expect(lookup[0]?.params).toEqual(["cy", 100, 101, 102, 103, 106]);
+    expect(lookup).toHaveLength(1);
+    expect(lookup[0]?.params).toEqual(["salisbury", "cy"]);
+    expect(rows(html).find((r) => r.name === "Wilton")?.needCell).toBe("Ffa<br>Pasta<br>Reis");
   });
 
   it("falls back to the English text for a need with no row in the requested language", async () => {
@@ -1404,9 +1418,9 @@ describe("the constituency page: the MP, the map and the nearby list", () => {
 
   it("renders a constituency with no food banks at all without breaking", async () => {
     // 172 of the 650 real constituencies have no food bank in them. Both
-    // loops are empty, the batched WHERE-IN is skipped entirely
-    // (getFoodbanksByIds returns [] for an empty id list rather than issuing
-    // `IN ()`, which is a SQLite syntax error), and containsPlace is empty.
+    // loops are empty, the id-set subquery simply finds nothing (there is no
+    // bound id list, so no `IN ()`, which is a SQLite syntax error), and
+    // containsPlace is empty.
     const html = await body("/needs/in/constituency/belfast-east/");
     expect(rows(html)).toEqual([]);
     expect((constituencyJsonLd(html).containsPlace as unknown[]).length).toBe(0);
@@ -1446,47 +1460,45 @@ describe("the constituency page: the MP, the map and the nearby list", () => {
     expect(res.headers.get("Server-Timing")).toMatch(/(?:^|, )render;dur=/);
   });
 
-  it("issues four D1 round trips, with the two independent SELECTs batched into one", async () => {
-    // The module's own claims about its query plan, made checkable:
-    //   1. the constituency lookup and the all-constituencies list, in
-    //      parallel via Promise.all -- two waits, since they are separate
-    //      statements, not a batch;
-    //   2. getFoodbanksForConstituency's session.batch() -- ONE wait for the
-    //      food banks AND the locations;
-    //   3. the batched foodbank-by-ids WHERE-IN;
-    //   4. the needs-by-ids WHERE-IN.
+  it("issues ONE D1 round trip for the whole page", async () => {
+    // getConstituencyPageRows' claim, made checkable. December 2026: this
+    // page used to wait on D1 three times in a row -- the constituency and
+    // the list; then its food banks and locations; then every food bank and
+    // parent with their needs -- because each step needed the ids from the
+    // one before. Each step is now a subquery on the slug, so all six
+    // statements go out in one session.batch(), in this order.
     // The narrow projections are asserted alongside, because PLAN.md's hard
     // rule (never SELECT * on parliamentaryconstituency) is invisible in the
     // rendered page and boundary_geojson is ~1.6 MB a row.
     await get("/needs/in/constituency/salisbury/");
+    const BY_SLUG = "(SELECT id FROM parliamentaryconstituency WHERE slug = ?1)";
+    const PAGE_IDS =
+      `SELECT id FROM foodbank WHERE parliamentary_constituency_id = ${BY_SLUG} ` +
+      `UNION SELECT foodbank_id FROM foodbanklocation WHERE parliamentary_constituency_id = ${BY_SLUG}`;
     expect(roundTrips).toEqual([
-      ["SELECT id, name, slug, country, mp, mp_party, mp_parl_id, mp_display_name, email, centroid, latitude, longitude FROM parliamentaryconstituency WHERE slug = ?"],
-      ["SELECT name, slug, country, centroid FROM parliamentaryconstituency ORDER BY name"],
       [
-        "SELECT * FROM foodbank_full WHERE parliamentary_constituency_id = ?",
-        expect.stringMatching(/FROM foodbanklocation_full WHERE parliamentary_constituency_id = \?$/) as unknown as string,
+        "SELECT id, name, slug, country, mp, mp_party, mp_parl_id, mp_display_name, email, centroid, latitude, longitude FROM parliamentaryconstituency WHERE slug = ?",
+        "SELECT name, slug, country, centroid FROM parliamentaryconstituency ORDER BY name",
+        `SELECT * FROM foodbank_full WHERE parliamentary_constituency_id = ${BY_SLUG}`,
+        expect.stringMatching(/FROM foodbanklocation_full WHERE parliamentary_constituency_id = \(SELECT id FROM parliamentaryconstituency WHERE slug = \?1\)$/) as unknown as string,
+        `SELECT * FROM foodbank_full WHERE id IN (${PAGE_IDS})`,
+        `SELECT * FROM foodbankchange_full WHERE id IN (SELECT latest_need_id FROM foodbank WHERE id IN (${PAGE_IDS}))`,
       ],
-      ["SELECT * FROM foodbank_full WHERE id IN (?, ?, ?, ?, ?, ?, ?)"],
-      // github #53: the need read is now a subquery bound to the FOOD BANK
-      // ids, so it goes out with the row read above rather than after it --
-      // seven binds, not the five distinct need ids the two-step form derived.
-      ["SELECT * FROM foodbankchange_full WHERE id IN (SELECT latest_need_id FROM foodbank WHERE id IN (?, ?, ?, ?, ?, ?, ?))"],
     ]);
     expect(prepared.every((p) => !p.sql.includes("boundary_geojson"))).toBe(true);
   });
 
-  it("reports the whole request's elapsed time, including the four D1 waits", async () => {
+  it("reports the whole request's elapsed time, including the D1 wait", async () => {
     // elapsedMs(c) again, and it matters more here than on the index: this
-    // page issues four round trips and a template render, so a handler that
+    // page issues a D1 batch and a template render, so a handler that
     // timed only its own render would report a number that stayed flat while
     // the page got slower. The debug comment is the only place this page's
     // real timing is visible in production.
     //
-    // Nine readings: t0; then lib/timings.ts opening and closing each of the
-    // three D1 busy intervals the four round trips make (the first two run
-    // under one Promise.all, so they share one); then elapsedMs; then
+    // Five readings: t0; then lib/timings.ts opening and closing the one D1
+    // busy interval the page's single batch makes; then elapsedMs; then
     // serverTiming's final read, kept distinct as on the index above.
-    const readings = [2000, 2000, 2080, 2080, 2120, 2120, 2137.2, 2137.2, 2199];
+    const readings = [2000, 2000, 2137.2, 2137.2, 2199];
     let i = 0;
     vi.spyOn(performance, "now").mockImplementation(() => readings[Math.min(i++, readings.length - 1)] ?? 0);
     expect(await body("/needs/in/constituency/salisbury/")).toContain("⏱️ Took 137ms");
