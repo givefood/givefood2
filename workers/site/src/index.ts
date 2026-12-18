@@ -6,6 +6,7 @@ import type { AppEnv } from "./types";
 import { noStore } from "./middleware/noStore";
 import { pageCacheControl } from "./middleware/pageCacheControl";
 import { serverTiming } from "./middleware/serverTiming";
+import { fivebarPairProbe } from "./middleware/fivebarPairProbe";
 import { cacheTag } from "./middleware/cacheTag";
 import { runtimeIdentity } from "./middleware/runtimeIdentity";
 import { securityHeaders } from "./middleware/securityHeaders";
@@ -124,6 +125,7 @@ setAppLinkMatcher(iosAppClaims);
 
 const app = new Hono<AppEnv>();
 
+app.use("*", fivebarPairProbe); // TEMPORARY: fivebar pairing measurement, outermost so it sees the path as asked
 app.use("*", serverTiming); // was RenderTime
 app.use("*", securityHeaders); // was SecurityMiddleware's nosniff + Referrer-Policy
 app.use("*", cacheTag);     // PLAN.md §3.6 -- what queues/cachePurge.ts purges by

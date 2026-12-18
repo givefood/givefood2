@@ -313,6 +313,12 @@
     // API tokens, for givefood.org.uk only, "Send events" ticked and "Read
     // stats" unticked, then `wrangler secret put FIVEBAR_TOKEN`.
     //
+    // FIVEBAR_PAIR_PROBE: TEMPORARY, middleware/fivebarPairProbe.ts, fivebar's
+    // pairing measurement (Dec 2026). "on" sends a Pair probe for each page
+    // rendered for a browser; anything else, or unset, sends nothing. A
+    // secret rather than a var so it switches without a deploy. Not listed in
+    // "required"; delete it with the middleware.
+    //
     // SENTRY_DSN: src/index.ts's withSentry, error reporting to Sentry. Also
     // optional and DELIBERATELY NOT LISTED, for the same reason: with no DSN
     // the SDK sends nothing. Copy it from the Sentry project's Settings ->
