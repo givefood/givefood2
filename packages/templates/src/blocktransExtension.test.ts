@@ -67,7 +67,9 @@ const parseOnlyLib = { nodes: (nunjucks as unknown as { nodes: unknown }).nodes 
 // on, extension registered under the name the compiled output looks up.
 function compileEnvironment(): nunjucks.Environment {
   const env = new nunjucks.Environment(null, { autoescape: true });
-  env.addExtension("blocktrans", new BlocktransExtension(nunjucks));
+  // Cast: @types/nunjucks 3.2.7 types Extension.parse() with the full
+  // Parser, whose nextToken() can return null; see autoescapeExtension.test.ts.
+  env.addExtension("blocktrans", new BlocktransExtension(nunjucks) as unknown as nunjucks.Extension);
   return env;
 }
 
@@ -114,9 +116,7 @@ function precompileThenRenderOnSlim(
   const emitted = nunjucks.precompileString(source, {
     name: "blocktrans-test.njk",
     env: COMPILE_ENV,
-    // @types/nunjucks types `wrapper` as taking one template; nunjucks
-    // actually passes the array. Same cast, same reason, as precompile.ts.
-    wrapper: ((templates: Array<{ template: string }>) => templates[0]?.template ?? "") as unknown as never,
+    wrapper: (templates) => templates[0]?.template ?? "",
   });
   const compiledTemplate: unknown = new Function(emitted)();
   const runtimeEnv = new nunjucksSlim.Environment(
