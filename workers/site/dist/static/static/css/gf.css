@@ -763,13 +763,9 @@ address {
     font-style:normal;
 }
 
-@page {
-    margin:1cm;
-}
-@media print {
-    .breadcrumb, .menu-col, .cta, .subscribe-form, .directions-btn, footer, .maplibregl-ctrl, .subscribe, .links, #usemylocationbtn, #addressform {
-        display:none;
-    }
+/* Shown only on paper (print.css). */
+.print-only {
+    display:none;
 }
 
 /* Sticky app bar on phones (includes/appbar.njk, shown by gf.js). */
@@ -830,11 +826,6 @@ address {
 }
 body.has-app-bar {
     padding-bottom:5.5rem;
-}
-@media print {
-    .app-bar {
-        display:none;
-    }
 }
 #map,
 #the-map {

@@ -787,7 +787,7 @@ describe("wfbnFoodbankLocation -- the rendered page", () => {
     const html = await body("/needs/at/salisbury/amesbury/");
 
     expect(html).toContain("<p>Salisbury Foodbank is currently requesting the following items to be donated:</p>");
-    expect(html).toContain("Tinned Meat<br>Pasta<br>Rice");
+    expect(html).toContain('<span class="need-item">Tinned Meat</span><br><span class="need-item">Pasta</span><br><span class="need-item">Rice</span>');
     expect(html).toContain("<p>They don't need any more Baked Beans, Soup.</p>");
   });
 
@@ -1036,7 +1036,7 @@ describe("wfbnFoodbankLocation -- locale", () => {
   it("renders the Welsh translation of the need, not another language's row", async () => {
     const html = await body("/cy/needs/at/salisbury/amesbury/");
 
-    expect(html).toContain("Cig Tun<br>Pasta");
+    expect(html).toContain('<span class="need-item">Cig Tun</span><br><span class="need-item">Pasta</span>');
     expect(html).not.toContain("Feoil Stánaithe");
     expect(html).toContain("<p>Nid oes angen mwy arnynt Ffa Pob.</p>");
   });
@@ -1347,7 +1347,7 @@ describe("wfbnFoodbankDonationpoint -- the rendered page", () => {
   it("renders the need list and excess items when the food bank has a real need", async () => {
     const html = await body("/needs/at/salisbury/donationpoint/tesco-extra/");
 
-    expect(html).toContain("Tinned Meat<br>Pasta<br>Rice");
+    expect(html).toContain('<span class="need-item">Tinned Meat</span><br><span class="need-item">Pasta</span><br><span class="need-item">Rice</span>');
     expect(html).toContain("<p>They don't need any more Baked Beans, Soup.</p>");
   });
 

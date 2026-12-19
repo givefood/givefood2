@@ -348,6 +348,8 @@ function seedDonationPoint(o: { id: number; foodbankId: number; name: string; sl
 //                     the box is the pin alone
 //  10  no-need-town   latest_need_id NULL -- no need row exists at all
 //  11  school-town    is_school = 1, with a real need list
+//  12  no-network     a charity number but network NULL, as a food bank
+//                     saved with the Network select left blank had
 function seed(): void {
   seedFoodbank({
     id: 1,
@@ -426,6 +428,9 @@ function seed(): void {
 
   seedFoodbank({ id: 11, slug: "school-town", name: "School Town", isSchool: 1, latestNeedId: 111 });
   seedNeed({ id: 111, foodbankId: 11, changeText: "Cereal" });
+
+  seedFoodbank({ id: 12, slug: "no-network", name: "No Network", network: null, charityNumber: "1190449", latestNeedId: 112 });
+  seedNeed({ id: 112, foodbankId: 12, changeText: "Rice" });
 }
 
 beforeEach(async () => {
@@ -768,7 +773,7 @@ describe("wfbnFoodbank -- the need list, and the gate that decides which page yo
     const html = await body("/needs/at/salisbury/");
 
     expect(html).toContain("Salisbury Foodbank is currently requesting the following items to be donated:");
-    expect(html).toContain("Tinned soup<br>Long life milk<br>Nappies (size 5)");
+    expect(html).toContain('<span class="need-item">Tinned soup</span><br><span class="need-item">Long life milk</span><br><span class="need-item">Nappies (size 5)</span>');
     expect(html).not.toContain("<br><br>");
   });
 
@@ -846,7 +851,7 @@ describe("wfbnFoodbank -- the need list, and the gate that decides which page yo
   it("shows an UNPUBLISHED need if latest_need_id points at one", async () => {
     db.prepare("UPDATE foodbankchange SET published = 0 WHERE id = 101").run();
 
-    expect(await body("/needs/at/salisbury/")).toContain("Tinned soup<br>Long life milk");
+    expect(await body("/needs/at/salisbury/")).toContain('<span class="need-item">Tinned soup</span><br><span class="need-item">Long life milk</span>');
   });
 
   // need_text.njk's own sentinel branches ARE reachable, just not from a raw
@@ -910,7 +915,7 @@ describe("wfbnFoodbank -- the raw/translated split, which only shows in cy, ga a
 
     const html = await body("/cy/needs/at/salisbury/");
 
-    expect(html).toContain("Cawl tun<br>Llaeth hir oes");
+    expect(html).toContain('<span class="need-item">Cawl tun</span><br><span class="need-item">Llaeth hir oes</span>');
     // The English list is gone from the VISIBLE page. It is deliberately not
     // gone from the page altogether -- schema_org_str still seeks "Tinned
     // soup", which the JSON-LD section below pins on purpose -- so the
@@ -1254,6 +1259,17 @@ describe("wfbnFoodbank -- the charity, network and FSA panels", () => {
     const independent = await body("/needs/at/truro/");
     expect(independent).not.toContain("Part of");
     expect(independent).not.toContain("?ref=givefood.org.uk\">Independent");
+  });
+
+  // network is nullable, and a food bank saved with it blank used to pass the
+  // old `network != "Independent"` test and print "Part of" with an empty
+  // link to "false?ref=givefood.org.uk" (Lancing & Sompting Churches, Dec
+  // 2026). No network is treated like Independent: the number, no "Part of".
+  it("says nothing about a network when the food bank has none", async () => {
+    const page = await body("/needs/at/no-network/");
+    expect(page).toContain("Charity Registration");
+    expect(page).not.toContain("Part of");
+    expect(page).not.toContain("false?ref=");
   });
 
   // charitynetwork.njk's own Salvation Army branch, and the reason its header

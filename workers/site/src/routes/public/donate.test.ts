@@ -145,7 +145,7 @@ function alternates(html: string): string[] {
 // rendered page.
 const ENGLISH_BODY = `  <div class="columns is-centered">
     <div class="column is-half">
-      <a href="/" class="logo"><picture><source srcset="/static/img/logo-dark.svg" media="(prefers-color-scheme: dark)"><img src="/static/img/logo.svg" alt="Give Food"></picture></a>
+      <a href="/" class="logo"><picture><source srcset="/static/img/logo-dark.svg" media="screen and (prefers-color-scheme: dark)"><img src="/static/img/logo.svg" alt="Give Food"></picture></a>
     </div>
   </div>
 

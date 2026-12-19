@@ -211,7 +211,7 @@ describe("the page render403 produces", () => {
 
     expect(html).toContain("<title>403 - Forbidden - Give Food</title>");
     expect(html).toContain("<h1>403 - Forbidden</h1>");
-    expect(html).toContain('<a href="/" class="logo"><picture><source srcset="/static/img/logo-dark.svg" media="(prefers-color-scheme: dark)"><img src="/static/img/logo.svg" alt="Give Food"></picture></a>');
+    expect(html).toContain('<a href="/" class="logo"><picture><source srcset="/static/img/logo-dark.svg" media="screen and (prefers-color-scheme: dark)"><img src="/static/img/logo.svg" alt="Give Food"></picture></a>');
     expect(html).toContain('<li><a href="/">Homepage</a></li>');
     expect(html).toContain('<li><a href="/needs/">Find what food banks need</a></li>');
     expect(html).toContain('<li>Email <a href="mailto:mail@givefood.org.uk">mail@givefood.org.uk</a></li>');

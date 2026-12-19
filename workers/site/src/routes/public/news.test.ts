@@ -602,7 +602,7 @@ describe("publicNews -- the page around the list", () => {
 
     expect(body).toContain("<title>News - Give Food</title>");
     expect(body).toContain("<h1>News</h1>");
-    expect(body).toContain('<a href="/" class="logo"><picture><source srcset="/static/img/logo-dark.svg" media="(prefers-color-scheme: dark)"><img src="/static/img/logo.svg" alt="Give Food"></picture></a>');
+    expect(body).toContain('<a href="/" class="logo"><picture><source srcset="/static/img/logo-dark.svg" media="screen and (prefers-color-scheme: dark)"><img src="/static/img/logo.svg" alt="Give Food"></picture></a>');
     expect(body).toContain('<div class="column is-two-thirds news-page">');
   });
 

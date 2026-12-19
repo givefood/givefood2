@@ -468,7 +468,9 @@ function rows(html: string): Array<{ name: string; href: string; needCell: strin
     return {
       name: first?.text ?? "",
       href: first?.href ?? "",
-      needCell: (m[2] as string).replace(/\s+/g, " ").trim(),
+      // need_items wraps each listed item in <span class="need-item"> for
+      // print.css's tick boxes; the cell's text is what these tests compare.
+      needCell: (m[2] as string).replace(/<span class="need-item">([\s\S]*?)<\/span>/g, "$1").replace(/\s+/g, " ").trim(),
     };
   });
 }
