@@ -133,6 +133,10 @@ function update_code(pane) {
         code = "const response = await fetch(\n  \"" + url + "\"\n);\nconst data = await response." + (json ? "json" : "text") + "();"
     } else if (lang == "python") {
         code = "import requests\n\nresponse = requests.get(\n    \"" + url + "\"\n)\ndata = response." + (json ? "json()" : "text")
+    } else if (lang == "php") {
+        code = (json ? "$response" : "$data") + " = file_get_contents(\n    \"" + url + "\"\n);" + (json ? "\n$data = json_decode($response, true);" : "")
+    } else if (lang == "r") {
+        code = json ? "library(jsonlite)\n\ndata <- fromJSON(\n  \"" + url + "\"\n)" : "data <- paste(\n  readLines(\"" + url + "\", warn = FALSE),\n  collapse = \"\\n\"\n)"
     } else {
         code = "curl \"" + url + "\""
     }
