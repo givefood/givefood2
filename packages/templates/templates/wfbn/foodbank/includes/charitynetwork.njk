@@ -13,7 +13,14 @@
    November 2026 this checked only the country, and every food bank with a
    charity number but no name linked to a 404 -- 26 of them in production on
    2026-11-28, four open (armagh among them). Their number is now printed as
-   plain text, like a food bank outside the register countries. #}
+   plain text, like a food bank outside the register countries.
+
+   "Part of" is gated on network_url, not on `network != "Independent"`.
+   network is nullable, and a food bank saved with it blank (Lancing &
+   Sompting Churches, December 2026) passed the old test and printed "Part
+   of" with an empty link to "false?ref=givefood.org.uk". network_url is
+   only truthy for Trussell and IFAN, the two networks there is anything to
+   link to. #}
 {% if foodbank.charity_number %}
     <br>
     {% if not (foodbank.name == "Salvation Army") %}
@@ -23,7 +30,7 @@
             {% else %}
                 {% blocktrans with charity_number=foodbank.charity_number %}Charity Registration {{ charity_number }}{% endblocktrans %}<br>
             {% endif %}
-            {% if not (foodbank.network == "Independent") %}
+            {% if network_url %}
                 {% blocktrans %}Part of{% endblocktrans %}
                 <a href="{{ network_url }}?ref=givefood.org.uk">{{ foodbank.network }}</a>
             {% endif %}
