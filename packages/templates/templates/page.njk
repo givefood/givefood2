@@ -6,7 +6,16 @@
   {# Lets phones apply the OS text size setting to 1rem. Font sizes in our CSS
      are in rem/em so they scale with it. #}
   <meta name="text-scale" content="scale">
-  <meta name="theme-color" content="#F2DECB">
+  {# Dark mode follows the device setting. color-scheme tells the browser
+     (form controls, scrollbars) and our scripts (wfbn.js, maplibre.njk,
+     chart-colors.js) that this page has a dark theme; the admin leaves it
+     out and stays light, as does a page that empties this block and
+     dark_mode below (api2/docs.njk). #}
+  {% block color_scheme %}
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#F2DECB" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#14161a" media="(prefers-color-scheme: dark)">
+  {% endblock %}
   <link rel="stylesheet" href="/static/css/bulma.min.css?v={{ version }}">
   <link rel="stylesheet" href="/static/css/gf.css?v={{ version }}">
   <link rel="preload" href="/static/fonts/soehne-buch.woff2" as="font" type="font/woff2" crossorigin="anonymous">
@@ -52,6 +61,9 @@
   {% if page_translatable %}{% for language in languages %}
   <link rel="alternate" hreflang="{{ language.code }}" href="{{ domain }}{{ language.url }}">{% endfor %}{% endif %}
   {% block head %}{% endblock %}
+  {# After every other stylesheet, including the ones pages add in the head
+     block, so its rules win without !important. #}
+  {% block dark_mode %}<link rel="stylesheet" href="/static/css/dark.css?v={{ version }}" media="(prefers-color-scheme: dark)">{% endblock %}
   {# Prefetch same-origin links on hover (pointerdown/viewport on mobile).
      Prefetch only, not prerender: a prerendered food bank page would run the
      /hit/ POST and the analytics. Links marked data-no-prefetch or

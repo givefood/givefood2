@@ -20,7 +20,7 @@
       <div class="columns">
 
         <div class="column is-4">
-          <a href="{{ url('index') }}" class="logo"><img src="/static/img/logo.svg" alt="Give Food"></a>
+          <a href="{{ url('index') }}" class="logo">{% include "includes/logo.njk" %}</a>
         </div>
 
       </div>
@@ -89,7 +89,7 @@ document.addEventListener('DOMContentLoaded', function() {
     try {
         map = new maplibregl.Map({
             container: 'map',
-            style: 'https://maptiles.opencommons.uk/styles/bright',
+            style: 'https://maptiles.opencommons.uk/styles/' + (window.gfMapDark ? 'dark' : 'bright'),
             center: [-4, 55],
             zoom: 5,
             attributionControl: false,
@@ -121,7 +121,7 @@ document.addEventListener('DOMContentLoaded', function() {
             'type': 'fill',
             'source': 'constituencies',
             'paint': {
-                'fill-color': '#000',
+                'fill-color': window.gfMapDark ? '#fff' : '#000',
                 'fill-opacity': 0.1,
             },
         });
@@ -131,7 +131,7 @@ document.addEventListener('DOMContentLoaded', function() {
             'type': 'line',
             'source': 'constituencies',
             'paint': {
-                'line-color': '#000',
+                'line-color': window.gfMapDark ? '#fff' : '#000',
                 'line-width': 1,
             },
         });

@@ -85,7 +85,7 @@ function initMap() {
     
     const mapOptions = {
         container: 'map',
-        style: 'https://maptiles.opencommons.uk/styles/bright',
+        style: 'https://maptiles.opencommons.uk/styles/' + (window.gfMapDark ? 'dark' : 'bright'),
         attributionControl: false,
         cooperativeGestures: true,
         generateId: true,
@@ -158,8 +158,8 @@ function initMap() {
                     'text-optional': true,
                 },
                 'paint': {
-                    'text-color': '#333',
-                    'text-halo-color': '#fff',
+                    'text-color': window.gfMapDark ? '#e6e8ec' : '#333',
+                    'text-halo-color': window.gfMapDark ? '#14161a' : '#fff',
                     'text-halo-width': 1,
                 },
                 'filter': ['==', 'type', props.filter],

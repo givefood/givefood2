@@ -19,7 +19,7 @@
 
   <div class="columns">
     <div class="column">
-      <a href="{{ url('index') }}" class="logo"><img src="/static/img/logo.svg" alt="Give Food"></a>
+      <a href="{{ url('index') }}" class="logo">{% include "includes/logo.njk" %}</a>
       <div class="country">
         {% if country_name != 'Northern Ireland' %}
           <img src="/static/img/flags/{{ country_slug }}.svg" alt="{{ _(country_name) }}">

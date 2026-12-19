@@ -211,12 +211,13 @@ describe("publicPrivacy -- GET /privacy/", () => {
     const html = await res.text();
     expect(html).toContain("<title>Give Food Privacy Policy</title>");
     expect(html).toContain("<h1>Privacy policy</h1>");
-    expect(html).toContain('<a href="/" class="logo"><img src="/static/img/logo.svg" alt="Give Food"></a>');
-    // No {% block head %} in privacy.njk, so only page.njk's two stylesheets,
-    // both cache-busted with `version`. A third link here would mean a
-    // different template rendered.
+    expect(html).toContain('<a href="/" class="logo"><picture><source srcset="/static/img/logo-dark.svg" media="(prefers-color-scheme: dark)"><img src="/static/img/logo.svg" alt="Give Food"></picture></a>');
+    // No {% block head %} in privacy.njk, so only page.njk's three
+    // stylesheets (bulma, gf and the dark theme), all cache-busted with
+    // `version`. A fourth link here would mean a different template rendered.
     expect(html).toContain(`<link rel="stylesheet" href="/static/css/gf.css?v=${VERSION}">`);
-    expect(html.match(/<link rel="stylesheet"/g)).toHaveLength(2);
+    expect(html).toContain(`<link rel="stylesheet" href="/static/css/dark.css?v=${VERSION}" media="(prefers-color-scheme: dark)">`);
+    expect(html.match(/<link rel="stylesheet"/g)).toHaveLength(3);
   });
 
   // THE DOCUMENT ITSELF, IN ORDER. This is a published legal notice, not
