@@ -93,7 +93,9 @@ export const FOODBANK_FIELDS: readonly AdminFieldSpec[] = [
   { name: "lat_lng", label: "Latitude, Longitude", kind: "text", required: true },
   { name: "place_id", label: "Place ID", kind: "text", required: false },
   { name: "delivery_address", label: "Delivery address", kind: "textarea", required: false },
-  { name: "network", label: "Network", kind: "select", required: false, options: FOODBANK_NETWORKS },
+  // Required here though Django had blank=True: a food bank saved with no
+  // network printed an empty "Part of" link on its public page (Dec 2026).
+  { name: "network", label: "Network", kind: "select", required: true, options: FOODBANK_NETWORKS },
   { name: "network_id", label: "Network id", kind: "text", required: false },
   { name: "notes", label: "Notes", kind: "textarea", required: false },
   { name: "charity_number", label: "Charity number", kind: "text", required: false },

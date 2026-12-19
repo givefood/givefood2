@@ -348,6 +348,8 @@ function seedDonationPoint(o: { id: number; foodbankId: number; name: string; sl
 //                     the box is the pin alone
 //  10  no-need-town   latest_need_id NULL -- no need row exists at all
 //  11  school-town    is_school = 1, with a real need list
+//  12  no-network     a charity number but network NULL, as a food bank
+//                     saved with the Network select left blank had
 function seed(): void {
   seedFoodbank({
     id: 1,
@@ -426,6 +428,9 @@ function seed(): void {
 
   seedFoodbank({ id: 11, slug: "school-town", name: "School Town", isSchool: 1, latestNeedId: 111 });
   seedNeed({ id: 111, foodbankId: 11, changeText: "Cereal" });
+
+  seedFoodbank({ id: 12, slug: "no-network", name: "No Network", network: null, charityNumber: "1190449", latestNeedId: 112 });
+  seedNeed({ id: 112, foodbankId: 12, changeText: "Rice" });
 }
 
 beforeEach(async () => {
@@ -1254,6 +1259,17 @@ describe("wfbnFoodbank -- the charity, network and FSA panels", () => {
     const independent = await body("/needs/at/truro/");
     expect(independent).not.toContain("Part of");
     expect(independent).not.toContain("?ref=givefood.org.uk\">Independent");
+  });
+
+  // network is nullable, and a food bank saved with it blank used to pass the
+  // old `network != "Independent"` test and print "Part of" with an empty
+  // link to "false?ref=givefood.org.uk" (Lancing & Sompting Churches, Dec
+  // 2026). No network is treated like Independent: the number, no "Part of".
+  it("says nothing about a network when the food bank has none", async () => {
+    const page = await body("/needs/at/no-network/");
+    expect(page).toContain("Charity Registration");
+    expect(page).not.toContain("Part of");
+    expect(page).not.toContain("false?ref=");
   });
 
   // charitynetwork.njk's own Salvation Army branch, and the reason its header

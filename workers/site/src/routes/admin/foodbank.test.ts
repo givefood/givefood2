@@ -167,6 +167,7 @@ function body(overrides: Record<string, string> = {}): Record<string, string> {
     country: "England",
     lat_lng: "51.5,-0.1",
     place_id: "ChIJ-lookup-result",
+    network: "Independent",
     phone_number: "020 7946 0000",
     notes: "Typed by hand, and expensive to retype",
     contact_email: "test@example.org",

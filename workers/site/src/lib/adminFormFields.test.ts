@@ -108,7 +108,12 @@ describe("FOODBANK_FIELDS", () => {
     // an empty write, too many and an admin cannot clear a field Django
     // always let them clear.
     const required = FOODBANK_FIELDS.filter((f) => f.required).map((f) => f.name);
-    expect(required).toEqual(["name", "address", "postcode", "country", "lat_lng", "contact_email", "url", "shopping_list_url"]);
+    //
+    // network is the one deliberate departure from Django, which left it
+    // blank=True. A food bank saved with no network (one in production, Dec
+    // 2026) printed an empty "Part of" link on its public page, and every
+    // other food bank has one of the three, so the select now insists.
+    expect(required).toEqual(["name", "address", "postcode", "country", "lat_lng", "network", "contact_email", "url", "shopping_list_url"]);
   });
 
   it("uses Django's rendered label for every field", () => {
@@ -1461,6 +1466,7 @@ describe("parseAdminFields", () => {
       postcode: "EX10 8LZ",
       country: "England",
       lat_lng: "50.6906,-3.2400",
+      network: "Independent",
       contact_email: "info@example.org",
       url: "https://example.org/",
       shopping_list_url: "https://example.org/list/",
