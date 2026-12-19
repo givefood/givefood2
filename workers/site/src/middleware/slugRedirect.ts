@@ -43,8 +43,19 @@ const MEMO_TTL_MS = 300_000;
 let memo: { at: number; map: Record<string, string> } | null = null;
 
 const PREFIX_PATTERN = [...PREFIXES].join("|");
-// e.g. ^(/(pl|cy|bn|...|tlh))?/needs/at/([-\w]+)(/[-\w]+)?/?$
-const SLUG_PATTERN = new RegExp(`^(/(?:${PREFIX_PATTERN}))?/needs/at/([-\\w]+)(/[-\\w]+)?/?$`);
+// e.g. ^(/(cy|ga|gd))?/needs/at/([-\w]+)(/[-\w]+|/donationpoint/[-\w]+(?:/openinghours)?)?/?$
+//
+// The subpath is one segment, as in Django, OR a donation point page. One
+// segment covers the food bank's own subpages (locations/, news/) and its
+// location pages, but not donationpoint/<dp>/, so every donation point of a
+// renamed food bank 404'd while the same page served under the new slug:
+// fivebar's Errors page showed /needs/at/north-enfield/donationpoint/
+// tesco-lea-valley/ doing exactly that (Dec 2026). Named rather than "any
+// depth" so the lookup still never runs for updates/<action>/ or
+// screenshots/<page>, which an old link has no reason to carry.
+const SLUG_PATTERN = new RegExp(
+  `^(/(?:${PREFIX_PATTERN}))?/needs/at/([-\\w]+)(/[-\\w]+|/donationpoint/[-\\w]+(?:/openinghours)?)?/?$`,
+);
 
 export const slugRedirect: MiddlewareHandler<AppEnv> = async (c, next) => {
   const url = new URL(c.req.url);

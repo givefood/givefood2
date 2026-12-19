@@ -279,8 +279,14 @@ function concrete(pattern: string): string {
     .replace(/\*/g, "anything");
 }
 
-const ROUTES = [...new Set(app.routes.filter((r) => r.method === "GET" || r.method === "ALL").map((r) => r.path))].filter((p) =>
-  p.startsWith("/"),
+// Left out: the 301s for a food bank's or location's retired politics/,
+// history/ and socialmedia/ pages (index.ts, Dec 2026). They fall under the
+// /needs/at/* claim like any other path there, as they did when they 404'd;
+// a redirect is not a page the app has or lacks a screen for.
+const RETIRED_SUBPAGE_REDIRECT = /:sub\{politics\|history\|socialmedia\}\/$/;
+
+const ROUTES = [...new Set(app.routes.filter((r) => r.method === "GET" || r.method === "ALL").map((r) => r.path))].filter(
+  (p) => p.startsWith("/") && !RETIRED_SUBPAGE_REDIRECT.test(p),
 );
 
 // Exactly the pages with an app screen, per the issue's table, in all four

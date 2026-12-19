@@ -1011,15 +1011,18 @@ describe("the URLs llms.txt advertises", () => {
     expect(res.headers.get("Location")).toBe("/");
   });
 
-  it("does not advertise the two paths this port deliberately 404s", async () => {
+  it("does not advertise the two pages this port deliberately dropped", async () => {
     // Edits 1 and 2 of expectedLlmsTxt(), checked against the router rather
     // than against the text: these two are gone from the site, so a document
-    // that still listed them would be sending crawlers to a 404.
+    // that still listed them would be sending crawlers to a 404 -- or, for
+    // /colophon/ since Dec 2026, to a redirect to About us.
     const text = await body("/llms.txt");
 
     expect(text).not.toContain("/colophon/");
     expect(text).not.toContain("/dumps/");
-    expect((await get("/colophon/")).status).toBe(404);
+    const colophon = await get("/colophon/");
+    expect(colophon.status).toBe(301);
+    expect(colophon.headers.get("Location")).toBe("/about-us/");
     expect((await get("/dumps/")).status).toBe(404);
   });
 
