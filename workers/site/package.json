@@ -18,7 +18,7 @@
     "@givefood/templates": "workspace:*",
     "@givefood/urls": "workspace:*",
     "@sentry/cloudflare": "^11.27.0",
-    "hono": "^4.13.23"
+    "hono": "^5.0.3"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261202.1",

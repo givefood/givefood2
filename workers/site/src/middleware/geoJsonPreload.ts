@@ -1,14 +1,16 @@
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
+import { matchedRoutes } from "hono/route";
 import type { AppEnv } from "../types";
 
 // Port of givefood/middleware.py's GeoJSONPreload. Runs after routing (it
-// wraps `next()`), and reads Hono's matched route template via
-// `c.req.routePath` -- the equivalent of Django's `resolve(request.path).url_name`.
+// wraps `next()`), and reads the template of the page route that answered
+// -- the equivalent of Django's `resolve(request.path).url_name`.
 // Route templates below must stay in sync with routes/wfbn.ts as that file
 // is built out; this middleware is inert (adds no header) for any route it
 // does not recognise, which is the same fail-open behaviour as the Django
 // original's try/except around resolve().
 export const geoJsonPreload: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const ownIndex = c.req.routeIndex;
   await next();
 
   if (c.res.status !== 200 || !(c.res.headers.get("Content-Type") ?? "").includes("text/html")) {
@@ -35,7 +37,19 @@ export const geoJsonPreload: MiddlewareHandler<AppEnv> = async (c, next) => {
   // does, and which must keep behaving like an unprefixed request.
   const lang = c.get("lang") ?? "en";
   const prefix = lang === "en" ? "" : `/${lang}`;
-  const routePath = prefix && c.req.routePath.startsWith(`${prefix}/`) ? c.req.routePath.slice(prefix.length) : c.req.routePath;
+  const page = answeringRoute(c, ownIndex);
+  if (page === null) return;
+  const matched = page.path;
+  const routePath = prefix && matched.startsWith(`${prefix}/`) ? matched.slice(prefix.length) : matched;
+  const slugParam = (): string | undefined => {
+    const restore = c.req.routeIndex;
+    c.req.routeIndex = page.index;
+    try {
+      return c.req.param("slug");
+    } finally {
+      c.req.routeIndex = restore;
+    }
+  };
   let geojsonUrl: string | null = null;
 
   if (routePath === "/needs/") {
@@ -46,7 +60,7 @@ export const geoJsonPreload: MiddlewareHandler<AppEnv> = async (c, next) => {
     routePath === "/needs/at/:slug/donationpoints/" ||
     routePath === "/needs/at/:slug/:locslug/"
   ) {
-    const slug = c.req.param("slug");
+    const slug = slugParam();
     if (slug) geojsonUrl = `/needs/at/${slug}/geo.json`;
   } else if (routePath === "/needs/at/:slug/nearby/") {
     geojsonUrl = "/needs/geo.json";
@@ -59,7 +73,7 @@ export const geoJsonPreload: MiddlewareHandler<AppEnv> = async (c, next) => {
     // and PLAN.md's own G3 acceptance criterion lists `constituency` among
     // the seven route names this must cover.
   } else if (routePath === "/needs/in/constituency/:slug/") {
-    const slug = c.req.param("slug");
+    const slug = slugParam();
     if (slug) geojsonUrl = `/needs/in/constituency/${slug}/geo.json`;
   }
 
@@ -72,3 +86,23 @@ export const geoJsonPreload: MiddlewareHandler<AppEnv> = async (c, next) => {
     c.res.headers.set("Link", `<${prefix}${geojsonUrl}>; rel=preload; as=fetch; crossorigin=anonymous`);
   }
 };
+
+// WHICH ROUTE ANSWERED (Hono 5). Hono 4 left `c.req.routeIndex` on the last
+// route it dispatched, so after `await next()` this middleware could read
+// `c.req.routePath` and `c.req.param()` and see the PAGE's template and
+// params. Hono 5 restores routeIndex when each `next()` settles, so both now
+// report this middleware's own "/*" registration and every preload would
+// vanish. The matched list itself is unchanged, so the page is recovered from
+// it: the first route after this middleware that was registered for a method
+// (app.get), skipping app.use() middleware and app.all() routes, which Hono
+// records as "ALL". None of the page routes this file knows about call
+// `next()`, so the first such route is the one that responded -- the same
+// route Hono 4's routeIndex pointed at.
+function answeringRoute(c: Context<AppEnv>, ownIndex: number): { path: string; index: number } | null {
+  const routes = matchedRoutes(c);
+  for (let i = ownIndex + 1; i < routes.length; i++) {
+    const route = routes[i];
+    if (route && route.method !== "ALL") return { path: route.path, index: i };
+  }
+  return null;
+}
