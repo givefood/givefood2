@@ -602,9 +602,9 @@ describe("adminProxy -- the field allowlist", () => {
 
   // A food bank's page served from the admin's own origin must not BE the
   // admin to its scripts: the CSP sandbox gives it an opaque origin, so it can
-  // neither read admin pages nor call /admin/mcp or admin forms as the admin.
+  // neither read admin pages nor post admin forms as the admin.
   it("serves every preview that could run script under a CSP sandbox without allow-same-origin", async () => {
-    willReply(() => html("<script>fetch('/admin/mcp')</script><p>salisbury</p>"));
+    willReply(() => html("<script>fetch('/admin/foodbanks/')</script><p>salisbury</p>"));
     const res = await get("/admin/proxy/?foodbank=salisbury&field=url");
     expect(res.status).toBe(200);
     const csp = res.headers.get("Content-Security-Policy") ?? "";
@@ -637,7 +637,7 @@ describe("adminProxy -- the field allowlist", () => {
     two.append("Content-Type", "application/pdf;");
     two.append("Content-Type", "text/html");
     for (const headers of [{ "Content-Type": "application/pdf;x=1,text/html" }, { "Content-Type": "image/png, text/html" }, two]) {
-      willReply(() => new Response("<script>fetch('/admin/mcp')</script>", { status: 200, headers }));
+      willReply(() => new Response("<script>fetch('/admin/foodbanks/')</script>", { status: 200, headers }));
       const res = await get("/admin/proxy/?foodbank=salisbury&field=url");
       expect(res.headers.get("Content-Security-Policy") ?? "").toMatch(/^sandbox\b/);
     }

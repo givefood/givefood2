@@ -139,8 +139,7 @@ export async function adminProxy(c: Context<AppEnv>): Promise<Response> {
 // THE PREVIEW IS SOMEONE ELSE'S PAGE SERVED FROM THE ADMIN'S OWN ORIGIN, so
 // without this any script on a food bank's site -- its own, an ad tag, or a
 // compromised plugin -- would run as www.givefood.org.uk inside the admin:
-// able to read admin pages and their CSRF tokens, post to admin forms, and
-// call /admin/mcp with a same-origin Origin. A CSP sandbox without
+// able to read admin pages and their CSRF tokens and post to admin forms. A CSP sandbox without
 // allow-same-origin gives the document an opaque origin instead, so it can
 // still run its scripts and lay itself out, but it is no longer the admin to
 // anything it talks to. Links that open a new tab still work.
