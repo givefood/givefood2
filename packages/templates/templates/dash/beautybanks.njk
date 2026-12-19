@@ -6,7 +6,7 @@
 
     <div class="columns">
         <div class="column">
-            <a href="{{ url('index') }}" class="logo"><img src="/static/img/logo.svg" alt="Give Food"></a>
+            <a href="{{ url('index') }}" class="logo">{% include "includes/logo.njk" %}</a>
         </div>
     </div>
 
@@ -128,7 +128,7 @@
             try {
                 map = new maplibregl.Map({
                     container: 'the-map',
-                    style: 'https://maptiles.opencommons.uk/styles/bright',
+                    style: 'https://maptiles.opencommons.uk/styles/' + (window.gfMapDark ? 'dark' : 'bright'),
                     center: [-4, 55],
                     zoom: 5,
                     attributionControl: false,

@@ -3,6 +3,11 @@
 
 {% block title %}Give Food API Docs {% endblock %}
 
+{# No dark mode here yet: api.css and the code sample block are light only.
+   That also means the plain light logo, not includes/logo.njk. #}
+{% block color_scheme %}<meta name="theme-color" content="#F2DECB">{% endblock %}
+{% block dark_mode %}{% endblock %}
+
 {% block head %}
   <link rel="stylesheet" href="/static/css/api.css?v={{ version }}">
   <link rel="stylesheet" href="/static/css/highlight-default.css?v={{ version }}">

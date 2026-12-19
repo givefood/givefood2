@@ -1,4 +1,9 @@
 <link rel="stylesheet" href="/static/css/maplibre-gl.css?v={{ version }}">
+{# gfMapDark: draw maps with the tile server's dark style. Only on pages with
+   a dark theme (page.njk's color-scheme meta, which the admin leaves out). #}
+<script>
+    window.gfMapDark = !!document.querySelector('meta[name="color-scheme"][content~="dark"]') && matchMedia('(prefers-color-scheme: dark)').matches;
+</script>
 <script type="module">
     import * as maplibregl from "/static/js/maplibre-gl.mjs?v={{ version }}";
     window.maplibregl = maplibregl;

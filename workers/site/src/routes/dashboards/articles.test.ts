@@ -668,7 +668,7 @@ describe("gfdashArticles -- the page around the table", () => {
     // autoescaping turns into &#39;. Both spellings are asserted in this file
     // so neither can be "fixed" into the other.
     expect(body).toContain("<p>All the recent articles we've found published by all the food banks we know of</p>");
-    expect(body).toContain('<a href="/" class="logo"><img src="/static/img/logo.svg" alt="Give Food"></a>');
+    expect(body).toContain('<a href="/" class="logo"><picture><source srcset="/static/img/logo-dark.svg" media="screen and (prefers-color-scheme: dark)"><img src="/static/img/logo.svg" alt="Give Food"></picture></a>');
   });
 
   // The three breadcrumb links, all built by url() from @givefood/urls'
