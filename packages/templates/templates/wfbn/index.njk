@@ -62,6 +62,9 @@
           <input id="lat_lng_field" type="hidden" name="lat_lng">
           <input type="submit" class="button is-light is-info" value="{{ _("Go") }}">
         </form>
+        {% if address %}
+          <h1 class="placetitle print-only">{% blocktrans with location=address %}Food banks in {{ location }}{% endblocktrans %}</h1>
+        {% endif %}
       {% else %}
         <h1 class="placetitle">{% blocktrans with location=page_title %}Food banks in {{ location }}{% endblocktrans %}</h1>
         <p>{% blocktrans with location=page_title %}Find a food bank near {{ location }}, see what they need and how you can help by donating or volunteering.{% endblocktrans %}</p>

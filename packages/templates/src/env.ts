@@ -24,6 +24,7 @@ import {
   intcomma,
   linebreaks,
   linebreaksbr,
+  needItems,
   slugify,
   truncatechars,
   truncatewords,
@@ -77,6 +78,7 @@ function buildEnvironment(): Environment {
   env.addFilter("truncatechars", truncatechars);
   env.addFilter("truncatewords", truncatewords);
   env.addFilter("linebreaksbr", (value: string) => new nunjucksSlim.runtime.SafeString(linebreaksbr(value)));
+  env.addFilter("need_items", (value: string) => new nunjucksSlim.runtime.SafeString(needItems(value)));
   env.addFilter("floatformat", floatformat);
   // Django's `linebreaks` is `is_safe = True` -- its <p>/<br> output must
   // not be re-escaped by autoescape, same reasoning as blocktrans's

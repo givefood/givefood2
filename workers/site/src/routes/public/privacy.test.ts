@@ -212,11 +212,13 @@ describe("publicPrivacy -- GET /privacy/", () => {
     expect(html).toContain("<title>Give Food Privacy Policy</title>");
     expect(html).toContain("<h1>Privacy policy</h1>");
     expect(html).toContain('<a href="/" class="logo"><img src="/static/img/logo.svg" alt="Give Food"></a>');
-    // No {% block head %} in privacy.njk, so only page.njk's two stylesheets,
-    // both cache-busted with `version`. A third link here would mean a
-    // different template rendered.
+    // No {% block head %} in privacy.njk, so only page.njk's three
+    // stylesheets (bulma, gf and the print-only print.css), all cache-busted
+    // with `version`. A fourth link here would mean a different template
+    // rendered.
     expect(html).toContain(`<link rel="stylesheet" href="/static/css/gf.css?v=${VERSION}">`);
-    expect(html.match(/<link rel="stylesheet"/g)).toHaveLength(2);
+    expect(html).toContain(`<link rel="stylesheet" href="/static/css/print.css?v=${VERSION}" media="print">`);
+    expect(html.match(/<link rel="stylesheet"/g)).toHaveLength(3);
   });
 
   // THE DOCUMENT ITSELF, IN ORDER. This is a published legal notice, not

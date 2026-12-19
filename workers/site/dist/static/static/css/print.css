@@ -1,0 +1,208 @@
+/* Print styles for the public site, loaded with media="print" from page.njk,
+   so screens never wait on it. A printed page keeps its content and drops
+   what only works on a screen: menus, buttons, forms, maps, photos and the
+   app promos. Every link prints its full address after its text (gf.js
+   fills data-print-url just before printing; the href rules below cover
+   printing without JavaScript). */
+
+@page {
+    size:A4;
+    margin:14mm 14mm 16mm;
+    @bottom-right {
+        content:counter(page) " / " counter(pages);
+        font:8pt "Helvetica Neue",Helvetica,Arial,sans-serif;
+        color:#555;
+    }
+}
+
+html {
+    font-size:10.5pt;
+    background:#fff;
+}
+body {
+    color:#000;
+    background:#fff;
+}
+body.has-app-bar {
+    padding-bottom:0;
+}
+.container {
+    max-width:none !important;
+    width:auto !important;
+    margin:0 !important;
+    padding:0 !important;
+}
+
+/* Screen-only parts */
+.langswitcher, .breadcrumb, .menu-col, .foodbank-menu, .navbar-burger, .cta,
+.subscribe, .subscribe-form, .directions-btn, .button, button, form, input,
+select, textarea, .tabs, #map, #the-map, .sidemap, .mainmap, .maplibregl-map,
+.map-fallback, #legend, .serviceareadisclaimer, .deliveryareadisclaimer,
+.app-bar, .app-badges, .placephoto, iframe, .fb-page, #fb-root, video,
+#usemylocationbtn, #addressform, .links, .sticky-toc, .footer .flag,
+.footer .column.has-text-right, .footer-updated, .is-hidden, [hidden] {
+    display:none !important;
+}
+.print-only {
+    display:block !important;
+}
+
+/* One column: the side columns are mostly the map, so stacking gives the
+   content the page's whole width. Grids of logos and the like keep their
+   rows. */
+.columns:not(.is-mobile, .is-multiline, .countries) {
+    display:block !important;
+    margin:0 !important;
+}
+.columns:not(.is-mobile, .is-multiline, .countries) > .column {
+    width:auto !important;
+    max-width:none !important;
+    flex:none !important;
+    padding:0 !important;
+}
+.columns:not(.is-mobile, .is-multiline, .countries) > .column + .column {
+    margin-top:0.75rem;
+}
+.logos img {
+    width:auto !important;
+    max-width:110px !important;
+    max-height:36px;
+}
+.countries img {
+    height:3rem;
+    width:auto;
+}
+
+/* Type */
+h1, h2, h3, h4, .title, .subtitle {
+    color:#000;
+    break-after:avoid;
+    page-break-after:avoid;
+}
+h1 {
+    font-size:1.6rem !important;
+    margin:0.6rem 0 0.9rem;
+}
+h2, .content h2 {
+    border-bottom:1px solid #999;
+    margin-top:1rem;
+}
+p {
+    margin-bottom:0.8rem;
+    orphans:3;
+    widows:3;
+}
+.logo img {
+    margin:0 0 0.4rem;
+    width:130px;
+    height:auto;
+}
+img {
+    max-width:100% !important;
+}
+address, .contacts, li, img, figure, blockquote, pre {
+    break-inside:avoid;
+    page-break-inside:avoid;
+}
+.table {
+    width:100%;
+}
+.table, .table td, .table th {
+    background:none !important;
+    color:#000;
+}
+.table td, .table th {
+    border-color:#bbb !important;
+}
+thead {
+    display:table-header-group;
+}
+
+/* Links: plain text, then the full address */
+a, .breadcrumb a, a:hover {
+    color:#000;
+    text-decoration:none;
+}
+a[href]::after {
+    content:" (" attr(href) ")";
+}
+a[href^="/"]::after {
+    content:" (https://www.givefood.org.uk" attr(href) ")";
+}
+a[data-print-url]::after {
+    content:" (" attr(data-print-url) ")";
+}
+a[href]::after, a[data-print-url]::after {
+    font-family:"Soehne Buch","Helvetica Neue",Helvetica,Arial,sans-serif;
+    font-weight:normal;
+    font-size:0.8rem;
+    color:#444;
+    overflow-wrap:anywhere;
+    word-break:break-all;
+}
+a[data-print-url=""]::after,
+a[href^="#"]::after, a[href^="mailto:"]::after, a[href^="tel:"]::after,
+a[href^="javascript:"]::after, a[href*="google.com/maps"]::after,
+a[href*="google.co.uk/maps"]::after, a.logo::after, a:has(img)::after,
+.footer a::after, .button::after, .dropdown-item::after {
+    content:none !important;
+}
+
+/* Food bank pages */
+p.needs {
+    border:0 !important;
+    padding:0 !important;
+    columns:3 11em;
+    column-gap:1.5rem;
+}
+p.needs br {
+    display:none;
+}
+.need-item {
+    display:block;
+    position:relative;
+    padding:0.15rem 0 0.15rem 1.4rem;
+    break-inside:avoid;
+    page-break-inside:avoid;
+}
+.need-item::before {
+    content:"";
+    position:absolute;
+    left:0;
+    top:0.3rem;
+    width:0.8rem;
+    height:0.8rem;
+    border:1px solid #000;
+    border-radius:2px;
+}
+.contacts a, a.pluscode, .contact-icon, #fsarating img {
+    -webkit-print-color-adjust:exact;
+    print-color-adjust:exact;
+}
+#fsarating img[style] {
+    min-width:110px !important;
+    width:110px !important;
+}
+
+/* Footer: the page's address and the charity details */
+.footer {
+    background:none !important;
+    margin-top:1.5rem;
+    padding:0.6rem 0 0 !important;
+    border-top:1px solid #999;
+    font-size:0.85rem;
+    color:#000;
+    break-inside:avoid;
+    page-break-inside:avoid;
+}
+.footer a {
+    color:#000;
+    border:0 !important;
+    text-decoration:none;
+}
+.footer p {
+    margin-bottom:0.4rem;
+}
+.print-url {
+    overflow-wrap:anywhere;
+}
