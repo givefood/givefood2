@@ -373,142 +373,73 @@ describe("the country blob", () => {
 // ===========================================================================
 
 describe("an unknown slug", () => {
-  it("404s and writes NOTHING, rather than counting a hit for a food bank that does not exist", async () => {
-    // The existence check is the ONLY reason this endpoint touches D1 at all
-    // (hit.ts:16-20). If it stopped 404ing, the dashboard would grow index
-    // values for every scanner and every stale bookmark on the internet -- and
-    // because index cardinality is what Analytics Engine bills and samples on,
-    // that is a cost and an accuracy problem, not just an untidy one.
-    //
-    // `bath` is seeded (in beforeEach) and deliberately not asked for: a
-    // `WHERE slug = ?` that had stopped filtering would return the first row in
-    // the table, which against an empty fixture is indistinguishable from a
-    // correct null.
+  it("is counted with a 204 when it is well formed, because the hourly rollup drops it", async () => {
+    // December 2026: the beacon no longer asks D1 whether the food bank exists.
+    // The only reader of these points, workers/jobs hitRollup, upserts through
+    // `JOIN foodbank f ON f.slug = j.key`, so a slug that is not a food bank's
+    // is thrown away there and never reaches foodbankhit.
     const res = await beacon("/needs/at/no-such-foodbank/hit/");
 
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(204);
+    expect(points).toEqual([{ indexes: ["no-such-foodbank"], blobs: ["no-such-foodbank", "GB"], doubles: [1] }]);
+  });
+
+  it("404s a slug no food bank could have, and writes NOTHING", async () => {
+    // Index cardinality is what Analytics Engine samples on, so a slug that
+    // slugify could never produce is refused before it is written.
+    for (const junk of ["wp-login.php", "a%20b", "x".repeat(101)]) {
+      const res = await beacon(`/needs/at/${junk}/hit/`);
+      expect(res.status, junk).toBe(404);
+    }
     expect(points).toEqual([]);
   });
 
-  it("answers with the site's real 404 page, not a bare Hono 404", async () => {
-    // Django raises Http404, which renders 404.html through the normal template
-    // pipeline. The beacon's own caller never looks, but this URL is also what
-    // a person sees if they paste it into a browser, and index.ts routes it
-    // through app.notFound() like every other miss.
-    const res = await beacon("/needs/at/no-such-foodbank/hit/");
+  it("answers a refused slug with the site's real 404 page, not a bare Hono 404", async () => {
+    const res = await beacon("/needs/at/wp-login.php/hit/");
     const body = await res.text();
 
     expect(res.headers.get("Content-Type")).toContain("text/html");
     expect(body).toContain("404 - Not Found");
-    // The apostrophe arrives HTML-escaped: the .po msgid is passed through
-    // Nunjucks' autoescape by `_()`, so the page says `can&#39;t`. Asserted in
-    // the shape it actually ships, since that is what a browser and a
-    // parity-diff both see.
     expect(body).toContain("Sorry, we can&#39;t find that page.");
   });
 
-  it("treats a case-mismatched slug as unknown, because the column collates BINARY", async () => {
-    // `foodbank.slug` has no COLLATE NOCASE, so `WHERE slug = ?` is
-    // case-sensitive and /needs/at/Salisbury/hit/ is a 404 with no hit counted.
-    // Pinned because it is the behaviour, not because it is desirable: a
-    // capitalised link in somebody's newsletter silently counts zero.
+  it("404s a capitalised slug, as it did when the lookup collated BINARY", async () => {
+    // Every food bank slug is lowercase (live D1, December 2026), so an
+    // uppercase letter means the slug matches no row; it was a 404 before and
+    // stays one.
     const res = await beacon("/needs/at/Salisbury/hit/");
 
     expect(res.status).toBe(404);
     expect(points).toEqual([]);
   });
-
-  it("counts food bank 0, rather than reporting it missing", async () => {
-    // hit.ts:25 is `if (foodbankId === null)`, and it has to be: `id INTEGER
-    // PRIMARY KEY` admits 0, and the tidy-looking `if (!foodbankId)` would
-    // 404 a food bank whose page exists and is being viewed. The id is thrown
-    // away immediately afterwards, so this is the ONLY place the distinction is
-    // ever observable.
-    seedFoodbank(0, "zero");
-    const res = await beacon("/needs/at/zero/hit/");
-
-    expect(res.status).toBe(204);
-    expect(points).toEqual([{ indexes: ["zero"], blobs: ["zero", "GB"], doubles: [1] }]);
-  });
 });
 
 // ===========================================================================
-// D1 IS READ, NEVER WRITTEN -- the deliberate architecture change
+// D1 IS NEVER TOUCHED -- the deliberate architecture change
 // ===========================================================================
 
 describe("what reaches the database", () => {
-  it("sends exactly one statement, the slug->id read, and nothing on the next beacon", async () => {
-    // hit.ts:8-12: the Django view's atomic upsert is GONE, replaced by an
-    // Analytics Engine write. This endpoint carries roughly a third of the
-    // Worker's total request volume, so a D1 WRITE creeping back onto this path
-    // is both a correctness regression against PLAN.md §10.7.3 and, at 11M
-    // writes a month, a bill.
-    //
-    // December 2026: the lookup is answered from a per-isolate memo of every
-    // food bank's slug->id (packages/db getFoodbankIdBySlugMemoised), so the
-    // first beacon reads that map once and the next one, inside the memo's
-    // 5 minutes, reaches D1 not at all. (The first beacon also warms
-    // middleware/slugRedirect.ts's own memo; foodbankQueries() leaves its
-    // read out.)
+  it("sends no statement at all, for a known or an unknown slug", async () => {
+    // hit.ts: the Django view's atomic upsert is GONE, replaced by an
+    // Analytics Engine write, and since December 2026 so is the existence
+    // read. A per-isolate memo of every slug (PR #196) loaded the whole table
+    // on about half of all beacons in production, so this pins zero.
+    // (middleware/slugRedirect.ts runs its own read in front of every
+    // /needs/at/ route; foodbankQueries() leaves that out.)
     await beacon(`/needs/at/${SALISBURY}/hit/`);
-    expect(foodbankQueries()).toEqual(["SELECT id, slug FROM foodbank"]);
-    prepared.length = 0;
+    await beacon("/needs/at/no-such-food-bank/hit/");
 
-    await beacon(`/needs/at/${SALISBURY}/hit/`);
-
-    expect(prepared).toEqual([]);
+    expect(foodbankQueries()).toEqual([]);
     expect(points).toHaveLength(2);
   });
 
-  it("asks D1 for a slug the memo does not know, so a food bank added inside the TTL is still counted", async () => {
-    // The memo is a fast path, never the authority on what does not exist: a
-    // miss falls through to the old one-row lookup. Without that, a food bank
-    // added in the admin would have its views thrown away (404) for up to
-    // 5 minutes.
-    await beacon(`/needs/at/${SALISBURY}/hit/`);
-    seedFoodbank(9, "frome");
-    prepared.length = 0;
-
-    const res = await beacon("/needs/at/frome/hit/");
-
-    expect(res.status).toBe(204);
-    expect(foodbankQueries()).toEqual(["SELECT id FROM foodbank WHERE slug = ?"]);
-    expect(points.at(-1)).toEqual({ indexes: ["frome"], blobs: ["frome", "GB"], doubles: [1] });
-  });
-
   it("writes no rows -- foodbankhit is left completely empty", async () => {
-    // The table Django wrote to still exists in the schema and is still READ
-    // (packages/db/src/frag.ts's getRecentHitsTotal, homepage.ts, adminLists.ts),
-    // so "no INSERT" is asserted against the table itself and not only against
-    // the statement log: a write arriving by some other route would still show
-    // up here.
-    //
-    // WORTH KNOWING WHILE READING THIS: nothing else in the Worker writes
-    // foodbankhit either. PLAN.md §10.7.3 specifies a nightly cron to roll the
-    // Analytics Engine data back into it, and that cron does not exist in
-    // workers/jobs -- grepped, not assumed; the only INSERTs into this table
-    // anywhere in the repo are in test fixtures. See this file's report in
-    // suspectedBugs. That is NOT this endpoint's bug and is not asserted here;
-    // it is recorded so nobody reads "writes no rows" as "and something else
-    // does".
+    // The table Django wrote to is filled only by the hourly rollup in
+    // workers/jobs, never by this endpoint.
     await beacon(`/needs/at/${SALISBURY}/hit/`);
     await beacon(`/needs/at/${SALISBURY}/hit/`);
 
     expect(db.prepare("SELECT COUNT(*) AS n FROM foodbankhit").get()).toEqual({ n: 0 });
-    expect(foodbankQueries().every((sql) => sql.trimStart().toUpperCase().startsWith("SELECT"))).toBe(true);
-  });
-
-  it("does not read the food bank row, only its id", async () => {
-    // hit.ts:19-20 -- "nothing else about the row is read". A `SELECT *` here
-    // would be invisible in every other assertion in this file and would put a
-    // 60-column read on the site's busiest path.
-    await beacon(`/needs/at/${SALISBURY}/hit/`);
-    await beacon("/needs/at/no-such-food-bank/hit/");
-
-    // The memo's read takes two columns of every row; the fallback, one
-    // column of one row. Neither is ever SELECT *.
-    expect(foodbankQueries()).toEqual(["SELECT id, slug FROM foodbank", "SELECT id FROM foodbank WHERE slug = ?"]);
-    expect(foodbankQueries().some((sql) => sql.includes("SELECT *"))).toBe(false);
   });
 });
 
@@ -679,9 +610,9 @@ describe("when the Analytics Engine binding fails", () => {
 
     expect(res.status).toBe(500);
     expect(errors).toHaveBeenCalled();
-    // The lookup still happened -- the failure is on the write, after the 404
-    // gate, which is why a failing binding cannot be mistaken for a bad slug.
-    expect(foodbankQueries()).toEqual(["SELECT id, slug FROM foodbank"]);
+    // The failure is on the write, after the slug-shape gate, which is why a
+    // failing binding cannot be mistaken for a bad slug.
+    expect(foodbankQueries()).toEqual([]);
   });
 });
 
@@ -720,12 +651,10 @@ describe("wfbnFoodbankHit as a function", () => {
     expect(points).toEqual([{ indexes: [SALISBURY], blobs: [SALISBURY, "IE"], doubles: [1] }]);
   });
 
-  it("404s an unknown slug with no middleware in front of it either", async () => {
+  it("404s a malformed slug with no middleware in front of it either", async () => {
     // The 404 is the handler's own `c.notFound()`, not index.ts's rendered 404
-    // page -- so on a bare app it is Hono's default text. Asserting it here
-    // separates "the handler refuses" from "the site's error page happened to
-    // render", which the routed tests above cannot tell apart.
-    const request = new Request(`${ORIGIN}/anything/no-such-foodbank/counted/`, { method: "POST" });
+    // page -- so on a bare app it is Hono's default text.
+    const request = new Request(`${ORIGIN}/anything/wp-login.php/counted/`, { method: "POST" });
 
     const res = await bare().fetch(request, env(), execCtx);
 
