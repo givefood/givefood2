@@ -1,30 +1,31 @@
 import type { Context } from "hono";
-import { getFoodbankIdBySlugMemoised } from "@givefood/db";
 import type { AppEnv } from "../../types";
-import { dbSession } from "../../lib/session";
 
 // gfwfbn `foodbank_hit` (POST /needs/at/<slug>/hit/, no i18n prefix -- see
-// gfwfbn/urls/generic.py -- 204 no body, 404 on unknown slug). Ported from
-// gfwfbn/views.py:1203-1228, with one deliberate architecture change: the
-// Django view does a single atomic upsert against `foodbankhit`
-// (INSERT ... ON CONFLICT DO UPDATE SET hits = hits + 1), keyed on
-// (foodbank_id, day); the Workers port writes one Analytics Engine data
-// point per hit instead and never touches D1 for this endpoint at all.
-// See PLAN.md §10.7.3 for the full reasoning -- not something to
-// re-litigate here.
+// gfwfbn/urls/generic.py -- 204 no body). Ported from gfwfbn/views.py:1203-1228,
+// with one deliberate architecture change: the Django view does a single
+// atomic upsert against `foodbankhit` (INSERT ... ON CONFLICT DO UPDATE SET
+// hits = hits + 1), keyed on (foodbank_id, day); the Workers port writes one
+// Analytics Engine data point per hit instead. See PLAN.md §10.7.3.
 //
-// The foodbank is still resolved by slug first, purely for 404 parity
-// (wfbn/includes/hit.njk fires this from every foodbank page, so an
-// unknown slug should behave the same as it does everywhere else) --
-// nothing else about the row is read, and the id itself is discarded once
-// the existence check passes. Since December 2026 that check is answered
-// from a per-isolate memo of every slug, and only a slug the memo does not
-// know goes to D1 -- see getFoodbankIdBySlugMemoised.
+// No D1 at all (December 2026). The beacon fires on every food bank page view
+// and is the busiest route in the Worker. It used to look the slug up only so
+// an unknown food bank could 404 as Django's did; the id was then thrown away.
+// A per-isolate memo of every slug (PR #196) was tried and loaded the whole
+// table on about half of all beacons, because isolates rarely live long
+// enough to reuse it. The lookup is not needed for correctness: the hourly
+// rollup (workers/jobs hitRollup -> upsertFoodbankHitsForDay) joins on
+// foodbank.slug, so hits for a slug that is not a food bank are dropped there.
+//
+// So a well-formed slug is counted with a 204 whether or not it exists, and
+// only a slug that could never be a food bank's (Django slugify output:
+// lowercase letters, digits, hyphen, underscore) 404s, which keeps junk out of
+// the Analytics Engine index.
+const SLUG_SHAPE = /^[a-z0-9_-]{1,100}$/;
+
 export async function wfbnFoodbankHit(c: Context<AppEnv>): Promise<Response> {
   const slug = c.req.param("slug")!;
-  const session = dbSession(c);
-  const foodbankId = await getFoodbankIdBySlugMemoised(session, slug);
-  if (foodbankId === null) return c.notFound();
+  if (!SLUG_SHAPE.test(slug)) return c.notFound();
 
   // `cf` is typed `any` by @cloudflare/workers-types (it varies by
   // product/plan), hence the narrow local shape -- `country` is the only
