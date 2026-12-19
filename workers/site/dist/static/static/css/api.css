@@ -222,42 +222,50 @@ pre {
     margin-bottom:1rem;
 }
 .api_code {
-    background:#1f2125;
+    background:#fff;
+    border:1px solid #dbdbdb;
     border-radius:8px;
     overflow:hidden;
 }
 .api_code_tabs {
     display:flex;
     flex-wrap:wrap;
-    gap:0.25rem;
-    padding:0.5rem;
-    border-bottom:1px solid #2f3238;
+    gap:0 0.75rem;
+    padding:0 0.5rem;
+    background:#fafafa;
+    border-bottom:1px solid #e3e5ea;
 }
 .api_code_tabs button {
     font:inherit;
     font-size:0.85rem;
     border:0;
-    border-radius:6px;
-    padding:0.3rem 0.6rem;
+    border-bottom:2px solid transparent;
+    border-radius:0;
+    margin-bottom:-1px;
+    padding:0.55rem 0.15rem;
     background:none;
-    color:#c2c5cc;
+    color:#5f5f66;
     cursor:pointer;
     transition:none;
 }
 .api_code_tabs button[aria-selected="true"] {
-    background:#3a3d44;
-    color:#fff;
+    color:#1d1d1f;
+    border-bottom-color:#1d1d1f;
 }
 .api_code_tabs .api_code_copy {
-    margin-left:auto;
+    margin:0.35rem 0 0.35rem auto;
+    padding:0.15rem 0.55rem;
+    border:1px solid #dbdbdb;
+    border-radius:6px;
+    background:#fff;
 }
 .api_code_tabs button:focus-visible {
-    outline:2px solid #8cc8f0;
-    outline-offset:1px;
+    outline:2px solid #3e8ed0;
+    outline-offset:-2px;
 }
 pre.api_code_sample {
     background:none;
-    color:#f1f2f4;
+    color:#1d1d1f;
     font-size:0.8rem;
     margin:0;
 }
