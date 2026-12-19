@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { Handler, MiddlewareHandler } from "hono";
+import { matchedRoutes, routePath } from "hono/route";
 import { describe, expect, it } from "vitest";
 import { geoJsonPreload } from "./geoJsonPreload";
 import { resolveLanguage } from "./resolveLanguage";
@@ -21,8 +22,8 @@ import { resolveLanguage } from "./resolveLanguage";
 //     /nearby/ page, which is the one page that must NOT get it. That is not
 //     a hypothetical: it is asserted directly in "a router that registers
 //     the :locslug catch-all too early..." below.
-//   * this middleware reads `c.req.routePath`, which only becomes the
-//     matched route AFTER `next()` (asserted at the bottom of this file).
+//   * this middleware finds the page route in `matchedRoutes(c)` AFTER
+//     `next()` (asserted at the bottom of this file).
 const html: Handler = (c) => c.html("<!doctype html><p>needs</p>");
 
 // The exact parameter list every emitted header must carry. Kept in one
@@ -593,40 +594,47 @@ describe("geoJsonPreload", () => {
     expect(await link("/needs/at/sid-valley/news/", app)).toBeNull();
   });
 
-  it("depends on routePath only being the matched route AFTER next()", async () => {
+  it("finds the page route from matchedRoutes, because routeIndex is restored after next()", async () => {
     // The single assumption the whole middleware rests on, and the reason
-    // the module comment says "Runs after routing (it wraps next())". A
-    // wildcard-registered middleware sees its OWN pattern, "/*", before
-    // next() -- so moving the routePath read above the await, which looks
-    // like a harmless tidy-up, matches nothing and disables the header
-    // everywhere. Asserted through a sibling middleware because it is a
-    // property of Hono, not of this file, and a Hono upgrade could change it.
-    const observed: string[] = [];
+    // the module comment says "Runs after routing (it wraps next())". Hono 4
+    // left c.req.routePath and c.req.param() pointing at the page route once
+    // next() returned; Hono 5 restores routeIndex as each next() settles, so
+    // a wildcard middleware sees its OWN pattern, "/*", and no :slug, on BOTH
+    // sides of the await. This pins that Hono 5 behaviour, so that if it ever
+    // changes back the answeringRoute() workaround can go, and pins what the
+    // workaround reads instead: matchedRoutes() still lists the page route
+    // after the middleware, with its template and params.
+    const observed: unknown[] = [];
     const spy: MiddlewareHandler = async (c, next) => {
-      observed.push(c.req.routePath);
+      observed.push(routePath(c), c.req.param("slug"));
       await next();
-      observed.push(c.req.routePath);
+      observed.push(routePath(c), c.req.param("slug"));
+      observed.push(matchedRoutes(c).map((r) => `${r.method} ${r.path}`));
     };
     const app = new Hono();
     app.use("*", spy);
     app.get("/needs/at/:slug/", html);
     await app.request("/needs/at/sid-valley/");
-    expect(observed).toEqual(["/*", "/needs/at/:slug/"]);
+    expect(observed).toEqual([
+      "/*",
+      undefined,
+      "/*",
+      undefined,
+      ["ALL /*", "GET /needs/at/:slug/"],
+    ]);
 
-    // The same asymmetry for params: before next() there is no :slug to read,
-    // which is the other half of why the read cannot be hoisted -- a hoisted
-    // version would not just miss the route, it would build
-    // "/needs/at/undefined/geo.json" if the routePath check somehow passed.
-    const params: unknown[] = [];
-    const paramSpy: MiddlewareHandler = async (c, next) => {
-      params.push(c.req.param("slug"));
-      await next();
-      params.push(c.req.param("slug"));
-    };
+    // And the middleware itself still gets both the template and the slug,
+    // with an app.all() route and a later app.use() middleware in the list
+    // that it has to step over (index.ts registers pageCacheControl after it).
     const app2 = new Hono();
-    app2.use("*", paramSpy);
+    app2.use("*", geoJsonPreload);
+    app2.use("*", async (_c, next) => {
+      await next();
+    });
+    app2.all("/needs/at/:slug/", async (_c, next) => {
+      await next();
+    });
     app2.get("/needs/at/:slug/", html);
-    await app2.request("/needs/at/sid-valley/");
-    expect(params).toEqual([undefined, "sid-valley"]);
+    expect(await link("/needs/at/sid-valley/", app2)).toBe(`</needs/at/sid-valley/geo.json>${PARAMS}`);
   });
 });
