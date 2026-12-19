@@ -221,6 +221,18 @@ export function linebreaksbr(value: string | null | undefined): string {
   return escapeHtml(value.replace(/\r\n|\r/g, "\n")).replace(/\n/g, "<br>");
 }
 
+// A food bank's list of needed items, one item per line, as linebreaksbr
+// would print it but with each item in a <span class="need-item">, so
+// print.css can put a tick box in front of each one. Blank lines stay as a
+// bare <br>, as linebreaksbr leaves them.
+export function needItems(value: string | null | undefined): string {
+  if (!value) return "";
+  return value
+    .split(/\r\n|\r|\n/)
+    .map((line) => (line ? `<span class="need-item">${escapeHtml(line)}</span>` : ""))
+    .join("<br>");
+}
+
 // django's `truncatechars:N` -- Truncator(value).chars(N): if value is
 // already <= N chars, returned unchanged; otherwise cut so that text plus
 // a single trailing "…" together total exactly N characters.

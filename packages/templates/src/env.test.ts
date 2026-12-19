@@ -8,7 +8,7 @@ import { precompiledTemplates } from "./generated/precompiled";
 
 // env.ts is the ONE Nunjucks Environment the whole site renders through, and
 // its entire content is wiring: an autoescape flag, an undefined-variable
-// flag, one global, two extensions and fourteen filter registrations. Nothing
+// flag, one global, two extensions and fifteen filter registrations. Nothing
 // in it computes anything -- which is exactly why it is worth pinning. Every
 // mistake this file can make is a mistake that happens at RENDER time, in a
 // Worker, on a page nobody is watching:
@@ -358,6 +358,9 @@ const REGISTERED_FILTERS: Array<{ name: string; template: string; value: unknown
   { name: "floatformat", template: "{{ v|floatformat(2) }}", value: 1.239, expected: "1.24" },
   { name: "linebreaks", template: "{{ v|linebreaks }}", value: "a<b\n\nc", expected: "<p>a&lt;b</p>\n\n<p>c</p>" },
   { name: "linebreaksbr", template: "{{ v|linebreaksbr }}", value: "a<b\nc", expected: "a&lt;b<br>c" },
+  // Not Django: linebreaksbr with each line in a span for print.css's tick
+  // boxes. Escaped, \r\n and \r split like \n, a blank line left as <br>.
+  { name: "need_items", template: "{{ v|need_items }}", value: "a<b\r\nc\n\nd", expected: '<span class="need-item">a&lt;b</span><br><span class="need-item">c</span><br><br><span class="need-item">d</span>' },
 ];
 
 describe("the filter registration table", () => {
@@ -365,14 +368,14 @@ describe("the filter registration table", () => {
     expect(await renderSource(template, { v: value })).toBe(expected);
   });
 
-  it("covers all fourteen names env.ts registers, with no duplicates", async () => {
-    // env.ts makes fourteen addFilter calls under fourteen distinct names --
+  it("covers all fifteen names env.ts registers, with no duplicates", async () => {
+    // env.ts makes fifteen addFilter calls under fifteen distinct names --
     // no name is registered twice, so nothing here is shadowed by a later
     // line. Stated here so that a filter added to env.ts without a row above
     // is visible as a count mismatch rather than as silence.
     const names = REGISTERED_FILTERS.map((f) => f.name);
     expect(new Set(names).size).toBe(names.length);
-    expect(names).toHaveLength(14);
+    expect(names).toHaveLength(15);
   });
 
   it("does NOT register the camelCase names the file originally used", async () => {

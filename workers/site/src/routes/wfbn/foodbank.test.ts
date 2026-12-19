@@ -768,7 +768,7 @@ describe("wfbnFoodbank -- the need list, and the gate that decides which page yo
     const html = await body("/needs/at/salisbury/");
 
     expect(html).toContain("Salisbury Foodbank is currently requesting the following items to be donated:");
-    expect(html).toContain("Tinned soup<br>Long life milk<br>Nappies (size 5)");
+    expect(html).toContain('<span class="need-item">Tinned soup</span><br><span class="need-item">Long life milk</span><br><span class="need-item">Nappies (size 5)</span>');
     expect(html).not.toContain("<br><br>");
   });
 
@@ -846,7 +846,7 @@ describe("wfbnFoodbank -- the need list, and the gate that decides which page yo
   it("shows an UNPUBLISHED need if latest_need_id points at one", async () => {
     db.prepare("UPDATE foodbankchange SET published = 0 WHERE id = 101").run();
 
-    expect(await body("/needs/at/salisbury/")).toContain("Tinned soup<br>Long life milk");
+    expect(await body("/needs/at/salisbury/")).toContain('<span class="need-item">Tinned soup</span><br><span class="need-item">Long life milk</span>');
   });
 
   // need_text.njk's own sentinel branches ARE reachable, just not from a raw
@@ -910,7 +910,7 @@ describe("wfbnFoodbank -- the raw/translated split, which only shows in cy, ga a
 
     const html = await body("/cy/needs/at/salisbury/");
 
-    expect(html).toContain("Cawl tun<br>Llaeth hir oes");
+    expect(html).toContain('<span class="need-item">Cawl tun</span><br><span class="need-item">Llaeth hir oes</span>');
     // The English list is gone from the VISIBLE page. It is deliberately not
     // gone from the page altogether -- schema_org_str still seeks "Tinned
     // soup", which the JSON-LD section below pins on purpose -- so the

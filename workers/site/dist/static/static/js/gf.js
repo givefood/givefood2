@@ -108,3 +108,21 @@ document.addEventListener('submit', (event) => {
     } catch (e) {}
   });
 })();
+
+window.addEventListener('beforeprint', () => {
+  const bare = (value) => value.toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/$/, '');
+  document.querySelectorAll('a[href]').forEach((link) => {
+    const href = link.getAttribute('href');
+    if (!href || href.startsWith('#') || /^(mailto|tel|javascript):/i.test(href)) return;
+    let url;
+    try {
+      url = new URL(link.href);
+    } catch {
+      return;
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+    if (url.searchParams.get('ref') === 'givefood.org.uk') url.searchParams.delete('ref');
+    const full = url.toString();
+    link.dataset.printUrl = bare(link.textContent.trim()) === bare(full) ? '' : full;
+  });
+});

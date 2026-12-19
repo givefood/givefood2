@@ -12,6 +12,7 @@ import {
   intcomma,
   linebreaks,
   linebreaksbr,
+  needItems,
   slugify,
   truncatechars,
   truncatewords,
@@ -897,6 +898,31 @@ describe("linebreaks", () => {
     expect(linebreaks(null)).toBe("");
     expect(linebreaks(undefined)).toBe("");
     expect(linebreaks("")).toBe("");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// needItems -- |need_items, linebreaksbr with a span per item for print.css
+// ---------------------------------------------------------------------------
+describe("needItems", () => {
+  it("wraps each line in a need-item span, joined by <br> as linebreaksbr would", () => {
+    expect(needItems("Tea\nCoffee")).toBe('<span class="need-item">Tea</span><br><span class="need-item">Coffee</span>');
+  });
+
+  it("escapes each item, since the filter's output is marked safe", () => {
+    expect(needItems("<b>Rice</b> & \"pasta\"")).toBe('<span class="need-item">&lt;b&gt;Rice&lt;/b&gt; &amp; &quot;pasta&quot;</span>');
+  });
+
+  it("splits \\r\\n and a lone \\r like \\n, and leaves a blank line as a bare <br>", () => {
+    expect(needItems("a\r\nb\rc\n\nd")).toBe(
+      '<span class="need-item">a</span><br><span class="need-item">b</span><br><span class="need-item">c</span><br><br><span class="need-item">d</span>',
+    );
+  });
+
+  it("returns an empty string for null, undefined and empty input", () => {
+    expect(needItems(null)).toBe("");
+    expect(needItems(undefined)).toBe("");
+    expect(needItems("")).toBe("");
   });
 });
 
