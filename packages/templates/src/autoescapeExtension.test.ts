@@ -1,4 +1,4 @@
-import nunjucks, { type Environment } from "nunjucks";
+import nunjucks, { type Environment, type Extension, type PrecompiledTemplate } from "nunjucks";
 import nunjucksSlim from "nunjucks/browser/nunjucks-slim.js";
 import { describe, expect, it } from "vitest";
 import { AutoescapeExtension } from "./autoescapeExtension";
@@ -95,26 +95,28 @@ const parseOnlyLib = { nodes: fullInternals.nodes } as unknown as NunjucksLibArg
 
 function fullEnv(autoescape = true, lib: NunjucksLibArg = nunjucks): Environment {
   const env = new nunjucks.Environment(null, { autoescape, throwOnUndefined: false });
-  env.addExtension("autoescape", new AutoescapeExtension(lib));
+  // @types/nunjucks 3.2.7 types Extension.parse() with the full Parser,
+  // whose nextToken() can return null at end of input. The extension's own
+  // narrower parser type assumes a token, which holds inside a tag.
+  env.addExtension("autoescape", new AutoescapeExtension(lib) as unknown as Extension);
   return env;
 }
 
 // The production build pipeline in miniature: nunjucks.precompileString()
 // runs `parse()` through the FULL parser and code generator (exactly what
 // scripts/precompile.ts does to templates/**/*.njk), and the resulting
-// function source is what ships. The wrapper cast mirrors precompile.ts's
-// own -- @types/nunjucks types `wrapper` as taking a single template rather
-// than the array nunjucks actually passes.
+// function source is what ships. `wrapper` receives the array of compiled
+// templates (typed correctly since @types/nunjucks 3.2.7).
 function precompiledSource(source: string, env: Environment): string {
   let body = "";
-  const capture = (templates: Array<{ name: string; template: string }>): string => {
+  const capture = (templates: PrecompiledTemplate[]): string => {
     body = templates[0]!.template;
     return "";
   };
   nunjucks.precompileString(source, {
     name: "fixture.njk",
     env,
-    wrapper: capture as unknown as (templates: { name: string; template: string }, opts: unknown) => string,
+    wrapper: capture,
   });
   return body;
 }
