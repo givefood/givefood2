@@ -1384,6 +1384,7 @@ describe("the constituency page: the MP, the map and the nearby list", () => {
     expect(ld.name).toBe("Salisbury");
     expect(ld.sameAs).toBe("https://en.wikipedia.org/wiki/Salisbury_(UK_Parliament_constituency)");
     const places = ld.containsPlace as Array<Record<string, unknown>>;
+    expect(new Set(places.map((p) => p["@type"]))).toEqual(new Set(["Place"]));
     expect(places.map((p) => p.name)).toEqual([
       "Wilton Foodbank",
       "Alderbury Foodbank",
@@ -1422,10 +1423,10 @@ describe("the constituency page: the MP, the map and the nearby list", () => {
     // 172 of the 650 real constituencies have no food bank in them. Both
     // loops are empty, the id-set subquery simply finds nothing (there is no
     // bound id list, so no `IN ()`, which is a SQLite syntax error), and
-    // containsPlace is empty.
+    // containsPlace is left out.
     const html = await body("/needs/in/constituency/belfast-east/");
     expect(rows(html)).toEqual([]);
-    expect((constituencyJsonLd(html).containsPlace as unknown[]).length).toBe(0);
+    expect(constituencyJsonLd(html)).not.toHaveProperty("containsPlace");
     expect(prepared.some((p) => p.sql.includes("IN ()"))).toBe(false);
     // ...and the rest of the page is intact.
     expect(nearbyNames(html)).toHaveLength(5);

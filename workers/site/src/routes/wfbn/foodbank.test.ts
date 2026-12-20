@@ -1389,31 +1389,26 @@ describe("wfbnFoodbank -- the JSON-LD block", () => {
     expect(schema["@id"]).toBe("https://www.givefood.org.uk/needs/at/salisbury/");
     expect(schema.name).toBe("Salisbury Foodbank");
     expect(schema.email).toBe("info@salisbury.invalid");
-    expect(schema.identifier).toBe("1130237");
+    expect(schema.identifier).toEqual({ "@type": "PropertyValue", propertyID: "Charity Commission for England and Wales", value: "1130237" });
     expect(schema.areaServed).toEqual({ "@type": "AdministrativeArea", name: "Salisbury" });
+    expect(schema.address).toMatchObject({ addressCountry: "GB", addressRegion: "England" });
   });
 
-  // `seeks` is one Demand per line of the RAW change text -- and unlike the
-  // visible list, it does NOT strip the blank line: buildFoodbankSchemaOrg
-  // splits change_text directly rather than going through get_change_text().
-  // Pinned as current behaviour: the empty Product name is what a crawler
-  // actually receives today.
-  it("SUSPECT: lists one Demand per raw line, blank line included", async () => {
+  // `seeks` is one Demand per item of the raw change text. Unlike the old
+  // port, the blank line is dropped rather than sent as an unnamed Product.
+  it("lists one Demand per item, skipping the blank line", async () => {
     const schema = await schemaOrg("/needs/at/salisbury/");
 
-    expect(schema.seeks).toEqual([
-      { "@type": "Demand", itemOffered: { "@type": "Product", name: "Tinned soup" } },
-      { "@type": "Demand", itemOffered: { "@type": "Product", name: "" } },
-      { "@type": "Demand", itemOffered: { "@type": "Product", name: "Long life milk" } },
-      { "@type": "Demand", itemOffered: { "@type": "Product", name: "Nappies (size 5)" } },
-    ]);
+    const names = (schema.seeks as Array<{ "@type": string; itemOffered: { "@type": string; name: string } }>).map((d) => {
+      expect(d["@type"]).toBe("Demand");
+      expect(d.itemOffered["@type"]).toBe("Product");
+      return d.itemOffered.name;
+    });
+    expect(names).toEqual(["Tinned soup", "Long life milk", "Nappies (size 5)"]);
   });
 
   // The three sentinels seek nothing, and the key is omitted rather than sent
-  // empty. A food bank with no need row at all is treated as "Nothing" by
-  // buildFoodbankSchemaOrg's own default -- which is NOT how the page above
-  // treats it (it prints an empty shopping list), so these two readings of
-  // the same missing row genuinely differ.
+  // empty. A food bank with no need row at all is treated as "Nothing".
   it("omits seeks for a sentinel and for a food bank with no need row", async () => {
     expect(await schemaOrg("/needs/at/bath/")).not.toHaveProperty("seeks");
     expect(await schemaOrg("/needs/at/truro/")).not.toHaveProperty("seeks");
@@ -1421,42 +1416,54 @@ describe("wfbnFoodbank -- the JSON-LD block", () => {
   });
 
   // The name follows the LOCALE, because the handler passes its own
-  // locale-aware fullName in -- but `seeks` does not, because schemaOrgStr
-  // reads the raw English column. So the Welsh page advertises a Welsh
-  // organisation name seeking English groceries. Pinned as-is: Django's
-  // schema_org() reads self.latest_need.change_text the same way, so this is
-  // ported behaviour rather than a port defect.
+  // locale-aware fullName in -- but `seeks` reads the raw English column, as
+  // Django's schema_org() did.
   it("translates the organisation name but not the items it seeks", async () => {
     seedTranslation({ id: 1, needId: 101, language: "cy", changeText: "Cawl tun" });
 
     const schema = await schemaOrg("/cy/needs/at/salisbury/");
     expect(schema.name).toBe("Banc Bwyd Salisbury");
-    expect(schema.seeks).toContainEqual({ "@type": "Demand", itemOffered: { "@type": "Product", name: "Tinned soup" } });
+    expect(schema.seeks).toContainEqual(expect.objectContaining({ "@type": "Demand", itemOffered: { "@type": "Product", name: "Tinned soup" } }));
   });
 
-  // sameAs is the crawler's identity graph: the food bank's own site, its
-  // uuid permalink on this site, its Google Maps place, its charity register
-  // entry, its FSA rating and its Facebook page -- in that order.
+  // sameAs is the crawler's identity graph: the charity register entry, the
+  // charity on OpenCharities, the FSA rating and the Facebook page. The food
+  // bank's website is `url`, the Google Maps place is the location's `hasMap`, and the old
+  // uuid permalink (a 404) is gone.
   it("builds the sameAs list from every external identifier the row carries", async () => {
     const schema = await schemaOrg("/needs/at/salisbury/");
 
+    expect(schema.url).toBe("https://salisburyfoodbank.org.uk/?utm_source=newsletter");
+    expect(schema.location).toMatchObject({ hasMap: "https://www.google.co.uk/maps/place/9C3W3QCJ%2B2V/" });
     expect(schema.sameAs).toEqual([
-      "https://salisburyfoodbank.org.uk/?utm_source=newsletter",
-      "https://www.givefood.org.uk/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1/",
-      "https://www.google.co.uk/maps/place/9C3W3QCJ%2B2V/",
       "https://register-of-charities.charitycommission.gov.uk/charity-details/?regid=1130237&subid=0",
+      "https://opencharities.uk/ew/1130237",
       "https://ratings.food.gov.uk/business/654321",
       "https://www.facebook.com/salisburyfoodbank",
     ]);
   });
 
-  // memberOf is the network's whole NGO block, verbatim from
-  // givefood/const/general.py, and `{}` -- not null, not absent -- for
+  // memberOf names the network by identity only, and is left out for
   // anything else.
-  it("expands the network into its own NGO block, or an empty object", async () => {
-    expect(await schemaOrg("/needs/at/salisbury/")).toMatchObject({ memberOf: { name: "Trussell", identifier: "1110522" } });
-    expect(await schemaOrg("/needs/at/bath/")).toMatchObject({ memberOf: { name: "IFAN", identifier: "1180382" } });
-    expect((await schemaOrg("/needs/at/truro/")).memberOf).toEqual({});
+  it("names the network as memberOf, or leaves it out", async () => {
+    expect(await schemaOrg("/needs/at/salisbury/")).toMatchObject({ memberOf: { name: "Trussell", identifier: { value: "1110522" } } });
+    expect(await schemaOrg("/needs/at/bath/")).toMatchObject({ memberOf: { name: "Independent Food Aid Network", identifier: { value: "1180382" } } });
+    expect(await schemaOrg("/needs/at/truro/")).not.toHaveProperty("memberOf");
+  });
+
+  it("adds a BreadcrumbList for the trail, and the site-wide Give Food organisation", async () => {
+    const html = await body("/needs/at/salisbury/");
+    const blocks = Array.from(html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g), (m) => JSON.parse(m[1] as string) as Record<string, unknown>);
+    expect(blocks.map((b) => b["@type"] ?? "@graph")).toEqual(["NGO", "@graph", "BreadcrumbList"]);
+    expect(blocks[2]).toEqual({
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: "Home", item: "https://www.givefood.org.uk/" },
+        { "@type": "ListItem", position: 2, name: "Salisbury Foodbank" },
+      ],
+    });
+    expect(blocks[1]).toMatchObject({ "@graph": [{ "@type": "NGO", name: "Give Food" }, { "@type": "WebSite", inLanguage: "en" }] });
   });
 });
 
