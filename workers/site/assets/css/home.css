@@ -214,20 +214,4 @@
         background:#FAFAFA;
         border-radius:3px;
     }
-
-    /* INFOWINDOW */
-    .gm-style-iw {
-        width: auto !important;
-        height: auto !important;
-        left: 0 !important;
-        font-size: 1rem !important;
-        font-weight: 400 !important;
-        top: 0 !important;
-        overflow: hidden !important;
-        border-radius: 2px;
-        font-family:'Soehne Buch' !important;
-    }
-    .gm-style-iw-chr {
-        display:none;
-    }
 }

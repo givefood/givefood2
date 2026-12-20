@@ -1,8 +1,7 @@
 /* Maps, on any page that has one: the legend MapLibre's map gets
    (includes/maplegend.njk, moved into the map by js/maps.js), the popups'
    own look over maplibre-gl.css, and the message shown instead of a map in
-   a browser without WebGL2 (.has-map-fallback). The .gm-style-iw and
-   .infowindow rules are from the Google Maps days. */
+   a browser without WebGL2 (.has-map-fallback). */
 
 #legend {
     display:none;
@@ -59,34 +58,10 @@
 .maplibregl-popup-content address {
     margin-bottom:0.5em;
 }
-/* Legacy Google Maps styles - kept for backwards compatibility */
-.gm-style-iw {
-    width: auto !important;
-    height: auto !important;
-    left: 0 !important;
-    font-size: 1rem !important;
-    font-weight: 400 !important;
-    top: 0 !important;
-    overflow: hidden !important;
-    border-radius: 2px;
-    font-family:'Soehne Buch' !important;
-}
-.gm-style-iw-chr {
-    display:none;
-}
 .serviceareadisclaimer {
     font-size:0.9em;
     font-style:italic;
     margin-top: -5px;
-}
-.infowindow a {
-    outline:0;
-}
-.infowindow h3 {
-    margin-top:10px;
-}
-.infowindow h3, .infowindow p, .infowindow address {
-    margin-bottom:10px;
 }
 #map,
 #the-map {

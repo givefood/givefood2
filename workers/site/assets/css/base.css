@@ -188,9 +188,6 @@ tfoot {
     animation-iteration-count: infinite;
     animation-timing-function: linear; 
 }
-.pac-container:after{
-    display:none !important;
-}
 ins {
     background:#b7fdcb;
     text-decoration:none;
