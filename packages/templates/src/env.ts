@@ -10,6 +10,7 @@ import nunjucksSlim, { type Environment } from "nunjucks/browser/nunjucks-slim.j
 import { precompiledTemplates } from "./generated/precompiled";
 import { AutoescapeExtension } from "./autoescapeExtension";
 import { BlocktransExtension } from "./blocktransExtension";
+import { addBreadcrumbJsonLd } from "./breadcrumbJsonLd";
 import { loadCatalogue, translate, type Locale } from "./i18n";
 import {
   commaSeparated,
@@ -114,5 +115,5 @@ export async function render(name: string, context: Record<string, unknown> = {}
     _: (msgid: string, vars?: Record<string, unknown>) => translate(catalogue, msgid, vars),
     url: (name: string, ...args: string[]) => urlForLocale(locale, name, ...args),
   };
-  return getEnvironment().render(name, renderContext);
+  return addBreadcrumbJsonLd(getEnvironment().render(name, renderContext));
 }

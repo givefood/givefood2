@@ -868,10 +868,7 @@ describe("wfbnFoodbankLocation -- the rendered page", () => {
   });
 
   // The JSON-LD the page publishes for search engines. `seeks` is built from
-  // the RAW change_text, so the blank line becomes an empty-named Product --
-  // pinned as current behaviour (get_change_text strips it for the visible
-  // list, schema_org() does not), and it is the difference between the two
-  // that makes this worth asserting rather than assuming.
+  // the raw change_text, with the blank line dropped as the visible list does.
   it("publishes the location's schema.org block, seeded from the raw need text", async () => {
     const ld = pageJsonLd(await body("/needs/at/salisbury/amesbury/"));
 
@@ -882,19 +879,15 @@ describe("wfbnFoodbankLocation -- the rendered page", () => {
     expect(ld.location).toEqual({ "@type": "Place", geo: { "@type": "GeoCoordinates", latitude: 51.1662, longitude: -1.7827 } });
     expect(ld.address).toEqual({
       "@type": "PostalAddress",
-      addressCountry: "England",
-      postalCode: "SP2 2BB",
       streetAddress: "2 Low Street",
       addressLocality: "Salisbury",
+      addressRegion: "England",
+      postalCode: "SP2 2BB",
+      addressCountry: "GB",
     });
-    expect((ld.memberOf as Record<string, unknown>).name).toBe("Trussell");
-    expect((ld.parentOrganization as Record<string, unknown>)["@id"]).toBe("https://www.givefood.org.uk/needs/at/salisbury/");
-    expect(ld.seeks).toEqual([
-      { "@type": "Demand", itemOffered: { "@type": "Product", name: "Tinned Meat" } },
-      { "@type": "Demand", itemOffered: { "@type": "Product", name: "" } },
-      { "@type": "Demand", itemOffered: { "@type": "Product", name: "Pasta" } },
-      { "@type": "Demand", itemOffered: { "@type": "Product", name: "Rice" } },
-    ]);
+    expect(ld).not.toHaveProperty("memberOf");
+    expect(ld.parentOrganization).toMatchObject({ "@id": "https://www.givefood.org.uk/needs/at/salisbury/", memberOf: { name: "Trussell" } });
+    expect((ld.seeks as Array<{ itemOffered: { name: string } }>).map((d) => d.itemOffered.name)).toEqual(["Tinned Meat", "Pasta", "Rice"]);
   });
 
   // The Unknown sentinel takes the page's other branch: no need list, no
@@ -1407,25 +1400,31 @@ describe("wfbnFoodbankDonationpoint -- the rendered page", () => {
     const ld = pageJsonLd(await body("/needs/at/salisbury/donationpoint/tesco-extra/"));
 
     expect(ld["@type"]).toBe("Place");
+    expect(ld["@id"]).toBe("https://www.givefood.org.uk/needs/at/salisbury/donationpoint/tesco-extra/");
     expect(ld.name).toBe("Tesco Extra");
     expect(ld.url).toBe("https://tesco.invalid/store/1?utm_source=newsletter&keep=yes");
     expect(ld.telephone).toBe("01722 999888");
-    expect(ld.isAccessibleForFree).toBe(true);
-    expect(ld.location).toEqual({ "@type": "Place", geo: { "@type": "GeoCoordinates", latitude: 51.3811, longitude: -2.359 } });
+    expect(ld.amenityFeature).toEqual([{ "@type": "LocationFeatureSpecification", name: "Wheelchair accessible", value: true }]);
+    expect(ld).not.toHaveProperty("isAccessibleForFree");
+    expect(ld.geo).toEqual({ "@type": "GeoCoordinates", latitude: 51.3811, longitude: -2.359 });
     expect(ld.address).toEqual({
       "@type": "PostalAddress",
-      postalCode: "SP4 4DD",
-      addressCountry: "England",
       streetAddress: "5 Retail Park",
       addressLocality: "Salisbury",
+      addressRegion: "England",
+      postalCode: "SP4 4DD",
+      addressCountry: "GB",
     });
-    // The nested food bank, whose `name` is the locale-aware full name this
-    // handler computed -- the one value the sub-schema does not read off the
-    // row itself, and so the one a wrong argument would silently replace.
-    expect(ld.parentOrganization).toMatchObject({
-      "@id": "https://www.givefood.org.uk/needs/at/salisbury/",
-      name: "Salisbury Foodbank",
-      identifier: "1147244",
+    // The food bank, whose `name` is the locale-aware full name this handler
+    // computed -- the one value the sub-schema does not read off the row
+    // itself, and so the one a wrong argument would silently replace.
+    expect(ld.potentialAction).toMatchObject({
+      "@type": "DonateAction",
+      recipient: {
+        "@id": "https://www.givefood.org.uk/needs/at/salisbury/",
+        name: "Salisbury Foodbank",
+        identifier: { value: "1147244" },
+      },
     });
   });
 

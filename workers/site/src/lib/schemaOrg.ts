@@ -1,255 +1,376 @@
-import { toDashedUuid, type DonationPointRow, type FoodbankLocationRow, type FoodbankLocationRowNarrow, type FoodbankWithLatestNeed } from "@givefood/db";
+import { toDashedUuid, type DonationPointRow, type FoodbankLocationRowNarrow, type FoodbankWithLatestNeed } from "@givefood/db";
 import { charityRegisterUrl, emailOrFoodbankEmail, fsaUrl, phoneOrFoodbankPhone } from "@givefood/models";
 
-// givefood/const/general.py -- verbatim.
-const TRUSSELL_TRUST_SCHEMA = {
-  "@type": "NGO",
-  name: "Trussell",
-  url: "https://www.trussell.org.uk",
-  email: "enquiries@trussell.org.uk",
-  telephone: "01722580180",
-  address: {
-    "@type": "PostalAddress",
-    addressLocality: "Salisbury",
-    postalCode: "SP2 7HL",
-    streetAddress: "Unit 9 Ashfield Trading Estate, Ashfield Road",
-  },
-  identifier: "1110522",
-  duns: "346282481",
-  sameAs: "https://www.wikidata.org/wiki/Q15621299",
-};
-const IFAN_SCHEMA = {
-  "@type": "NGO",
-  name: "IFAN",
-  url: "https://www.foodaidnetwork.org.uk",
-  email: "admin@foodaidnetwork.org.uk",
-  telephone: "07535389775",
-  address: {
-    "@type": "PostalAddress",
-    addressLocality: "London",
-    postalCode: "WC2H 9JQ",
-    streetAddress: "71-75 Shelton Street",
-  },
-  identifier: "1180382",
-  duns: "224810933",
-  sameAs: "https://www.wikidata.org/wiki/Q109638006",
-};
+// JSON-LD (schema.org) for the food bank, location, donation point and
+// constituency pages. Started as a port of the Django models' schema_org()
+// methods; reworked in Dec 2026 to be valid schema.org that Google's Rich
+// Results Test and validator.schema.org accept without warnings: no null or
+// empty-object values, properties only on types that define them, ISO country
+// codes.
 
 const SITE_DOMAIN = "https://www.givefood.org.uk";
 
-// givefood/const/general.py's TRUSSELL_TRUST_SCHEMA/IFAN_SCHEMA lookup,
-// shared by Foodbank/FoodbankLocation's own memberOf (DonationPoint has no
-// memberOf field at all).
-function memberOfForNetwork(network: string | null): unknown {
-  if (network === "Trussell") return TRUSSELL_TRUST_SCHEMA;
-  if (network === "IFAN") return IFAN_SCHEMA;
-  return {};
+const REGISTERS: Record<string, { name: string; opencharities: string }> = {
+  England: { name: "Charity Commission for England and Wales", opencharities: "ew" },
+  Wales: { name: "Charity Commission for England and Wales", opencharities: "ew" },
+  Scotland: { name: "Office of the Scottish Charity Regulator", opencharities: "sc" },
+  "Northern Ireland": { name: "Charity Commission for Northern Ireland", opencharities: "ni" },
+};
+
+// The two networks a food bank can belong to. Identity only (name, site,
+// charity number, links to the same entity elsewhere): contact details for
+// someone else's organisation go stale here, as Trussell's office address did.
+const NETWORKS: Record<string, Record<string, unknown>> = {
+  Trussell: {
+    "@type": "NGO",
+    name: "Trussell",
+    url: "https://www.trussell.org.uk",
+    identifier: charityIdentifier("1110522", "England"),
+    sameAs: ["https://www.wikidata.org/wiki/Q15621299", "https://opencharities.uk/ew/1110522"],
+  },
+  IFAN: {
+    "@type": "NGO",
+    name: "Independent Food Aid Network",
+    alternateName: "IFAN",
+    url: "https://www.foodaidnetwork.org.uk",
+    identifier: charityIdentifier("1180382", "England"),
+    sameAs: ["https://www.wikidata.org/wiki/Q109638006", "https://opencharities.uk/ew/1180382"],
+  },
+};
+
+function present(value: string | null | undefined): value is string {
+  return typeof value === "string" && value.trim() !== "";
 }
 
-// FoodbankChange's `seeks` block -- identical computation duplicated
-// across all three schema_org() ports below (Foodbank/FoodbankLocation/
-// FoodbankDonationPoint all seek the same latest_need).
-function computeSeeks(changeText: string): unknown[] {
-  if (changeText === "Nothing" || changeText === "Unknown" || changeText === "Facebook") return [];
-  return changeText.split("\n").map((need) => ({ "@type": "Demand", itemOffered: { "@type": "Product", name: need } }));
-}
-
-// Foodbank.schema_org() -- givefood/models/foodbank.py:179-256. Tolerant
-// parity, not byte-exact: this isn't a Phase 2 API surface, and Python's
-// `json.dumps(..., sort_keys=True)` output can't be matched byte-for-byte
-// by JSON.stringify without a custom serialiser -- not worth building for
-// a field search engines read, not golden-tested.
-//
-// `asSubProperty` mirrors the Python method's own `as_sub_property` arg
-// (@context/seeks dropped) -- FoodbankLocation/FoodbankDonationPoint's own
-// schema_org() nest a `parentOrganization` built this way.
-export function buildFoodbankSchemaOrg(foodbank: FoodbankWithLatestNeed, fullName: string, asSubProperty = false): Record<string, unknown> {
-  const [latStr, lngStr] = foodbank.lat_lng.split(",");
-  const changeText = foodbank.latestNeed?.change_text ?? "Nothing";
-  const seeks = computeSeeks(changeText);
-
-  const address: Record<string, unknown> = {
-    "@type": "PostalAddress",
-    postalCode: foodbank.postcode,
-    addressCountry: foodbank.country,
-    streetAddress: foodbank.address,
-  };
-  if (foodbank.district) address.addressLocality = foodbank.district;
-
-  const sameAs: string[] = [foodbank.url, `${SITE_DOMAIN}/${toDashedUuid(foodbank.uuid)}/`];
-  if (foodbank.place_id && foodbank.plus_code_global) {
-    sameAs.push(`https://www.google.co.uk/maps/place/${encodeURIComponent(foodbank.plus_code_global)}/`);
+// Drops keys whose value is null, undefined or an empty string, so the
+// builders can list every property in order and let absent ones fall away.
+function compact(obj: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(obj)) {
+    if (value === null || value === undefined) continue;
+    if (typeof value === "string" && value.trim() === "") continue;
+    if (Array.isArray(value) && value.length === 0) continue;
+    out[key] = value;
   }
+  return out;
+}
+
+function charityIdentifier(charityNumber: string | null, country: string | null): Record<string, unknown> | null {
+  if (!present(charityNumber)) return null;
+  const register = country ? REGISTERS[country] : undefined;
+  return compact({ "@type": "PropertyValue", propertyID: register?.name, value: charityNumber.trim() });
+}
+
+function opencharitiesUrl(charityNumber: string | null, country: string | null): string | null {
+  if (!present(charityNumber)) return null;
+  const register = country ? REGISTERS[country] : undefined;
+  if (!register) return null;
+  const number = register.opencharities === "ni" ? charityNumber.trim().replace(/^NIC/i, "") : charityNumber.trim();
+  return `https://opencharities.uk/${register.opencharities}/${encodeURIComponent(number)}`;
+}
+
+// schema.org wants an ISO 3166-1 alpha-2 code. Jersey, Guernsey and the Isle
+// of Man are not part of GB, and donation points store the first two only as
+// "Channel Islands" (or nothing at all), so the postcode decides.
+export function isoCountry(postcode: string | null, country: string | null): string {
+  const area = (postcode ?? "").trim().toUpperCase().slice(0, 2);
+  if (area === "JE") return "JE";
+  if (area === "GY") return "GG";
+  if (area === "IM") return "IM";
+  if (country === "Jersey") return "JE";
+  if (country === "Guernsey") return "GG";
+  if (country === "Isle of Man") return "IM";
+  return "GB";
+}
+
+// Addresses are stored one line per row with CRLF breaks; JSON-LD wants one
+// string, and a literal "\r\n" in it reads badly wherever it is shown.
+function oneLine(address: string | null): string | null {
+  if (!present(address)) return null;
+  return address
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "")
+    .join(", ");
+}
+
+function postalAddress(row: { address: string | null; postcode: string | null; district?: string | null; country: string | null }): Record<string, unknown> {
+  const region = present(row.country) && row.country !== "Channel Islands" ? row.country : null;
+  return compact({
+    "@type": "PostalAddress",
+    streetAddress: oneLine(row.address),
+    addressLocality: row.district,
+    addressRegion: region,
+    postalCode: row.postcode?.trim(),
+    addressCountry: isoCountry(row.postcode, row.country),
+  });
+}
+
+// lat_lng is the NOT NULL column (latitude/longitude are nullable). A
+// malformed value yields no geo rather than NaN, which JSON writes as null.
+function geoCoordinates(latLng: string | null): Record<string, unknown> | null {
+  if (!latLng) return null;
+  const [latStr, lngStr] = latLng.split(",");
+  const latitude = Number(latStr);
+  const longitude = Number(lngStr);
+  if (!latStr?.trim() || !lngStr?.trim() || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  return { "@type": "GeoCoordinates", latitude, longitude };
+}
+
+// Stored as "2026-12-19 15:08:28.072000" (UTC). The date is all a Demand needs.
+function isoDate(value: string | null | undefined): string | null {
+  const m = /^(\d{4}-\d{2}-\d{2})/.exec(value ?? "");
+  return m ? m[1]! : null;
+}
+
+// The latest need as Demand entries -- one per item, blank lines and the
+// 'Nothing'/'Unknown'/'Facebook' sentinels dropped.
+function computeSeeks(foodbank: FoodbankWithLatestNeed): Record<string, unknown>[] {
+  const need = foodbank.latestNeed;
+  const changeText = need?.change_text ?? "Nothing";
+  if (changeText === "Nothing" || changeText === "Unknown" || changeText === "Facebook") return [];
+  const validFrom = isoDate(need?.created);
+  return changeText
+    .split("\n")
+    .map((item) => item.trim())
+    .filter((item) => item !== "")
+    .map((item) => compact({ "@type": "Demand", itemOffered: { "@type": "Product", name: item }, validFrom }));
+}
+
+function foodbankPageUrl(slug: string): string {
+  return `${SITE_DOMAIN}/needs/at/${slug}/`;
+}
+
+function googleMapsUrl(placeId: string | null, plusCodeGlobal: string | null): string | null {
+  if (!present(placeId) || !present(plusCodeGlobal)) return null;
+  return `https://www.google.co.uk/maps/place/${encodeURIComponent(plusCodeGlobal)}/`;
+}
+
+// An organisation's whereabouts. hasMap is a Place property, so the Google
+// Maps link goes here rather than on the NGO.
+function placeWithGeo(geo: Record<string, unknown> | null, hasMap: string | null): Record<string, unknown> | null {
+  if (!geo && !hasMap) return null;
+  return compact({ "@type": "Place", geo, hasMap });
+}
+
+// The food bank as an NGO. `asSubProperty` leaves out @context and seeks, for
+// when it is nested in a location's or donation point's own document.
+export function buildFoodbankSchemaOrg(foodbank: FoodbankWithLatestNeed, fullName: string, asSubProperty = false): Record<string, unknown> {
+  // The uuid permalink (/<uuid>/ redirects to the food bank page) stays
+  // stable across slug changes.
+  const sameAs: string[] = [`${SITE_DOMAIN}/${toDashedUuid(foodbank.uuid)}/`];
   if (foodbank.charity_number) {
     const registerUrl = charityRegisterUrl(foodbank.charity_number, foodbank.country);
-    if (registerUrl) sameAs.push(registerUrl);
+    // The Isle of Man "register" is one index page for every charity, not
+    // this one's.
+    if (registerUrl && foodbank.country !== "Isle of Man") sameAs.push(registerUrl);
+    const oc = opencharitiesUrl(foodbank.charity_number, foodbank.country);
+    if (oc) sameAs.push(oc);
   }
-  if (foodbank.fsa_id) {
+  if (present(foodbank.fsa_id)) {
     const url = fsaUrl(foodbank.fsa_id);
     if (url) sameAs.push(url);
   }
-  if (foodbank.facebook_page) sameAs.push(`https://www.facebook.com/${foodbank.facebook_page}`);
+  if (present(foodbank.facebook_page)) sameAs.push(`https://www.facebook.com/${foodbank.facebook_page}`);
 
-  const schema: Record<string, unknown> = {
+  const geo = geoCoordinates(foodbank.lat_lng);
+  const network = foodbank.network ? NETWORKS[foodbank.network] : undefined;
+
+  return compact({
     ...(asSubProperty ? {} : { "@context": "https://schema.org" }),
     "@type": "NGO",
-    "@id": `${SITE_DOMAIN}/needs/at/${foodbank.slug}/`,
+    "@id": foodbankPageUrl(foodbank.slug),
     additionalType: "https://www.wikidata.org/wiki/Q113603",
     name: fullName,
     alternateName: foodbank.alt_name,
     url: foodbank.url,
     email: foodbank.contact_email,
     telephone: foodbank.phone_number,
-    address,
-    location: {
-      "@type": "Place",
-      geo: { "@type": "GeoCoordinates", latitude: Number(latStr), longitude: Number(lngStr) },
-    },
-    identifier: foodbank.charity_number,
-    memberOf: memberOfForNetwork(foodbank.network),
+    address: postalAddress(foodbank),
+    location: placeWithGeo(geo, googleMapsUrl(foodbank.place_id, foodbank.plus_code_global)),
+    identifier: charityIdentifier(foodbank.charity_number, foodbank.country),
+    memberOf: network,
+    areaServed: present(foodbank.parliamentary_constituency_name)
+      ? { "@type": "AdministrativeArea", name: foodbank.parliamentary_constituency_name }
+      : null,
     sameAs,
-  };
-  if (foodbank.parliamentary_constituency_name) {
-    schema.areaServed = { "@type": "AdministrativeArea", name: foodbank.parliamentary_constituency_name };
-  }
-  if (!asSubProperty && seeks.length > 0) schema.seeks = seeks;
-
-  return schema;
+    seeks: asSubProperty ? null : computeSeeks(foodbank),
+  });
 }
 
 export function schemaOrgStr(foodbank: FoodbankWithLatestNeed, fullName: string): string {
-  return JSON.stringify(buildFoodbankSchemaOrg(foodbank, fullName), null, 2);
+  return jsonLdStr(buildFoodbankSchemaOrg(foodbank, fullName));
 }
 
-// FoodbankLocation.schema_org() -- givefood/models/foodbank.py:822-887.
-// `locationFullName` is `"{location.name}, {foodbank full name}"`
-// (FoodbankLocation.full_name()). `asSubProperty` mirrors the Python
-// method's own `as_sub_property` arg -- unlike Foodbank.schema_org(),
-// Django's own source sets `@context` unconditionally (verified directly:
-// it's in the dict literal, then redundantly reassigned only when NOT a
-// sub-property) so it's present here regardless of the flag; only `seeks`
-// is actually gated by it, same as the Foodbank version.
+function locationPageUrl(location: FoodbankLocationRowNarrow): string {
+  return `${SITE_DOMAIN}/needs/at/${location.foodbank_slug}/${location.slug}/`;
+}
+
+// A food bank location -- a centre where it gives out food -- as an NGO that
+// is part of the food bank. `locationFullName` is "{location}, {food bank}".
 export function buildLocationSchemaOrg(
   location: FoodbankLocationRowNarrow,
   foodbank: FoodbankWithLatestNeed,
   fullName: string,
   locationFullName: string,
-  asSubProperty = false,
 ): Record<string, unknown> {
-  const changeText = foodbank.latestNeed?.change_text ?? "Nothing";
-  const seeks = computeSeeks(changeText);
-  // location.latitude/.longitude are nullable in production (lat_lng is
-  // not) -- same reasoning as buildFoodbankSchemaOrg above.
-  const [locationLatStr, locationLngStr] = location.lat_lng.split(",");
-
-  const schema: Record<string, unknown> = {
+  const geo = geoCoordinates(location.lat_lng);
+  const hasAddress = present(location.address) || present(location.postcode);
+  return compact({
     "@context": "https://schema.org",
     "@type": "NGO",
-    "@id": `${SITE_DOMAIN}/needs/at/${location.foodbank_slug}/${location.slug}/`,
+    "@id": locationPageUrl(location),
     name: locationFullName,
     url: foodbank.url,
     email: emailOrFoodbankEmail(location.email, location.foodbank_email),
     telephone: phoneOrFoodbankPhone(location.phone_number, location.foodbank_phone_number),
-    location: {
-      "@type": "Place",
-      geo: { "@type": "GeoCoordinates", latitude: Number(locationLatStr), longitude: Number(locationLngStr) },
-    },
-    identifier: foodbank.charity_number,
-    memberOf: memberOfForNetwork(location.foodbank_network),
+    address: hasAddress ? postalAddress(location) : null,
+    location: placeWithGeo(geo, googleMapsUrl(location.place_id, location.plus_code_global)),
     parentOrganization: buildFoodbankSchemaOrg(foodbank, fullName, true),
-  };
-  if (location.address || location.postcode) {
-    const address: Record<string, unknown> = { "@type": "PostalAddress", addressCountry: location.country };
-    if (location.postcode) address.postalCode = location.postcode;
-    if (location.address) address.streetAddress = location.address;
-    if (location.district) address.addressLocality = location.district;
-    schema.address = address;
+    seeks: computeSeeks(foodbank),
+  });
+}
+
+export function locationSchemaOrgStr(location: FoodbankLocationRowNarrow, foodbank: FoodbankWithLatestNeed, fullName: string, locationFullName: string): string {
+  return jsonLdStr(buildLocationSchemaOrg(location, foodbank, fullName, locationFullName));
+}
+
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
+
+// "9:00 AM" -> "09:00". A start time with no AM/PM ("12:00 – 10:30 PM") takes
+// the end time's, which is how Google Places writes a range within one half
+// of the day.
+function to24h(text: string, fallbackMeridiem: string | null): string | null {
+  const m = /^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i.exec(text.trim());
+  if (!m) return null;
+  const meridiem = (m[3] ?? fallbackMeridiem)?.toUpperCase();
+  if (!meridiem) return null;
+  let hour = Number(m[1]);
+  const minute = Number(m[2]);
+  if (hour < 1 || hour > 12 || minute > 59) return null;
+  if (meridiem === "AM" && hour === 12) hour = 0;
+  if (meridiem === "PM" && hour !== 12) hour += 12;
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+function parseRanges(hours: string): Array<[string, string]> | null {
+  if (/^open 24 hours$/i.test(hours)) return [["00:00", "23:59"]];
+  const ranges: Array<[string, string]> = [];
+  for (const range of hours.split(",")) {
+    const parts = range.split(/\s*[–—-]\s*/);
+    if (parts.length !== 2) return null;
+    const endMeridiem = /(AM|PM)\s*$/i.exec(parts[1]!)?.[1] ?? null;
+    const opens = to24h(parts[0]!, endMeridiem);
+    const closes = to24h(parts[1]!, null);
+    if (!opens || !closes) return null;
+    ranges.push([opens, closes]);
   }
-  if (!asSubProperty && seeks.length > 0) schema.seeks = seeks;
-
-  return schema;
+  return ranges;
 }
 
-export function locationSchemaOrgStr(location: FoodbankLocationRow, foodbank: FoodbankWithLatestNeed, fullName: string, locationFullName: string): string {
-  return JSON.stringify(buildLocationSchemaOrg(location, foodbank, fullName, locationFullName), null, 2);
+// `opening_hours` is seven "Day: hours" lines, Monday first. Days with the
+// same hours share one OpeningHoursSpecification; closed days are left out,
+// which schema.org reads as closed. Any line that doesn't parse drops the
+// whole lot, since partial hours would claim the shop shuts on that day.
+export function openingHoursSpecification(openingHours: string | null): Record<string, unknown>[] | null {
+  if (!present(openingHours)) return null;
+  const lines = openingHours.split("\n").map((line) => line.trim());
+  if (lines.length !== 7) return null;
+  const byRange = new Map<string, { opens: string; closes: string; days: string[] }>();
+  for (const [index, line] of lines.entries()) {
+    const day = DAYS[index]!;
+    const sep = line.indexOf(": ");
+    if (sep === -1 || line.slice(0, sep) !== day) return null;
+    const hours = line.slice(sep + 2).trim();
+    if (hours === "Closed") continue;
+    const ranges = parseRanges(hours);
+    if (!ranges) return null;
+    for (const [opens, closes] of ranges) {
+      const key = `${opens}-${closes}`;
+      const entry = byRange.get(key) ?? { opens, closes, days: [] };
+      entry.days.push(day);
+      byRange.set(key, entry);
+    }
+  }
+  return Array.from(byRange.values()).map(({ opens, closes, days }) => ({
+    "@type": "OpeningHoursSpecification",
+    dayOfWeek: days.length === 1 ? days[0] : days,
+    opens,
+    closes,
+  }));
 }
 
-// FoodbankDonationPoint.schema_org() -- givefood/models/foodbank.py:1064-1148.
-// Tolerant parity extends to `openingHoursSpecification` too: this omits
-// it rather than re-parsing `opening_hours` a second time for a JSON-LD
-// field, not golden-tested output either.
+// A donation point -- usually a supermarket with a collection trolley -- as a
+// Place. A Place can't have seeks or a parent organisation, so the food bank
+// it collects for, with its shopping list, hangs off a DonateAction.
 export function buildDonationPointSchemaOrg(donationpoint: DonationPointRow, foodbank: FoodbankWithLatestNeed, fullName: string): Record<string, unknown> {
-  const changeText = foodbank.latestNeed?.change_text ?? "Nothing";
-  const seeks = computeSeeks(changeText);
-  // donationpoint.latitude/.longitude are nullable in production (lat_lng
-  // is not) -- same reasoning as buildFoodbankSchemaOrg above.
-  const [dpLatStr, dpLngStr] = donationpoint.lat_lng.split(",");
-
-  const address: Record<string, unknown> = {
-    "@type": "PostalAddress",
-    postalCode: donationpoint.postcode,
-    addressCountry: donationpoint.country,
-    streetAddress: donationpoint.address,
-  };
-  if (donationpoint.district) address.addressLocality = donationpoint.district;
-
-  const schema: Record<string, unknown> = {
+  const pageUrl = `${SITE_DOMAIN}/needs/at/${foodbank.slug}/donationpoint/${donationpoint.slug}/`;
+  const recipient = compact({ ...buildFoodbankSchemaOrg(foodbank, fullName, true), seeks: computeSeeks(foodbank) });
+  return compact({
     "@context": "https://schema.org",
     "@type": "Place",
+    "@id": pageUrl,
     name: donationpoint.name,
     url: donationpoint.url,
     telephone: donationpoint.phone_number,
-    isAccessibleForFree: donationpoint.wheelchair_accessible,
-    address,
-    location: {
-      "@type": "Place",
-      geo: { "@type": "GeoCoordinates", latitude: Number(dpLatStr), longitude: Number(dpLngStr) },
-    },
-    parentOrganization: buildFoodbankSchemaOrg(foodbank, fullName, true),
-  };
-  if (seeks.length > 0) schema.seeks = seeks;
-
-  return schema;
+    address: postalAddress(donationpoint),
+    geo: geoCoordinates(donationpoint.lat_lng),
+    hasMap: googleMapsUrl(donationpoint.place_id, donationpoint.plus_code_global),
+    openingHoursSpecification: openingHoursSpecification(donationpoint.opening_hours),
+    amenityFeature:
+      donationpoint.wheelchair_accessible === null
+        ? null
+        : [{ "@type": "LocationFeatureSpecification", name: "Wheelchair accessible", value: donationpoint.wheelchair_accessible }],
+    potentialAction: { "@type": "DonateAction", recipient },
+  });
 }
 
 export function donationPointSchemaOrgStr(donationpoint: DonationPointRow, foodbank: FoodbankWithLatestNeed, fullName: string): string {
-  return JSON.stringify(buildDonationPointSchemaOrg(donationpoint, foodbank, fullName), null, 2);
+  return jsonLdStr(buildDonationPointSchemaOrg(donationpoint, foodbank, fullName));
 }
 
-// ParliamentaryConstituency.schema_org() -- givefood/models/political.py:56-72.
-// `containsPlace` is every open food bank's and open location's own
-// schema_org(as_sub_property=True), same call this constituency's food
-// banks/locations already make on their own pages -- callers pass
-// pre-computed fullName strings, matching every builder above (this file
-// has no locale awareness of its own).
-// Python's urllib.parse.quote_plus -- encodeURIComponent's unreserved set
-// additionally leaves `! ' ( ) *` unescaped, which quote_plus does not
-// (its safe set is just the RFC 3986 unreserved chars, A-Za-z0-9_.-~).
-// No literal spaces reach this in practice (the one caller already
-// replaces them with "_" first, mirroring quote_plus's own space->"+"
-// only mattering when spaces are still present).
+// Python's urllib.parse.quote_plus, for the Wikipedia link: encodeURIComponent
+// also leaves `! ' ( ) *` unescaped, which quote_plus does not.
 function quotePlus(value: string): string {
   return encodeURIComponent(value).replace(/[!'()*]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 
+// A constituency's food banks and locations as the Places it contains. Each
+// links to its own page, where the full NGO document is.
 export function buildConstituencySchemaOrg(
   constituency: { name: string | null },
   foodbanks: Array<{ foodbank: FoodbankWithLatestNeed; fullName: string }>,
   locations: Array<{ location: FoodbankLocationRowNarrow; foodbank: FoodbankWithLatestNeed; fullName: string; locationFullName: string }>,
 ): Record<string, unknown> {
-  const containsPlace: unknown[] = [
-    ...foodbanks.map(({ foodbank, fullName }) => buildFoodbankSchemaOrg(foodbank, fullName, true)),
-    ...locations.map(({ location, foodbank, fullName, locationFullName }) =>
-      buildLocationSchemaOrg(location, foodbank, fullName, locationFullName, true),
+  const containsPlace: Record<string, unknown>[] = [
+    ...foodbanks.map(({ foodbank, fullName }) =>
+      compact({
+        "@type": "Place",
+        name: fullName,
+        url: foodbankPageUrl(foodbank.slug),
+        address: postalAddress(foodbank),
+        geo: geoCoordinates(foodbank.lat_lng),
+      }),
+    ),
+    ...locations.map(({ location, locationFullName }) =>
+      compact({
+        "@type": "Place",
+        name: locationFullName,
+        url: locationPageUrl(location),
+        address: present(location.address) || present(location.postcode) ? postalAddress(location) : null,
+        geo: geoCoordinates(location.lat_lng),
+      }),
     ),
   ];
-  return {
+  return compact({
     "@context": "https://schema.org",
     "@type": "AdministrativeArea",
     name: constituency.name,
     containsPlace,
-    sameAs: `https://en.wikipedia.org/wiki/${quotePlus((constituency.name ?? "").replace(/ /g, "_"))}_(UK_Parliament_constituency)`,
-  };
+    sameAs: present(constituency.name)
+      ? `https://en.wikipedia.org/wiki/${quotePlus(constituency.name.replace(/ /g, "_"))}_(UK_Parliament_constituency)`
+      : null,
+  });
 }
 
 export function constituencySchemaOrgStr(
@@ -257,5 +378,15 @@ export function constituencySchemaOrgStr(
   foodbanks: Array<{ foodbank: FoodbankWithLatestNeed; fullName: string }>,
   locations: Array<{ location: FoodbankLocationRowNarrow; foodbank: FoodbankWithLatestNeed; fullName: string; locationFullName: string }>,
 ): string {
-  return JSON.stringify(buildConstituencySchemaOrg(constituency, foodbanks, locations), null, 2);
+  return jsonLdStr(buildConstituencySchemaOrg(constituency, foodbanks, locations));
+}
+
+// JSON for inside a <script> element. Item names come from food banks' own
+// websites, so a "</script>" in one must not end the element: escaping every
+// "<" (and the two JS line separators) keeps the JSON identical once parsed.
+export function jsonLdStr(value: unknown): string {
+  return JSON.stringify(value, null, 2)
+    .replace(/</g, "\\u003c")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
 }
