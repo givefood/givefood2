@@ -127,6 +127,9 @@ function initMap() {
     const nav = new maplibregl.NavigationControl();
     map.addControl(nav, 'top-right');
 
+    const needsBoundsFetch = !hasPosition && !config.bounds && Boolean(config.geojson);
+    const geojsonPromise = needsBoundsFetch ? fetchGeoJSON(config.geojson) : null;
+
     map.on('load', async () => {
         const orgimg = await map.loadImage('/static/img/mapmarkers/red.png');
         const locimg = await map.loadImage('/static/img/mapmarkers/yellow.png');
@@ -136,9 +139,11 @@ function initMap() {
         map.addImage('locmrkr', locimg.data);
         map.addImage('dpmrkr', dpimg.data);
 
+        const geojsonData = geojsonPromise ? await geojsonPromise : null;
+
         map.addSource('givefood', {
             type: 'geojson',
-            data: config.geojson,
+            data: geojsonData || config.geojson,
         });
 
         for (const [layer, props] of Object.entries(layers)) {
@@ -210,8 +215,8 @@ function initMap() {
             'filter': ['has', 'PCON24NM'],
         });
 
-        if (!hasPosition && !config.bounds && config.geojson) {
-            fitMapToBoundsFromGeoJSON(config.geojson);
+        if (geojsonData) {
+            fitMapToBoundsFromGeoJSON(geojsonData);
         }
 
         if (hasPosition && config.location_marker === true) {
@@ -384,13 +389,21 @@ function buildPopupContent(name, type, address, url, foodbank) {
     return html;
 }
 
-async function fitMapToBoundsFromGeoJSON(geojsonUrl) {
+async function fetchGeoJSON(geojsonUrl) {
     try {
         const response = await fetch(geojsonUrl);
-        if (!response.ok) return;
-        
-        const data = await response.json();
-        if (!data.features || data.features.length === 0) return;
+        if (!response.ok) return null;
+
+        return await response.json();
+    } catch (e) {
+        console.warn('Failed to fetch GeoJSON for bounds calculation:', e);
+        return null;
+    }
+}
+
+function fitMapToBoundsFromGeoJSON(data) {
+    try {
+        if (!data || !data.features || data.features.length === 0) return;
         
         const bounds = new maplibregl.LngLatBounds();
         
@@ -418,7 +431,7 @@ async function fitMapToBoundsFromGeoJSON(geojsonUrl) {
             });
         }
     } catch (e) {
-        console.warn('Failed to fetch GeoJSON for bounds calculation:', e);
+        console.warn('Failed to calculate bounds from GeoJSON:', e);
     }
 }
 
