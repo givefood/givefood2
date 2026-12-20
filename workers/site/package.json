@@ -6,6 +6,7 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "types": "wrangler types",
+    "build:assets": "node assets/build.mjs",
     "typecheck": "pnpm --filter @givefood/templates run precompile && tsc --noEmit"
   },
   "dependencies": {
@@ -24,6 +25,7 @@
     "@cloudflare/workers-types": "^5.20261217.1",
     "@types/node": "^26.6.12",
     "cf": "^1.2.0",
+    "esbuild": "^0.28.2",
     "typescript": "^7.1.2",
     "wrangler": "^4.176.0"
   }

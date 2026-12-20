@@ -1,0 +1,105 @@
+/* Maps, on any page that has one: the legend MapLibre's map gets
+   (includes/maplegend.njk, moved into the map by js/maps.js), the popups'
+   own look over maplibre-gl.css, and the message shown instead of a map in
+   a browser without WebGL2 (.has-map-fallback). The .gm-style-iw and
+   .infowindow rules are from the Google Maps days. */
+
+#legend {
+    display:none;
+    background:#fff;
+    padding:5px;
+    margin:5px;
+    border:1px solid #dbdbdb;
+    border-radius:4px;
+    font-size:0.85em;
+}
+#legend img {
+    width:18px;
+    vertical-align:middle;
+}
+#legend .deliveryarea {
+    display:inline-block;
+    margin:3px;
+    width:12px;
+    height:12px;
+    vertical-align:middle;
+    background:rgb(247, 167, 35, 0.2);
+    border:1px solid rgb(247, 167, 35);
+    border-radius: 2px;
+}
+.deliveryareadisclaimer {
+    font-size:0.9em;
+    font-style:italic;
+}
+/* MapLibre popup styles */
+.maplibregl-popup {
+    max-width: 300px;
+}
+.maplibregl-popup-content {
+    font-family:"Soehne Buch","Helvetica Neue",Helvetica,Arial,sans-serif;
+    font-size:1rem;
+    font-weight: 400;
+    color:rgb(53, 55, 64);
+    padding:10px;
+}
+.maplibregl-popup-content .popup-title {
+    font-weight: 700;
+    margin-bottom: 0.5em;
+}
+.maplibregl-popup-content .button {
+    margin-top:0.5em;
+}
+.maplibregl-popup-close-button {
+    display:none;
+}
+.maplibregl-popup-content p {
+    padding:0;
+    margin-bottom:0.25em;
+}
+.maplibregl-popup-content address {
+    margin-bottom:0.5em;
+}
+/* Legacy Google Maps styles - kept for backwards compatibility */
+.gm-style-iw {
+    width: auto !important;
+    height: auto !important;
+    left: 0 !important;
+    font-size: 1rem !important;
+    font-weight: 400 !important;
+    top: 0 !important;
+    overflow: hidden !important;
+    border-radius: 2px;
+    font-family:'Soehne Buch' !important;
+}
+.gm-style-iw-chr {
+    display:none;
+}
+.serviceareadisclaimer {
+    font-size:0.9em;
+    font-style:italic;
+    margin-top: -5px;
+}
+.infowindow a {
+    outline:0;
+}
+.infowindow h3 {
+    margin-top:10px;
+}
+.infowindow h3, .infowindow p, .infowindow address {
+    margin-bottom:10px;
+}
+#map,
+#the-map {
+    background:#F8F4F0;
+}
+#map.has-map-fallback,
+#the-map.has-map-fallback {
+    height:auto !important;
+    background:#F8F4F0 !important;
+    border-radius:0.25rem;
+    margin-bottom:10px;
+}
+.map-fallback {
+    padding:1rem;
+    text-align:center;
+}

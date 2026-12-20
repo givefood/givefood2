@@ -318,7 +318,8 @@ describe("api2Index -- GET /api/2/", () => {
     expect(html).toContain('<h2 id="mcp">MCP server</h2>');
     expect(html).toContain('<input class="input" id="mcp_url" type="text" value="https://www.givefood.org.uk/mcp" readonly');
     expect(html).toContain('<button type="button" class="button" data-copy="mcp_url">');
-    expect(html).toContain('<script src="/static/js/copy.js?v=');
+    // The copy button's script (assets/js/copy.js) is in gf.js.
+    expect(html).toContain('<script src="/static/js/gf.js?v=');
   });
 
   // WP 5.6 / PLAN.md §8.8, maintainer decision 2026-09-02: gfdumps' daily

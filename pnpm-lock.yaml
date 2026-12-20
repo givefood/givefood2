@@ -383,6 +383,9 @@ importers:
       cf:
         specifier: ^1.2.0
         version: 1.2.0(@types/node@26.6.12)
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       typescript:
         specifier: ^7.1.2
         version: 7.1.2

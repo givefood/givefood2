@@ -1,8 +1,7 @@
 {% extends "page.njk" %}
+{% block body_class %}page-home{% endblock %}
 
 {% block head %}
-  <link rel="stylesheet" href="/static/css/hp.css?v={{ version }}">
-  <link rel="stylesheet" href="/static/css/autocomplete.css?v={{ version }}">
   <meta name="description" content="{% blocktrans with in_country=_(country_in) %}Find food banks {{ in_country }}, see what they need and how you can help by donating or volunteering.{% endblocktrans %}">
   <link rel="alternate" type="application/rss+xml" title="Give Food RSS" href="{{ url('wfbn:rss') }}">
   <meta name="twitter:card" content="summary">
@@ -88,7 +87,5 @@
 {% block script %}
 
   {% include "includes/mapconfig.njk" %}
-  <script src="/static/js/autocomplete.js?v={{ version }}" defer></script>
-  <script src="/static/js/wfbn.js?v={{ version }}" defer onload="init()"></script>
 
 {% endblock %}

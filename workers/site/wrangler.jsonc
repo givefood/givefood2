@@ -17,8 +17,13 @@
   // packages/templates/src/generated/precompiled.js is gitignored
   // (generated, not committed -- see that package's .gitignore entry), so
   // without this the build step fails to resolve it. See PLAN.md §6.2.3.
+  //
+  // The same command also builds the public site's CSS and JS
+  // (workers/site/assets/build.mjs): gf.css, gf.js, dark.css, print.css and
+  // chart-colors.js in dist/static/static are build output, not in git, so
+  // a deploy without this step would serve none of them.
   "build": {
-    "command": "pnpm --filter @givefood/templates run precompile",
+    "command": "pnpm --filter @givefood/templates run precompile && pnpm --filter @givefood/site run build:assets",
     // ONLY the .njk/.po source -- not packages/templates/src, which is
     // where the command's own output (src/generated/) lands. Watching that
     // too makes every run of the command trigger the watcher, which
@@ -28,7 +33,9 @@
     // import graph (including packages/templates/src/*.ts) independently
     // of this -- watch_dir only scopes when to rerun the custom build
     // command above, and only .njk/.po files affect what it produces.
-    "watch_dir": ["../../packages/templates/templates", "../../packages/templates/locale"]
+    // assets/ is the CSS/JS source; its output goes to dist/static, which
+    // isn't watched, for the same reason as above.
+    "watch_dir": ["../../packages/templates/templates", "../../packages/templates/locale", "./assets"]
   },
 
   // >= 2026-08-04 turns on nodejs_compat and nodejs_compat_v2 with no flag.

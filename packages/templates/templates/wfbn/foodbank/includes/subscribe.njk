@@ -66,8 +66,6 @@
         </div>
     </div>
 </div>
-<script src="/static/js/tabber.js?v={{ version }}" defer></script>
-<script src="/static/js/webpush.js?v={{ version }}" defer></script>
 <script>
     document.addEventListener('DOMContentLoaded', function() {
         initWebPush('{{ foodbank.slug }}', '{{ url("wfbn-generic:webpush_config") }}');

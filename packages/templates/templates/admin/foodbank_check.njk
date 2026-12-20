@@ -245,7 +245,7 @@
           {% endfor %}
         </ul>
       </div>
-      {# check.html:306 -- tabber.js hides panels with ".sections .tabcontent",
+      {# check.html:306 -- tabs.js (in gf.js) hides panels with ".sections .tabcontent",
          so without this wrapper changetab() only ever un-hides the panel that
          was clicked and never re-hides the one already showing: every tab
          click stacked another iframe on screen. The panels are plain divs, as
@@ -273,5 +273,5 @@
 {% endblock %}
 
 {% block script %}
-<script src="/static/js/tabber.js?v={{ version }}" defer></script>
+<script src="/static/js/gf.js?v={{ version }}" defer></script>
 {% endblock %}

@@ -2,12 +2,12 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath, URL } from "node:url";
 import { describe, expect, it } from "vitest";
 
-// The sticky app bar (includes/appbar.njk). gf.js decides whether to show
-// it, and it's a shipped asset with no build step, so this runs THE SHIPPED
-// SCRIPT against a fake DOM: which browsers get it, which badge, when it
+// The sticky app bar (includes/appbar.njk). assets/js/app-bar.js (bundled
+// into static/js/gf.js) decides whether to show it, so this runs that
+// source file against a fake DOM: which browsers get it, which badge, when it
 // appears, and that closing it is remembered for good.
 const GF_JS: string = readFileSync(
-  fileURLToPath(new URL("../../../dist/static/static/js/gf.js", import.meta.url)),
+  fileURLToPath(new URL("../../../assets/js/app-bar.js", import.meta.url)),
   "utf8",
 );
 

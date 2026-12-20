@@ -1,18 +1,17 @@
 {% extends "page.njk" %}
+{% block body_class %}page-api-docs{% endblock %}
 {% import "api2/_macros.njk" as macros %}
 
 {% block title %}Give Food API Docs {% endblock %}
 
-{# No dark mode here yet: api.css and the code sample block are light only.
+{# No dark mode here yet: api-docs.css and the code sample block are light only.
    That also means the plain light logo, not includes/logo.njk. #}
 {% block color_scheme %}<meta name="theme-color" content="#F2DECB">{% endblock %}
 {% block dark_mode %}{% endblock %}
 
 {% block head %}
-  <link rel="stylesheet" href="/static/css/api.css?v={{ version }}">
   <link rel="stylesheet" href="/static/css/highlight-default.css?v={{ version }}">
   <link rel="service-desc" href="/api/2/openapi.json" type="application/openapi+json">
-  <script src="/static/js/api2.js?v={{ version }}" defer></script>
   <script src="/static/js/highlight.pack.js?v={{ version }}" defer></script>
   <meta name="description" content="We're a UK charity that aims to help local organisations address the immediate and critical need created by food insecurity">
 {% endblock %}

@@ -1,3 +1,31 @@
+// The MapLibre maps of food banks, locations and donation points, and the
+// "use my location" button. Used on the homepage, the country pages,
+// /needs/, food bank, location and donation point pages, constituency
+// pages and the admin map.
+//
+// A page with a map has <div id="map"> and includes includes/mapconfig.njk,
+// which loads MapLibre (includes/maplibre.njk) and sets window.gfMapConfig:
+//   lat, lng, zoom   centre the map on a point (location_marker: true adds
+//                    a blue "you are here" dot), or
+//   bounds           {north, south, east, west} to fit, or neither, which
+//                    fits the map to the GeoJSON once it has loaded (or
+//                    shows the whole UK if there's nothing to fit);
+//   geojson          the URL (or data) of the markers and areas to draw;
+//   max_zoom         the most a fit may zoom in (default 15);
+//   onClick          "navigate" for the constituency map, where a click
+//                    goes to that MP's page instead of opening a popup.
+//
+// GeoJSON features are told apart by properties.type: "f" food bank (red
+// marker), "l" location (yellow), "d" donation point (blue), "lb" a
+// location's boundary (orange area). Constituency shapes carry PCON24NM.
+//
+// The map's canvas stays transparent until the markers have drawn, so the
+// visitor never sees a map without them, but never longer than 5s.
+//
+// gf.js calls init() once, after MapLibre's module script has run.
+
+import { initAutocomplete } from './autocomplete.js';
+
 const addressField = document.querySelector("#address_field");
 const latLngField = document.querySelector("#lat_lng_field");
 const useMyLocationBtn = document.querySelector("#usemylocationbtn");
@@ -5,8 +33,10 @@ const addressForm = document.querySelector("#addressform");
 const mapElement = document.querySelector("#map");
 
 let map;
+// Only one popup open at a time.
 let currentPopup = null;
 
+// The three marker layers: icon image, size, and the GeoJSON type they draw.
 const layers = {
     'donationpoints': {
         'icon': 'dpmrkr',
@@ -26,7 +56,9 @@ const layers = {
 };
 const layerList = Object.keys(layers);
 
-function init() {
+// Sets up whatever this page has: a map, the location button, the address
+// autocomplete. Safe on any page.
+export function init() {
     if (mapElement && typeof window.gfMapConfig !== 'undefined') {
         initMap();
     }
@@ -35,11 +67,12 @@ function init() {
         initLocationButton();
     }
 
-    if (typeof initAutocomplete === 'function') {
-        initAutocomplete();
-    }
+    initAutocomplete();
 }
 
+// "Use my location": asks the browser for its position and goes to the
+// button's data-url with ?lat_lng=. The .working class spins an icon
+// while the browser decides.
 function initLocationButton() {
     useMyLocationBtn.addEventListener("click", (event) => {
         event.preventDefault();
@@ -60,6 +93,8 @@ function initLocationButton() {
     });
 }
 
+// A food bank's URL slug from its name, for the "Part of ..." link in a
+// location's or donation point's popup.
 function slugify(str) {
     str = str.replace(/^\s+|\s+$/g, "").toLowerCase();
 
@@ -83,6 +118,8 @@ function initMap() {
     
     const hasPosition = typeof config.lat !== "undefined" && typeof config.lng !== "undefined";
     
+    // cooperativeGestures: on a phone, one finger scrolls the page and two
+    // move the map, so the map can't trap someone scrolling past it.
     const mapOptions = {
         container: 'map',
         style: 'https://maptiles.opencommons.uk/styles/' + (window.gfMapDark ? 'dark' : 'bright'),
@@ -108,6 +145,8 @@ function initMap() {
         mapOptions.zoom = 5;
     }
     
+    // MapLibre 6 needs WebGL2. Without it (about 1% of visitors) the map is
+    // replaced with a short message.
     try {
         map = new maplibregl.Map(mapOptions);
     } catch (err) {
@@ -127,6 +166,8 @@ function initMap() {
     const nav = new maplibregl.NavigationControl();
     map.addControl(nav, 'top-right');
 
+    // No centre and no bounds: fetch the GeoJSON ourselves now, in parallel
+    // with the map loading, so the map can be fitted to it.
     const needsBoundsFetch = !hasPosition && !config.bounds && Boolean(config.geojson);
     const geojsonPromise = needsBoundsFetch ? fetchGeoJSON(config.geojson) : null;
 
@@ -155,6 +196,7 @@ function initMap() {
                     'icon-image': props.icon,
                     'icon-size': props.size,
                     'icon-allow-overlap': true,
+                    // Names only from zoom 10, where they no longer pile up.
                     'text-field': ['step', ['zoom'], '', 10, ['get', 'name']],
                     'text-offset': [1, 0],
                     'text-anchor': 'left',
@@ -225,6 +267,8 @@ function initMap() {
 
         addMapLegend();
 
+        // Show the map once our source has drawn; the short delay covers
+        // the markers' first paint.
         const onRender = () => {
             if (!map.isSourceLoaded('givefood')) return;
             map.off('render', onRender);
@@ -277,6 +321,9 @@ function initMap() {
     });
 }
 
+// Hides the map's canvas, and returns the function that shows it again.
+// Shown after 5s regardless, so a slow or failed GeoJSON can't hide the
+// map for good.
 function hideMapUntilMarked(map) {
     const canvas = map.getCanvas();
     canvas.style.opacity = '0';
@@ -288,7 +335,10 @@ function hideMapUntilMarked(map) {
     return show;
 }
 
-function localiseMapLabels(map) {
+// Shows place names in the page's language (cy, ga, gd) where the tiles
+// have one (name:cy and so on), falling back to the default name. Also
+// used by the constituency map's own script, so it's global.
+export function localiseMapLabels(map) {
     const lang = document.documentElement.lang;
     if (!lang || lang === 'en') return;
 
@@ -342,6 +392,8 @@ function handleMarkerClick(e) {
     const url = properties.url;
     const foodbank = properties.foodbank;
 
+    // MapLibre's own fix for a world copy: when zoomed out far enough to see
+    // the map repeat, open the popup on the copy that was clicked.
     while (Math.abs(e.lngLat.lng - coordinates[0]) > 180) {
         coordinates[0] += e.lngLat.lng > coordinates[0] ? 360 : -360;
     }
@@ -365,6 +417,7 @@ function handleNavigationClick(e) {
     }
 }
 
+// The popup's HTML. The names and addresses are ours, from the GeoJSON.
 function buildPopupContent(name, type, address, url, foodbank) {
     let html = "<div class='popup-title'>" + name + "</div>";
     
@@ -450,7 +503,10 @@ function addLocationMarker(lat, lng) {
         .addTo(map);
 }
 
-function showMapFallback(el) {
+// Replaces the map with the #mapfallback template's message (in
+// includes/maplibre.njk), or hides it if the page has none. Global, for
+// the constituency map's own script.
+export function showMapFallback(el) {
     const fallback = document.querySelector("#mapfallback");
     if (!fallback) {
         el.style.display = 'none';
@@ -460,6 +516,8 @@ function showMapFallback(el) {
     el.classList.add('has-map-fallback');
 }
 
+// Moves the page's legend (#legendtemplate, includes/maplegend.njk) into
+// the map's bottom-left corner.
 function addMapLegend() {
     const legendTemplate = document.querySelector("#legendtemplate");
     
@@ -476,15 +534,4 @@ function addMapLegend() {
             legend.style.zIndex = '1';
         }
     }
-}
-
-function move_map(lat, lng, zoom) {
-    if (typeof map === "undefined" || !map) {
-        return;
-    }
-
-    map.flyTo({
-        center: [lng, lat],
-        zoom: zoom,
-    });
 }

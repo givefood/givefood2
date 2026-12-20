@@ -1,10 +1,18 @@
+import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath, URL } from "node:url";
 import { MIGRATIONS_SQL as SCHEMA } from "@givefood/db/src/schema.testkit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { url, urlForLocale } from "@givefood/urls";
 import app from "../../index";
 import type { AppEnv } from "../../types";
 import { TEST_ADMIN_EMAIL, accessEnv, adminAccessHeaders } from "../../lib/adminAccess.testkit";
+
+// The source of the gf.js bundle's entry point.
+const GF_ENTRY: string = readFileSync(
+  fileURLToPath(new URL("../../../assets/js/gf.js", import.meta.url)),
+  "utf8",
+);
 
 // routes/admin/map.ts -- /admin/map/, the whole-country MapLibre view.
 //
@@ -738,27 +746,33 @@ describe("adminMap -- the page a browser gets", () => {
     expect(body).toContain('id="map"'); // test_map_page_contains_map_div
     expect(body).toContain("window.gfMapConfig"); // test_map_page_contains_map_config
     expect(body).toContain("/static/js/maplibre-gl.mjs"); // test_map_page_contains_maplibre
-    expect(body).toContain("/static/js/wfbn.js"); // test_map_page_contains_wfbn_js
+    // Django's test_map_page_contains_wfbn_js: the map code (assets/js/maps.js)
+    // is in the gf.js bundle now.
+    expect(body).toContain("/static/js/gf.js");
   });
 
-  // THE ATTRIBUTE THAT ACTUALLY DRAWS THE MAP, which Django's own test file
-  // does not check and which "the src is in the page" would not miss. wfbn.js
-  // defines init() and calls it from NOWHERE -- the only caller on this page is
-  // the inline `onload="init()"` on its own script tag, and the tag is `defer`,
-  // so nothing else would ever run it. Drop that one attribute and the page is
-  // 200, the config is perfect, the library loads, the feed answers, and the
-  // admin gets an empty grey rectangle with nothing in the console.
+  // THE CALL THAT ACTUALLY DRAWS THE MAP, which Django's own test file does
+  // not check and which "the src is in the page" would not miss. The old
+  // wfbn.js was run by an inline `onload="init()"` on its own tag; gf.js
+  // calls init() itself as its last statement (assets/js/gf.js). Drop that
+  // line and the page is 200, the config is perfect, the library loads, the
+  // feed answers, and the admin gets an empty grey rectangle with nothing in
+  // the console. A leftover onload="init()" would now throw instead: init is
+  // inside the bundle, not global.
   //
   // The `?v=` is the other half of the same tag. pageContext.ts's header
   // records that `version` was going missing on every deploy, which is exactly
-  // the condition in which an admin keeps a cached wfbn.js from before a fix.
+  // the condition in which an admin keeps a cached script from before a fix.
   // The value is not pinned (it is "unknown" without a version binding, the
   // commit in production); its PRESENCE is, because that is what varies per
   // deploy.
-  it("wires the initialiser to the script's onload, with a cache-buster on it", async () => {
+  it("loads gf.js deferred with a cache-buster, and gf.js runs the initialiser", async () => {
     const { body } = await getMap();
 
-    expect(body).toMatch(/<script src="\/static\/js\/wfbn\.js\?v=[^"]+" defer onload="init\(\)"><\/script>/);
+    expect(body).toMatch(/<script src="\/static\/js\/gf\.js\?v=[^"]+" defer><\/script>/);
+    expect(body).not.toContain('onload="init()"');
+    expect(GF_ENTRY).toMatch(/^import \{[^}]*\binit\b[^}]*\} from '\.\/maps\.js';$/m);
+    expect(GF_ENTRY).toMatch(/^init\(\);$/m);
   });
 
   // MUTANT: `defer` -> `async` on maplibre-gl.js's own tag, in
@@ -793,11 +807,11 @@ describe("adminMap -- the page a browser gets", () => {
     );
     expect(body).not.toMatch(/<script[^>]*type="module"[^>]*\basync\b/);
     expect(body).not.toContain("/static/js/maplibre-gl.js");
-    expect(body).not.toMatch(/<script[^>]*wfbn\.js[^>]*\basync\b/);
+    expect(body).not.toMatch(/<script[^>]*gf\.js[^>]*\basync\b/);
   });
 
   // MUTANT: `?v=` removed from either maplibre asset. Survived, because only
-  // wfbn.js's cache-buster was ever asserted -- and all three come from the
+  // the map script's (then wfbn.js, now gf.js) cache-buster was ever asserted -- and all three come from the
   // same `version` context value, so they fail together and were being watched
   // one third of the way.
   //
@@ -816,16 +830,18 @@ describe("adminMap -- the page a browser gets", () => {
   // running last month's wfbn.js against this month's config shape.
   it("cache-busts all three of the map's assets, unlike Django's include", async () => {
     const { body } = await getMap();
-    const busted = [...body.matchAll(/\/static\/(?:js|css)\/(maplibre-gl\.mjs|maplibre-gl\.css|wfbn\.js)\?v=([^"]+)"/g)];
+    const busted = [...body.matchAll(/\/static\/(?:js|css)\/(maplibre-gl\.mjs|maplibre-gl\.css|gf\.js)\?v=([^"]+)"/g)];
 
-    expect(busted.map((m) => m[1])).toEqual(["maplibre-gl.css", "maplibre-gl.mjs", "wfbn.js"]);
+    // The admin's page.njk doesn't load gf.js itself, so this page has
+    // exactly one gf.js tag: the map's.
+    expect(busted.map((m) => m[1])).toEqual(["maplibre-gl.css", "maplibre-gl.mjs", "gf.js"]);
     // One `version` feeds all three, so they must agree -- a page serving two
     // different cache-buster values is a page rendered from two contexts.
     expect(new Set(busted.map((m) => m[2])).size).toBe(1);
   });
 
-  // wfbn.js's init() runs on that script's onload and reads both the #map
-  // element and window.gfMapConfig (wfbn.js:39 checks for both), so both must
+  // gf.js's init() (assets/js/maps.js) runs when gf.js does and reads both the
+  // #map element and window.gfMapConfig (it checks for both), so both must
   // already be in the document. Ordering, not mere presence -- an initialiser
   // that runs before its config is a blank map with a console error nobody is
   // watching for.
@@ -834,12 +850,12 @@ describe("adminMap -- the page a browser gets", () => {
 
     expect(body.indexOf('<div id="map">')).toBeLessThan(body.indexOf("window.gfMapConfig"));
     expect(body.indexOf("maplibre-gl.mjs")).toBeGreaterThan(-1);
-    expect(body.indexOf("maplibre-gl.mjs")).toBeLessThan(body.indexOf("wfbn.js"));
-    expect(body.indexOf("window.gfMapConfig")).toBeLessThan(body.indexOf("wfbn.js"));
+    expect(body.indexOf("maplibre-gl.mjs")).toBeLessThan(body.indexOf("/static/js/gf.js"));
+    expect(body.indexOf("window.gfMapConfig")).toBeLessThan(body.indexOf("/static/js/gf.js"));
   });
 
   // MapLibre 6 needs WebGL2 and throws from the Map constructor without it
-  // (GPUInitializationError). wfbn.js's showMapFallback() swaps the map div
+  // (GPUInitializationError). maps.js's showMapFallback() swaps the map div
   // for the #mapfallback template's message; with no template it falls back
   // to hiding the div, which is the blank space issue #137 asked to replace.
   // So the template must be in the page, and before the initialiser.
@@ -847,7 +863,7 @@ describe("adminMap -- the page a browser gets", () => {
     const { body } = await getMap();
 
     expect(body).toMatch(/<template id="mapfallback"><p class="map-fallback">[^<]+<\/p><\/template>/);
-    expect(body.indexOf('id="mapfallback"')).toBeLessThan(body.indexOf("wfbn.js"));
+    expect(body.indexOf('id="mapfallback"')).toBeLessThan(body.indexOf("/static/js/gf.js"));
   });
 
   // map.njk's own comment calls these three rules load-bearing, and they are:

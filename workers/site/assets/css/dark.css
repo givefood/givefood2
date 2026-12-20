@@ -1,8 +1,8 @@
 /* Dark theme, for people whose device is set to dark. page.njk loads this
    file with media="screen and (prefers-color-scheme: dark)" after every
    other stylesheet, so nothing here needs its own media query, printing
-   still gets print.css on white, and the admin, which doesn't load it,
-   stays light.
+   still gets the print styles (in gf.css) on white, and the admin, which
+   doesn't load it, stays light.
 
    The first block is Bulma 1.0.4's own dark theme: the only rule its full
    build has that the bulma-no-dark-mode build we ship (bulma.min.css)

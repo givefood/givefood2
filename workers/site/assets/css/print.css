@@ -1,8 +1,9 @@
-/* Print styles for the public site, loaded with media="print" from page.njk,
-   so screens never wait on it. A printed page keeps its content and drops
+/* Print styles for the public site. gf.css imports this file inside
+   @media print, between the shared rules and the page-specific ones (see
+   gf.css for why there). A printed page keeps its content and drops
    what only works on a screen: menus, buttons, forms, maps, photos and the
-   app promos. Every link prints its full address after its text (gf.js
-   fills data-print-url just before printing; the href rules below cover
+   app promos. Every link prints its full address after its text
+   (js/print-links.js fills data-print-url just before printing; the href rules below cover
    printing without JavaScript). */
 
 @page {
