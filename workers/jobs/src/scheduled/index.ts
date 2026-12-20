@@ -21,6 +21,7 @@ import {
 import { pyNow } from "@givefood/models";
 import { generateDumps, pruneDumps } from "../dumps";
 import { hitRollup } from "../hitRollup";
+import { enqueuePlaceRefresh } from "../placeRefresh";
 import type { NeedcheckRenderMessage } from "../queues/needcheckRender";
 import type { ArticlesMessage } from "../queues/articles";
 import type { CharityMessage } from "../queues/charity";
@@ -47,6 +48,7 @@ export const HANDLERS: Record<string, (env: Env, scheduledTime: number) => Promi
   "30 4 * * *": dumps,
   "7 * * * *": hitRollup,
   "37 * * * *": siteStatsRefresh,
+  "50 2 * * *": (env) => enqueuePlaceRefresh(env),
 };
 
 export async function handleScheduled(

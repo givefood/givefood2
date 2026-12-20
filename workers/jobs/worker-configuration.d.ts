@@ -36,6 +36,8 @@ export interface Env {
   // needcheck/scrape.ts's REST markdown call. A var, not a secret -- an
   // account id is not sensitive and is already a literal in tools/pg-to-d1.
   CF_ACCOUNT_ID: string;
+  // placeRefresh/index.ts: places a day to refresh from Google Places. A var.
+  PLACE_REFRESH_BATCH?: string;
   CF_API_KEY: string;
   CF_ZONE_ID: string;
   GEMINI_API_KEY: string;

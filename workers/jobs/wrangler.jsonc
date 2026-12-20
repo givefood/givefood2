@@ -82,7 +82,11 @@
     // back on the REST endpoint. Not a secret: an account id identifies, it
     // does not authorise, and tools/pg-to-d1/extract_core.py has it as a
     // literal already. The token beside it (CF_API_KEY) is the secret.
-    "CF_ACCOUNT_ID": "211195b9bf606f797a6d2dbc0bf41791"
+    "CF_ACCOUNT_ID": "211195b9bf606f797a6d2dbc0bf41791",
+    // How many places the daily place refresh asks Google Places about. It
+    // sets the Maps bill: see src/placeRefresh/index.ts before raising it.
+    // "0" turns the refresh off.
+    "PLACE_REFRESH_BATCH": "100"
   },
 
   // Verified against production CrawlSet data: ONE need sweep per day at
@@ -114,7 +118,10 @@
       "7 * * * *",        // hit rollup
       // site_stats (homepage totals). Only the Postgres extraction tool ever
       // wrote it, so it froze at 2026-09-05 -- packages/db/src/homepage.ts.
-      "37 * * * *"        // site stats refresh
+      "37 * * * *",       // site stats refresh
+      // Google Places photo/hours/status refresh: queues PLACE_REFRESH_BATCH
+      // places a day for the jobs consumer. See src/placeRefresh/index.ts.
+      "50 2 * * *"        // place refresh
     ]
   },
 
