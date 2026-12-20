@@ -26,6 +26,10 @@ export const FIVEBAR_SITE = "givefood.org.uk";
 
 export interface ServerEvent {
   name: string;
+  // A custom event's name and data, in place of a pageview of name
+  // (middleware/fivebarPairProbe.ts sends one).
+  event?: string;
+  data?: Record<string, string>;
   props?: Record<string, string | number>;
   ip?: string;
   user_agent?: string;
