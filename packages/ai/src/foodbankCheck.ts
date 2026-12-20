@@ -376,6 +376,53 @@ function normalisePostcode(value: string | null | undefined): string {
   return (value ?? "").replace(/\s+/g, "").toUpperCase();
 }
 
+// MATCHING A PLACE THE PAGES NAME BUT GIVE NO POSTCODE FOR, Dec 2026. Many
+// food banks list donation points as shop names under a town heading
+// ("Inverurie: Tesco, Morrisons, Poundland") and some list a delivery-only
+// centre with no address at all. The model can only answer those with an
+// empty postcode, and a postcode-only comparison then flagged every one of
+// ours for deletion and every found one as new: Aberdeenshire North's check
+// read all 23 of its donation points off the page and showed 23 Delete
+// buttons beside 23 Add ones. So a found place with no postcode is matched on
+// its words instead: it is the same place as one of ours when every word of
+// its name and address is in that place's name and address. Apostrophes are
+// dropped ("Morrison's" is "Morrisons") and "&" is "and". A bare "Tesco"
+// matches every Tesco we hold, which is the right way to be wrong here: it
+// only ever stops a Delete button from appearing, never adds one.
+const PLACE_STOP_WORDS = new Set(["the", "and", "of"]);
+
+function placeWords(...parts: (string | null | undefined)[]): string[] {
+  return parts
+    .join(" ")
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/['\u2018\u2019`]/g, "")
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w && !PLACE_STOP_WORDS.has(w));
+}
+
+interface ComparablePlace {
+  name: string | null;
+  address: string | null;
+  postcode: string | null;
+}
+
+function placeNamesMatch(found: ComparablePlace, ours: ComparablePlace): boolean {
+  const foundWords = placeWords(found.name, found.address);
+  if (foundWords.length === 0) return false;
+  const ourWords = new Set(placeWords(ours.name, ours.address));
+  return foundWords.every((w) => ourWords.has(w));
+}
+
+// Same place on postcode when the found one has a postcode, on words when it
+// has none. A blank postcode never matches a blank postcode: two places with
+// no postcode are not the same place for that reason alone.
+function samePlace(found: ComparablePlace, ours: ComparablePlace): boolean {
+  const foundPostcode = normalisePostcode(found.postcode);
+  if (foundPostcode) return foundPostcode === normalisePostcode(ours.postcode);
+  return placeNamesMatch(found, ours);
+}
+
 // AI string nulls -- views.py:1182-1188 normalizes "none"/"null"/"nothing"
 // (case-insensitive) to Python None before comparing.
 function normaliseAiString(value: string | undefined): string {
@@ -640,33 +687,34 @@ export async function runFoodbankCheck(session: Session, foodbankSlug: string, o
   // this D1 schema has no separate `delivery_postcode` column to
   // compare against (only free-text `delivery_address`), so that half
   // is dropped here rather than parsed unreliably out of prose.
-  const ourAddressPostcodes = new Set([normalisePostcode(foodbank.postcode)]);
-  const ourLocationPostcodes = new Set(locations.map((l) => normalisePostcode(l.postcode)));
-  const ourDonationPointPostcodes = new Set(donationPoints.map((d) => normalisePostcode(d.postcode)));
-  const foundLocationPostcodes = new Set(aiResponse.locations.map((l) => normalisePostcode(l.postcode)));
-  const foundDonationPointPostcodes = new Set(aiResponse.donation_points.map((d) => normalisePostcode(d.postcode)));
+  const ourAddressPostcode = normalisePostcode(foodbank.postcode);
+  const foundIn = (list: ComparablePlace[], ours: ComparablePlace) => list.some((f) => samePlace(f, ours));
+  const oursIn = (list: ComparablePlace[], found: ComparablePlace) => list.some((o) => samePlace(found, o));
 
   const result: FoodbankCheckResult = {
     prompt,
     aiResponse,
     fetchedPages,
     detailChanges,
-    ourLocations: locations.map((l) => ({ slug: l.slug, name: l.name, address: l.address, postcode: l.postcode, discrepancy: !foundLocationPostcodes.has(normalisePostcode(l.postcode)) })),
+    ourLocations: locations.map((l) => ({ slug: l.slug, name: l.name, address: l.address, postcode: l.postcode, discrepancy: !foundIn(aiResponse.locations, l) })),
+    // A found location matching the food bank's own address is on postcode
+    // only: on words, a found "Inverurie" would be cleared by an address in
+    // Inverurie.
     foundLocations: aiResponse.locations.map((l) => ({
       ...l,
-      discrepancy: !ourLocationPostcodes.has(normalisePostcode(l.postcode)) && !ourAddressPostcodes.has(normalisePostcode(l.postcode)),
+      discrepancy: !oursIn(locations, l) && !(ourAddressPostcode !== "" && normalisePostcode(l.postcode) === ourAddressPostcode),
     })),
-    ourDonationPoints: donationPoints.map((d) => ({ slug: d.slug, name: d.name, address: d.address, postcode: d.postcode, discrepancy: !foundDonationPointPostcodes.has(normalisePostcode(d.postcode)) })),
+    ourDonationPoints: donationPoints.map((d) => ({ slug: d.slug, name: d.name, address: d.address, postcode: d.postcode, discrepancy: !foundIn(aiResponse.donation_points, d) })),
     // gfadmin/views.py:1176-1180 -- the donation-points loop's second
-    // exclusion set is foodbank_json["locations"] (our locations'
-    // postcodes), NOT the food bank's own address postcode: that is the
-    // locations loop's rule at views.py:1173. Getting these the same way
-    // round badges a found donation point sitting at one of our existing
-    // locations as "new" with an Add button -- a duplicate waiting to be
-    // created -- and suppresses one at the food bank's own postcode.
+    // exclusion set is foodbank_json["locations"] (our locations), NOT the
+    // food bank's own address: that is the locations loop's rule at
+    // views.py:1173. Getting these the same way round badges a found
+    // donation point sitting at one of our existing locations as "new" with
+    // an Add button -- a duplicate waiting to be created -- and suppresses
+    // one at the food bank's own postcode.
     foundDonationPoints: aiResponse.donation_points.map((d) => ({
       ...d,
-      discrepancy: !ourDonationPointPostcodes.has(normalisePostcode(d.postcode)) && !ourLocationPostcodes.has(normalisePostcode(d.postcode)),
+      discrepancy: !oursIn(donationPoints, d) && !oursIn(locations, d),
     })),
     donationPointFinder: finder?.outcome ?? null,
   };

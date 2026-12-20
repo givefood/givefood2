@@ -1975,14 +1975,73 @@ describe("location and donation-point discrepancies", () => {
     expect(storedResult().foundLocations[0]!.discrepancy).toBe(false);
   });
 
-  // SUSPECT (reported, not fixed). normalisePostcode maps null and "" to the
-  // same empty string, so one of our locations with no postcode on file is
-  // "matched" by any model answer that also has no postcode -- two places that
-  // are certainly not the same place. It reads as "we found it" on the check
-  // page. Pinned as it stands.
-  it("treats a NULL postcode and a blank found postcode as the same place", async () => {
+  // A blank postcode on both sides is not a match on its own (Dec 2026). It
+  // used to be: normalisePostcode maps null and "" to the same empty string,
+  // so one of our locations with no postcode was "found" by any answer with
+  // no postcode, however different the place.
+  it("does not treat a NULL postcode and a blank found postcode as the same place", async () => {
     seedLocation({ id: 1, name: "Mobile unit", slug: "mobile", postcode: null });
     modelReplies = [modelOk(aiResponse({ locations: [{ name: "Somewhere else entirely", address: "unknown", postcode: "" }] }))];
+
+    await runJob();
+
+    expect(storedResult().ourLocations[0]!.discrepancy).toBe(true);
+    expect(storedResult().foundLocations[0]!.discrepancy).toBe(true);
+  });
+
+  // ABERDEENSHIRE NORTH, Dec 2026. Its donate-food page lists shops under
+  // town names ("Inverurie: Tesco, Morrison's, ...") with no addresses, so the
+  // model answers every one with a blank postcode, and the postcode-only
+  // comparison put a Delete button beside all 23 of ours and an Add beside all
+  // 23 found. A found place with no postcode is now matched on its words.
+  it("matches a found donation point with no postcode to ours by name and town", async () => {
+    seedDonationPoint({ id: 5, name: "Morrisons Inverurie", slug: "morrisons-inverurie", address: "Blackhall Road\r\nInverurie", postcode: "AB51 4JP" });
+    seedDonationPoint({ id: 6, name: "Co-op Esslemont & Green's", slug: "coop-ellon", address: "Esslemont Circle\r\nEllon", postcode: "AB41 9UF" });
+    seedDonationPoint({ id: 7, name: "Tesco Huntly", slug: "tesco-huntly", address: "Deveron Way\r\nHuntly", postcode: "AB54 8TS" });
+    modelReplies = [
+      modelOk(
+        aiResponse({
+          donation_points: [
+            { name: "Morrison\u2019s", address: "Inverurie", postcode: "" },
+            { name: "Green's (Ellon)", address: "", postcode: "" },
+            { name: "Tesco", address: "Ellon", postcode: "" },
+          ],
+        }),
+      ),
+    ];
+
+    await runJob();
+
+    expect(storedResult().ourDonationPoints.map((d) => [d.slug, d.discrepancy])).toEqual([
+      ["coop-ellon", false],
+      ["morrisons-inverurie", false],
+      ["tesco-huntly", true],
+    ]);
+    expect(storedResult().foundDonationPoints.map((d) => [d.name, d.discrepancy])).toEqual([
+      ["Morrison\u2019s", false],
+      ["Green's (Ellon)", false],
+      ["Tesco", true],
+    ]);
+  });
+
+  // The word match is only for a found place with no postcode. One the pages
+  // DO give a postcode for is still matched on the postcode alone, so a shop
+  // that moved down the road is still flagged.
+  it("still matches on postcode alone when the found place has one", async () => {
+    seedDonationPoint({ id: 5, name: "Tesco Ellon", slug: "tesco-ellon", address: "Castle Road\r\nEllon", postcode: "AB41 9RY" });
+    modelReplies = [modelOk(aiResponse({ donation_points: [{ name: "Tesco Ellon", address: "Castle Road\nEllon", postcode: "AB41 9ZZ" }] }))];
+
+    await runJob();
+
+    expect(storedResult().ourDonationPoints[0]!.discrepancy).toBe(true);
+    expect(storedResult().foundDonationPoints[0]!.discrepancy).toBe(true);
+  });
+
+  // Aberdeenshire North's Ellon centre is delivery-only and its locations page
+  // gives it no address, so the model answers {name: "Ellon"} and nothing else.
+  it("matches a found location with no address to ours by name", async () => {
+    seedLocation({ id: 1, name: "Ellon", slug: "ellon", address: "Ythan Centre\r\nStation Road\r\nEllon", postcode: "AB41 9AE" });
+    modelReplies = [modelOk(aiResponse({ locations: [{ name: "Ellon", address: "", postcode: "" }] }))];
 
     await runJob();
 
