@@ -278,6 +278,7 @@ describe("buildFoodbankSchemaOrg", () => {
       },
       areaServed: { "@type": "AdministrativeArea", name: "Salisbury" },
       sameAs: [
+        "https://www.givefood.org.uk/a1b2c3d4-e5f6-4780-90ab-12cd34ef5678/",
         "https://register-of-charities.charitycommission.gov.uk/charity-details/?regid=1110522&subid=0",
         "https://opencharities.uk/ew/1110522",
         "https://ratings.food.gov.uk/business/123456",
@@ -307,7 +308,8 @@ describe("buildFoodbankSchemaOrg", () => {
     });
     const doc = buildFoodbankSchemaOrg(sparse, FULL_NAME);
     expectNoEmptyValues(doc);
-    for (const key of ["alternateName", "telephone", "memberOf", "identifier", "sameAs", "areaServed", "seeks"]) {
+    expect(doc.sameAs).toEqual(["https://www.givefood.org.uk/a1b2c3d4-e5f6-4780-90ab-12cd34ef5678/"]);
+    for (const key of ["alternateName", "telephone", "memberOf", "identifier", "areaServed", "seeks"]) {
       expect(doc).not.toHaveProperty(key);
     }
     expect(doc.location).not.toHaveProperty("hasMap");
@@ -317,7 +319,7 @@ describe("buildFoodbankSchemaOrg", () => {
     const doc = buildFoodbankSchemaOrg(foodbankFixture({ alt_name: "", fsa_id: "", facebook_page: "", district: "" }), FULL_NAME);
     expectNoEmptyValues(doc);
     expect(doc).not.toHaveProperty("alternateName");
-    expect(doc.sameAs).toEqual(["https://register-of-charities.charitycommission.gov.uk/charity-details/?regid=1110522&subid=0", "https://opencharities.uk/ew/1110522"]);
+    expect(doc.sameAs).toEqual(["https://www.givefood.org.uk/a1b2c3d4-e5f6-4780-90ab-12cd34ef5678/", "https://register-of-charities.charitycommission.gov.uk/charity-details/?regid=1110522&subid=0", "https://opencharities.uk/ew/1110522"]);
   });
 
   it("takes `name` from the caller's fullName, not from foodbank.name", () => {
@@ -331,9 +333,9 @@ describe("buildFoodbankSchemaOrg", () => {
     expect(doc["@id"]).toBe("https://www.givefood.org.uk/needs/at/salisbury/");
   });
 
-  it("does not list its own Give Food page, a uuid redirect or its website in sameAs", () => {
+  it("lists the uuid permalink first, dashed even when stored dashless, and not the website", () => {
     const sameAs = buildFoodbankSchemaOrg(foodbankFixture(), FULL_NAME).sameAs as string[];
-    expect(sameAs.some((u) => u.startsWith("https://www.givefood.org.uk/"))).toBe(false);
+    expect(sameAs[0]).toBe("https://www.givefood.org.uk/a1b2c3d4-e5f6-4780-90ab-12cd34ef5678/");
     expect(sameAs).not.toContain("https://salisbury.foodbank.org.uk/");
   });
 
@@ -381,6 +383,7 @@ describe("buildFoodbankSchemaOrg", () => {
       const doc = buildFoodbankSchemaOrg(foodbankFixture({ country: "Scotland", charity_number: "SC012345", fsa_id: null, facebook_page: null }), FULL_NAME);
       expect(doc.identifier).toEqual({ "@type": "PropertyValue", propertyID: "Office of the Scottish Charity Regulator", value: "SC012345" });
       expect(doc.sameAs).toEqual([
+        "https://www.givefood.org.uk/a1b2c3d4-e5f6-4780-90ab-12cd34ef5678/",
         "https://www.oscr.org.uk/about-charities/search-the-register/charity-details?number=SC012345",
         "https://opencharities.uk/sc/SC012345",
       ]);
@@ -393,7 +396,7 @@ describe("buildFoodbankSchemaOrg", () => {
 
     it("leaves out the Isle of Man's register index page, which isn't about this charity", () => {
       const doc = buildFoodbankSchemaOrg(foodbankFixture({ country: "Isle of Man", postcode: "IM1 1AA", charity_number: "1234", fsa_id: null, facebook_page: null }), FULL_NAME);
-      expect(doc).not.toHaveProperty("sameAs");
+      expect(doc.sameAs).toEqual(["https://www.givefood.org.uk/a1b2c3d4-e5f6-4780-90ab-12cd34ef5678/"]);
       expect(doc.identifier).toEqual({ "@type": "PropertyValue", value: "1234" });
     });
   });

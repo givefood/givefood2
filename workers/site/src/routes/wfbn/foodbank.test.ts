@@ -1428,14 +1428,15 @@ describe("wfbnFoodbank -- the JSON-LD block", () => {
 
   // sameAs is the crawler's identity graph: the charity register entry, the
   // charity on OpenCharities, the FSA rating and the Facebook page. The food
-  // bank's website is `url`, the Google Maps place is the location's `hasMap`, and the old
-  // uuid permalink (a 404) is gone.
+  // bank's website is `url`, the Google Maps place is the location's `hasMap`. The uuid
+  // permalink comes first.
   it("builds the sameAs list from every external identifier the row carries", async () => {
     const schema = await schemaOrg("/needs/at/salisbury/");
 
     expect(schema.url).toBe("https://salisburyfoodbank.org.uk/?utm_source=newsletter");
     expect(schema.location).toMatchObject({ hasMap: "https://www.google.co.uk/maps/place/9C3W3QCJ%2B2V/" });
     expect(schema.sameAs).toEqual([
+      "https://www.givefood.org.uk/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1/",
       "https://register-of-charities.charitycommission.gov.uk/charity-details/?regid=1130237&subid=0",
       "https://opencharities.uk/ew/1130237",
       "https://ratings.food.gov.uk/business/654321",

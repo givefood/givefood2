@@ -1,4 +1,4 @@
-import { type DonationPointRow, type FoodbankLocationRowNarrow, type FoodbankWithLatestNeed } from "@givefood/db";
+import { toDashedUuid, type DonationPointRow, type FoodbankLocationRowNarrow, type FoodbankWithLatestNeed } from "@givefood/db";
 import { charityRegisterUrl, emailOrFoodbankEmail, fsaUrl, phoneOrFoodbankPhone } from "@givefood/models";
 
 // JSON-LD (schema.org) for the food bank, location, donation point and
@@ -6,7 +6,7 @@ import { charityRegisterUrl, emailOrFoodbankEmail, fsaUrl, phoneOrFoodbankPhone 
 // methods; reworked in Dec 2026 to be valid schema.org that Google's Rich
 // Results Test and validator.schema.org accept without warnings: no null or
 // empty-object values, properties only on types that define them, ISO country
-// codes, and no self-referencing or dead sameAs links.
+// codes.
 
 const SITE_DOMAIN = "https://www.givefood.org.uk";
 
@@ -156,7 +156,9 @@ function placeWithGeo(geo: Record<string, unknown> | null, hasMap: string | null
 // The food bank as an NGO. `asSubProperty` leaves out @context and seeks, for
 // when it is nested in a location's or donation point's own document.
 export function buildFoodbankSchemaOrg(foodbank: FoodbankWithLatestNeed, fullName: string, asSubProperty = false): Record<string, unknown> {
-  const sameAs: string[] = [];
+  // The uuid permalink (/<uuid>/ redirects to the food bank page) stays
+  // stable across slug changes.
+  const sameAs: string[] = [`${SITE_DOMAIN}/${toDashedUuid(foodbank.uuid)}/`];
   if (foodbank.charity_number) {
     const registerUrl = charityRegisterUrl(foodbank.charity_number, foodbank.country);
     // The Isle of Man "register" is one index page for every charity, not
