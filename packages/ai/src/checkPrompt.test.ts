@@ -141,7 +141,7 @@ function djangoRender(fullName: string, foodbankJson: string, pages: { name: str
 // for. Everything below compares the port against Django WITH this sentence
 // put in, so it is the only word the two differ by.
 const DONATION_POINT_RULE =
-  " List every donation point the webpages name, even where they give no street address or postcode, using what the pages say and an empty string for anything they don't.";
+  " List every donation point the webpages name, even where they give no street address or postcode, using what the pages say and an empty string for anything they don't. Where the pages list donation points under a town, put the town in the address.";
 const PORT_AFTER_NAME = DJANGO_AFTER_NAME.replace(" Lay out addresses with line breaks.", ` Lay out addresses with line breaks.${DONATION_POINT_RULE}`);
 
 // djangoRender() with the port's added sentence: what the port is held to.
@@ -184,13 +184,13 @@ describe("buildCheckPrompt -- the static instruction block", () => {
     expect(prompt.slice(DJANGO_BEFORE_NAME.length + "Anytown Foodbank".length, prompt.indexOf(FOODBANK_JSON))).toBe(PORT_AFTER_NAME);
   });
 
-  it("adds Django's preamble exactly one sentence: list every donation point the pages name", () => {
+  it("adds Django's preamble two sentences: list every donation point the pages name, with its town", () => {
     // PORT_AFTER_NAME is built by a replace, so check the replace took --
     // otherwise the test above would hold the port to Django's old text.
     expect(PORT_AFTER_NAME).not.toBe(DJANGO_AFTER_NAME);
     expect(PORT_AFTER_NAME.replace(DONATION_POINT_RULE, "")).toBe(DJANGO_AFTER_NAME);
     expect(build()).toContain(
-      "Lay out addresses with line breaks. List every donation point the webpages name, even where they give no street address or postcode, using what the pages say and an empty string for anything they don't. Only include the charity number",
+      "Lay out addresses with line breaks. List every donation point the webpages name, even where they give no street address or postcode, using what the pages say and an empty string for anything they don't. Where the pages list donation points under a town, put the town in the address. Only include the charity number",
     );
   });
 
@@ -295,7 +295,7 @@ describe("buildCheckPrompt -- Django parity and the page-tail blank lines", () =
     // result differs from the Django original's.
     const port = build();
     expect(port).toHaveLength(DJANGO_CANONICAL.length + DONATION_POINT_RULE.length - 2 * CANONICAL_PAGES.length);
-    expect(port).toHaveLength(1674);
+    expect(port).toHaveLength(1754);
     // The arithmetic, not just the total: one page costs two newlines, five
     // pages cost ten. A half-applied "fix" that restored the leading newline
     // but not the trailing one would keep neither of these.
