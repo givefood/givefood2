@@ -1,3 +1,7 @@
+/* The timeline on /about-us/: a line down the middle with milestones
+   alternating left and right on wide screens, and down one side on
+   phones. Only that page has a .timeline. */
+
 .timeline {
     position: relative;
     margin: 50px auto;

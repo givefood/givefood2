@@ -1,4 +1,6 @@
-/* Address autocomplete styles */
+/* The suggestions list under the address box (js/autocomplete.js). The
+   form is position:relative so the list can sit just below the box, over
+   whatever follows. .active is the option picked with the arrow keys. */
 #addressform {
     position: relative;
 }

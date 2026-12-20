@@ -1,4 +1,20 @@
-function initWebPush(foodbankSlug, configUrl) {
+// Browser push notifications for one food bank's shopping list: the
+// "Browser" tab of the subscribe box on a food bank's page
+// (wfbn/foodbank/includes/subscribe.njk, which calls initWebPush).
+//
+// Subscribing: ask permission, register the service worker (/sw.js, which
+// shows the notifications), subscribe with the VAPID public key from
+// /needs/webpush/config/, then POST the subscription to
+// /needs/webpush/subscribe/<slug>/. The site keeps one subscription per
+// browser and food bank.
+//
+// The browser can't ask the server which food banks it follows, so that
+// list lives in localStorage (gf_webpush_foodbanks), with the push endpoint
+// (gf_webpush_endpoint) needed to unsubscribe. The button reads
+// "Disable notifications" when this food bank is in the list.
+
+// Sets up the subscribe/unsubscribe button for one food bank.
+export function initWebPush(foodbankSlug, configUrl) {
     const subscribeBtn = document.getElementById('webpush-subscribe-btn');
     const statusDiv = document.getElementById('webpush-status');
     
@@ -6,6 +22,7 @@ function initWebPush(foodbankSlug, configUrl) {
         return;
     }
     
+    // Say plainly why it can't work here rather than fail on click.
     if (!('Notification' in window)) {
         statusDiv.innerHTML = 'Your browser does not support notifications';
         subscribeBtn.style.display = 'none';
@@ -34,6 +51,8 @@ function initWebPush(foodbankSlug, configUrl) {
         var subscribedFoodbanks = JSON.parse(localStorage.getItem('gf_webpush_foodbanks') || '[]');
         var isSubscribed = subscribedFoodbanks.indexOf(foodbankSlug) !== -1;
         
+        // The config (VAPID public key) is fetched on click, not on load,
+        // so a page view that never subscribes costs nothing.
         fetch(configUrl)
             .then(function(response) {
                 return response.json();
@@ -54,6 +73,7 @@ function initWebPush(foodbankSlug, configUrl) {
     });
 }
 
+// Shows the button's starting state: subscribed, blocked or neither.
 function updateButtonState(subscribeBtn, statusDiv, foodbankSlug) {
     if (Notification.permission === 'granted') {
         var subscribedFoodbanks = JSON.parse(localStorage.getItem('gf_webpush_foodbanks') || '[]');
@@ -69,6 +89,7 @@ function updateButtonState(subscribeBtn, statusDiv, foodbankSlug) {
     }
 }
 
+// The VAPID key comes as URL-safe base64; PushManager.subscribe wants bytes.
 function urlBase64ToUint8Array(base64String) {
     var padding = '='.repeat((4 - base64String.length % 4) % 4);
     var base64 = (base64String + padding)
@@ -143,6 +164,7 @@ function subscribeToNotifications(foodbankSlug, config, subscribeBtn, statusDiv)
                 subscribeBtn.disabled = false;
                 subscribeBtn.classList.remove('is-loading', 'is-light', 'is-link');
                 subscribeBtn.classList.add('is-success');
+                // A Google Ads conversion (ads-conversions.js).
                 if (typeof window.gfConversion === 'function') {
                     window.gfConversion('signup');
                 }
@@ -156,6 +178,10 @@ function subscribeToNotifications(foodbankSlug, config, subscribeBtn, statusDiv)
     });
 }
 
+// Unsubscribes this browser from one food bank: ends the browser's push
+// subscription, then tells the server to drop it for this food bank. The
+// browser has one push subscription whichever food banks it follows, so
+// ending it also stops pushes for any others it follows.
 function unsubscribeFromNotifications(foodbankSlug, subscribeBtn, statusDiv) {
     var endpoint = localStorage.getItem('gf_webpush_endpoint');
     
@@ -199,6 +225,8 @@ function unsubscribeFromNotifications(foodbankSlug, subscribeBtn, statusDiv) {
             statusDiv.innerHTML = 'Successfully unsubscribed from notifications';
             resetButtonToSubscribe(subscribeBtn, statusDiv);
         })
+        // Even if the server call fails, stop showing it as subscribed: a
+        // stale subscription only means a notification they'll ignore.
         .catch(function(error) {
             console.error('Unsubscription error:', error);
             removeFromLocalStorage(foodbankSlug);

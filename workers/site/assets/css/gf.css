@@ -1,0 +1,39 @@
+/* gf.css: the entry point for the public site's own CSS.
+
+   assets/build.mjs bundles this file and the files it imports, in this
+   order, into one minified static/css/gf.css, which page.njk loads on every
+   public page after Bulma (and the admin loads under admin.css). The files
+   here are the readable source: edit them, not the built file, which isn't
+   in git.
+
+   Order matters where two rules are equally specific: the later one wins.
+   The shared files come first, then the files for particular pages, as
+   when each page loaded its own stylesheet after this one.
+
+   A page's own rules are wrapped in :where(.page-NAME) { ... }, and the
+   page sets that class on <body> (the body_class block in page.njk), so
+   they can't reach any other page. :where() adds nothing to a selector's
+   specificity, so the rules win and lose exactly as they did before.
+
+   print.css comes in the middle, inside @media print, because that's where
+   it always sat: after the shared rules and before the page's own, so a
+   page's rule still beats a print rule as specific as itself (the
+   homepage's country maps, a food bank's hygiene rating). Moving it to the
+   end changes how those pages print.
+
+   dark.css is built separately, not into this file: page.njk loads it with
+   a media attribute, so it only applies in dark mode, a browser doesn't
+   wait for it before showing the page, and pages that stay light (the API
+   docs, the admin) leave it out. */
+
+@import "fonts.css";
+@import "base.css";
+@import "apps-page.css";
+@import "maps.css";
+@import "app-bar.css";
+@import "print.css" print;
+@import "about-us.css";
+@import "home.css";
+@import "wfbn.css";
+@import "api-docs.css";
+@import "autocomplete.css";

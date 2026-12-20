@@ -210,7 +210,7 @@
        divs). Every panel here carries an id so both references resolve in
        both branches. Django's inert inner <div class="tab-content"> wrapper
        (need.html:191, :203) is not reproduced -- the class appears in no
-       stylesheet and tabber.js never reads it. #}
+       stylesheet and tabs.js never reads it. #}
     <div class="tabs is-boxed">
       <ul role="tablist" aria-label="Need comparison">
         <li class="is-active" role="presentation"><a data-tab="published" role="tab" aria-selected="true" aria-controls="published-panel" id="published-tab"><span>Published</span></a></li>
@@ -261,5 +261,5 @@
 {% endblock %}
 
 {% block script %}
-<script src="/static/js/tabber.js?v={{ version }}" defer></script>
+<script src="/static/js/gf.js?v={{ version }}" defer></script>
 {% endblock %}

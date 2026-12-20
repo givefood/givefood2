@@ -7,7 +7,7 @@
      are in rem/em so they scale with it. #}
   <meta name="text-scale" content="scale">
   {# Dark mode follows the device setting. color-scheme tells the browser
-     (form controls, scrollbars) and our scripts (wfbn.js, maplibre.njk,
+     (form controls, scrollbars) and our scripts (maps.js, maplibre.njk,
      chart-colors.js) that this page has a dark theme; the admin leaves it
      out and stays light, as does a page that empties this block and
      dark_mode below (api2/docs.njk). #}
@@ -17,8 +17,9 @@
   <meta name="theme-color" content="#14161a" media="(prefers-color-scheme: dark)">
   {% endblock %}
   <link rel="stylesheet" href="/static/css/bulma.min.css?v={{ version }}">
+  {# The site's own CSS, print styles included, built from
+     workers/site/assets/css. #}
   <link rel="stylesheet" href="/static/css/gf.css?v={{ version }}">
-  <link rel="stylesheet" href="/static/css/print.css?v={{ version }}" media="print">
   <link rel="preload" href="/static/fonts/soehne-buch.woff2" as="font" type="font/woff2" crossorigin="anonymous">
   <link rel="preload" href="/static/fonts/soehne-kraftig.woff2" as="font" type="font/woff2" crossorigin="anonymous">
   <link rel="preload" href="/static/fonts/soehne-dreiviertelfett.woff2" as="font" type="font/woff2" crossorigin="anonymous">
@@ -101,7 +102,10 @@
   </script>
   <title>{% block title %}{% endblock %}</title>
 </head>
-<body>
+{# body_class: a page whose own CSS rules are scoped to it sets this
+   (page-home, page-wfbn, page-api-docs). See assets/css/gf.css in
+   workers/site. #}
+<body class="{% block body_class %}{% endblock %}">
   <div class="container{% block container_class %}{% endblock %}">
     {% block body %}{% endblock %}
   </div>
@@ -147,8 +151,9 @@
     {% block app_bar %}{% include "includes/appbar.njk" %}{% endblock %}
   {% endif %}
   {% block script %}{% endblock %}
+  {# The site's own JavaScript, built from workers/site/assets/js. Last, so
+     any library a page loads (MapLibre) has run before it. #}
   <script src="/static/js/gf.js?v={{ version }}" defer></script>
-  <script src="/static/js/csi.js?v={{ version }}" defer></script>
   <script async src="https://www.googletagmanager.com/gtag/js?id=AW-448372895"></script>
   <script>
     window.dataLayer = window.dataLayer || [];

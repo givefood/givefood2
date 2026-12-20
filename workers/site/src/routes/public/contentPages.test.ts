@@ -222,7 +222,7 @@ describe("publicAboutUs -- GET /about-us/", () => {
   // in public/about_us.njk: its title, its h1, the stylesheet its own
   // {% block head %} adds (cache-busted with `version`, which is why
   // CF_VERSION_METADATA is fixed above), and its meta description.
-  it("renders about_us.njk -- its title, heading, own stylesheet and meta description", async () => {
+  it("renders about_us.njk -- its title, heading, stylesheet and meta description", async () => {
     const res = await get("/about-us/");
 
     expect(res.status).toBe(200);
@@ -231,7 +231,10 @@ describe("publicAboutUs -- GET /about-us/", () => {
     const html = await res.text();
     expect(html).toContain("<title>About us - Give Food</title>");
     expect(html).toContain("<h1>About us</h1>");
-    expect(html).toContain(`<link rel="stylesheet" href="/static/css/about_us.css?v=${VERSION}">`);
+    // Its timeline styles are in the site-wide gf.css bundle now
+    // (assets/css/about-us.css), not a stylesheet of its own.
+    expect(html).toContain(`<link rel="stylesheet" href="/static/css/gf.css?v=${VERSION}">`);
+    expect(html).not.toContain("about_us.css");
     expect(html).toContain(
       '<meta name="description" content="Give Food a UK charity uses data to highlight local and structural food insecurity then provides tools to help alleviate it.">',
     );

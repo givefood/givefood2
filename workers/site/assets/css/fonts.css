@@ -1,0 +1,25 @@
+/* Söhne, the site's typeface, self-hosted in static/fonts as woff2.
+   Three weights, each with its own family name: Buch (400), Kräftig (500)
+   and Dreiviertelfett (700).
+   page.njk preloads all three. font-display:swap shows the fallback font
+   at once and swaps Söhne in when it arrives (see font-size-adjust in
+   base.css). The URLs are site paths: the build leaves them as they are. */
+
+@font-face {
+    font-family:'Soehne Buch';
+    src:url('/static/fonts/soehne-buch.woff2') format('woff2');
+    font-weight:400;
+    font-display:swap;
+}
+@font-face {
+    font-family:'Soehne Kraftig';
+    src:url('/static/fonts/soehne-kraftig.woff2') format('woff2');
+    font-weight:500;
+    font-display:swap;
+}
+@font-face {
+    font-family:'Soehne Dreiviertelfett';
+    src:url('/static/fonts/soehne-dreiviertelfett.woff2') format('woff2');
+    font-weight:700;
+    font-display:swap;
+}

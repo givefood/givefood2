@@ -1,9 +1,33 @@
+// The interactive API documentation at /api/2/docs/ (api2/docs.njk).
+//
+// The page has one pane (.api_method) per endpoint, all in the HTML, and
+// shows one at a time, chosen from the side nav (a <select> on phones). The
+// open endpoint is in the URL: #foodbank/search opens pane "foodbank-search";
+// no fragment means the default, "foodbank".
+//
+// Each pane has a "try it" form. Its inputs build the request URL as you
+// type, and code samples for that URL in curl, JavaScript, Python, PHP and
+// R. Opening a pane runs its request once, unless it's marked data-large
+// (a response of megabytes, such as every food bank), and shows the
+// response, cut short if it's long, highlighted by highlight.js
+// (static/js/highlight.pack.js, which only this page loads). The field
+// table below can be filtered and its nested fields folded.
+//
+// Every page loads this file, so it only sets itself up on the docs page.
+
+// The pane shown when the URL has no #fragment.
 const default_method = "foodbank"
+// Responses longer than this many characters are cut short in the preview:
+// highlighting megabytes of JSON would freeze the page. A cut JSON array
+// keeps its first preview_items entries.
 const preview_limit = 100000
 const preview_items = 3
+// Code samples and the copyable URL always use the live site, even when
+// the docs are viewed on a preview or local copy.
 const api_domain = "https://www.givefood.org.uk"
 const status_names = { 200: "OK", 400: "Bad Request", 404: "Not Found", 500: "Server Error" }
 
+// "#foodbank/search" -> "foodbank-search", the pane's id.
 function method_id(hash) {
     return hash.replace("#", "").replace("/", "-")
 }
@@ -13,7 +37,9 @@ function pane_for(id) {
     return pane && pane.classList.contains("api_method") ? pane : null
 }
 
-function init() {
+function initApiDocs() {
+    if (!document.getElementById("api_methods")) return
+
     document.querySelectorAll("#api_methods a").forEach((link) => {
         link.addEventListener("click", (event) => {
             event.preventDefault()
@@ -36,6 +62,8 @@ function current_hash_method() {
     return pane_for(id) ? id : default_method
 }
 
+// Wires up one endpoint's pane: the try-it form, the code sample tabs,
+// the copy buttons and the field table.
 function setup_pane(pane) {
     pane.dataset.lang = "curl"
 
@@ -68,6 +96,8 @@ function setup_pane(pane) {
     update_url(pane)
 }
 
+// Shows one endpoint's pane. push: also add it to the browser history (a
+// click), as opposed to following the history (back/forward, page load).
 function show_method(id, push) {
     const pane = pane_for(id)
     if (!pane) {
@@ -97,6 +127,10 @@ function show_method(id, push) {
     }
 }
 
+// The request path and query from the form: path parameters replace
+// {name} in data-method-url, the rest become the query string. Commas and
+// spaces are kept readable. format= is left out when it's the default
+// (the first option).
 function build_url(pane) {
     let path = pane.dataset.methodUrl
     const query = []
@@ -123,6 +157,8 @@ function update_url(pane) {
     update_code(pane)
 }
 
+// The code sample for the current URL in the chosen language. JSON and
+// GeoJSON responses are parsed in the sample; other formats read as text.
 function update_code(pane) {
     const url = pane.querySelector(".method_url").value
     const format = pane.querySelector(".api_format").value
@@ -163,6 +199,7 @@ function size_text(bytes) {
     return (bytes / 1024 / 1024).toFixed(1) + " MB"
 }
 
+// Runs the pane's request and shows the status, size, time and response.
 async function run(pane) {
     pane.dataset.ran = "1"
     const url = build_url(pane)
@@ -185,6 +222,7 @@ async function run(pane) {
             const language = format == "geojson" || !response.ok ? "json" : format
             code.className = "language-" + language
             code.textContent = preview_text(text, language)
+            // highlight.js skips an element it has already highlighted.
             delete code.dataset.highlighted
             if (window.hljs) {
                 hljs.highlightElement(code)
@@ -203,6 +241,9 @@ async function run(pane) {
     button.classList.remove("is-loading")
 }
 
+// The response as shown: whole if it's short, otherwise the first few
+// items of a JSON array or GeoJSON FeatureCollection, or the first fifth of
+// anything else, cut at a line break.
 function preview_text(text, format) {
     if (text.length <= preview_limit) {
         return text
@@ -227,6 +268,8 @@ function preview_text(text, format) {
     return text.slice(0, cut > 0 ? cut : preview_limit / 5) + "\n\n...cut short. " + open_note
 }
 
+// The field table: a text filter, and fold/unfold for nested fields (rows
+// with class depth-1, depth-2...).
 function setup_fields(pane) {
     const rows = Array.from(pane.querySelectorAll(".field_table tbody tr"))
     const filter = pane.querySelector(".field_filter")
@@ -290,4 +333,4 @@ function setup_fields(pane) {
     apply()
 }
 
-document.addEventListener("DOMContentLoaded", () => init())
+document.addEventListener("DOMContentLoaded", () => initApiDocs())

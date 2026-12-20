@@ -11,3 +11,8 @@ tools/**/dist/
 packages/**/dist/
 packages/templates/src/generated/
 .cloudflare/
+# Built from workers/site/assets by assets/build.mjs on every deploy.
+workers/site/dist/static/static/css/gf.css
+workers/site/dist/static/static/css/dark.css
+workers/site/dist/static/static/js/gf.js
+workers/site/dist/static/static/js/chart-colors.js

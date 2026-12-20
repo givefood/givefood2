@@ -34,7 +34,7 @@
 
 <div class="columns sections">
   {# THREE sibling columns share the `generallocations` class, exactly as
-     gfadmin/templates/admin/foodbank.html:65 / :303 / :392 do -- tabber.js
+     gfadmin/templates/admin/foodbank.html:65 / :303 / :392 do -- tabs.js
      shows and hides by CLASS, so all three toggle together as one tab while
      laying out side by side. Only the first carries the panel id/ARIA. The
      port previously stacked all of this into ONE column, which is why the
@@ -341,7 +341,7 @@
 {% endblock %}
 
 {% block script %}
-<script src="/static/js/tabber.js?v={{ version }}" defer></script>
+<script src="/static/js/gf.js?v={{ version }}" defer></script>
 <script>
   function decrementPhotoCount() {
     const countEl = document.getElementById('photos-count');

@@ -16,7 +16,7 @@
     routes/admin/photoDelete.ts's comment and givefood/utils/geo.py:107-141.
   The `#generallocations` / `#donationpoints` anchors are kept verbatim
   from Django (foodbank.html:687/690/693). They are CLASS hooks, not ids:
-  static/js/tabber.js's changetab() resolves the hash with
+  assets/js/tabs.js's changetab() (in gf.js) resolves the hash with
   document.querySelector("." + section) and returns false on a miss, so
   pointing them at the panel ids (generallocations-panel /
   donationpoints-panel) leaves the panel hidden, strips is-active off the

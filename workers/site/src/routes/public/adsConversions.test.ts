@@ -5,17 +5,17 @@ import { render } from "@givefood/templates";
 
 // Google Ads conversions for the Ad Grants account. Ad Grants requires a real
 // conversion every month and conversion-based bidding; the account had
-// neither because nothing on the site sent one. static/js/gf.js now does,
-// and it is a shipped asset with no build step, so nothing type-checks it or
-// runs it. This file evaluates THE SHIPPED SCRIPT against a fake DOM and
+// neither because nothing on the site sent one. assets/js/ads-conversions.js
+// (bundled into static/js/gf.js) now does, and nothing type-checks it or
+// runs it. This file evaluates that source file against a fake DOM and
 // checks which clicks and submits reach gtag, and that the markup it keys
 // off still says what it expects.
 const GF_JS: string = readFileSync(
-  fileURLToPath(new URL("../../../dist/static/static/js/gf.js", import.meta.url)),
+  fileURLToPath(new URL("../../../assets/js/ads-conversions.js", import.meta.url)),
   "utf8",
 );
 const WEBPUSH_JS: string = readFileSync(
-  fileURLToPath(new URL("../../../dist/static/static/js/webpush.js", import.meta.url)),
+  fileURLToPath(new URL("../../../assets/js/webpush.js", import.meta.url)),
   "utf8",
 );
 

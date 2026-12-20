@@ -1,7 +1,7 @@
 {% extends "page.njk" %}
+{% block body_class %}page-wfbn{% endblock %}
 
 {% block head %}
-  <link rel="stylesheet" href="/static/css/wfbn.css?v={{ version }}">
   <link rel="alternate" type="text/markdown" href="{{ url('wfbn-md:md_foodbank_locations', foodbank.slug) }}">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:site" content="@GiveFoodCharity">
@@ -109,7 +109,6 @@
 {% block script %}
 
   {% include "includes/mapconfig.njk" %}
-  <script src="/static/js/wfbn.js?v={{ version }}" defer onload="init()"></script>
   {% set slug = foodbank.slug %}{% include "wfbn/includes/hit.njk" %}
 
 {% endblock %}
