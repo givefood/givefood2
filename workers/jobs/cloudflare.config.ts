@@ -44,6 +44,9 @@ export default defineConfig({
 			triggers.scheduled({
 				schedule: "37 * * * *",
 			}),
+			triggers.scheduled({
+				schedule: "50 2 * * *",
+			}),
 			triggers.queue({
 				deadLetterQueue: "needcheck-render-dlq",
 				maxBatchSize: 5,
@@ -143,6 +146,7 @@ export default defineConfig({
 		env: {
 			SITE_DOMAIN: bindings.text("https://www.givefood.org.uk"),
 			CF_ACCOUNT_ID: bindings.text("211195b9bf606f797a6d2dbc0bf41791"),
+			PLACE_REFRESH_BATCH: bindings.text("100"),
 			OPENROUTER_KEY: bindings.secret(),
 			GCP_TRANSLATE_KEY: bindings.secret(),
 			POSTMARK_TOKEN: bindings.secret(),

@@ -3,6 +3,7 @@ import { backfillMapImage, isMapImageKey } from "../mediaBackfill/mapImage";
 import { backfillPlacePhoto, isPlacePhotoKey } from "../mediaBackfill/placePhoto";
 import { handleTranslateNeed, type TranslateNeedMessage } from "./translateNeed";
 import { handleOrderLinesJob } from "../adminJobs/orderLines";
+import { handlePlaceRefresh, type PlaceRefreshMessage } from "../placeRefresh";
 import { handleNotifyNeedEmail, type NotifyNeedEmailMessage } from "../notify/needEmail";
 import { handleNotifyNeedFirebase, type NotifyNeedFirebaseMessage } from "../notify/needFirebase";
 import { handleNotifyNeedWebPush, type NotifyNeedWebPushMessage } from "../notify/needWebPush";
@@ -45,6 +46,10 @@ async function dispatch(body: JobMessage, env: Env): Promise<void> {
       // max_batch_timeout waiting for a batch that never fills.
       return handleOrderLinesJob(env, msg.jobId, msg.orderRowId);
     }
+    // One place's photo, hours and status from Google Places, queued by the
+    // daily place refresh cron. See placeRefresh/index.ts.
+    case "place-refresh":
+      return handlePlaceRefresh(body as unknown as PlaceRefreshMessage, env);
     case "notify-need-email": {
       // gfadmin/views.py:1993-1997's per-subscriber notification send.
       // Self-paging: each message handles one page and enqueues the next,
