@@ -58,6 +58,7 @@ import { publicCountry, publicCountryGeojson } from "./routes/public/country";
 import { annualReport, annualReportIndex } from "./routes/public/annualReport";
 import { robotsTxt } from "./routes/public/robots";
 import { manifestJson } from "./routes/public/manifest";
+import { UUID_PATTERN, uuidRedirect } from "./routes/public/uuidRedirect";
 import { sitemapXml } from "./routes/public/sitemaps";
 import { llmsTxt, securityTxt } from "./routes/public/textFiles";
 import { appleAppSiteAssociation, assetLinks, iosAppClaims } from "./routes/public/appLinks";
@@ -646,6 +647,14 @@ app.get("/write/to/:slug/email/done/", writeDone);
 // consts module of its own for a single use.
 app.get("/what-food-banks-need/", (c) => c.redirect("/needs/", 302));
 app.get("/wp-login.php", (c) => c.redirect("https://www.youtube.com/watch?v=dQw4w9WgXcQ", 302));
+
+// givefood/urls.py's /<uuid:pk>/ -> views.uuid_redir, inside i18n_patterns.
+// Food bank pages publish this URL in their JSON-LD sameAs.
+app.get(`/:uuid{${UUID_PATTERN}}/`, uuidRedirect(""));
+for (const locale of LOCALES) {
+  if (locale === "en") continue;
+  app.get(`/${locale}/:uuid{${UUID_PATTERN}}/`, uuidRedirect(`/${locale}`));
+}
 
 // Google Ads display paths. A search ad shows a made-up path after the
 // domain (givefood.org.uk/food-banks/needs), and anyone who types that in

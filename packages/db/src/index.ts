@@ -44,5 +44,6 @@ export * from "./orderWrite";
 export * from "./placePhotos";
 export * from "./placeRefresh";
 export * from "./slugRedirects";
+export * from "./uuidRedirect";
 export * from "./needEmailContext";
 export * from "./notifySubscribers";
