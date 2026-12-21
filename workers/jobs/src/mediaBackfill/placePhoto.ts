@@ -124,7 +124,26 @@ async function fetchPhotoBytes(env: Env, photoReference: string): Promise<ArrayB
 
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Place Photo HTTP ${res.status}`);
-  return res.arrayBuffer();
+  const bytes = await res.arrayBuffer();
+  // A 200 is not proof of an image. Django's photo_from_place_id() never
+  // checked, and 19 of the photos it saved (Jul-Nov 2025) are Google's
+  // 1,555-byte "Error 400 (Bad Request)" HTML page, which the bulk load
+  // copied into R2 as photo.jpg -- every ?s= variant of them then failed
+  // with a 415 from the resizer. Thrown rather than stored, so it retries
+  // and then lands in the DLQ where it can be seen.
+  if (!isImage(bytes)) throw new Error(`Place Photo returned ${bytes.byteLength} bytes that are not an image`);
+  return bytes;
+}
+
+// JPEG, PNG, GIF or WebP by magic number -- what Google's photo service
+// sends, and what cf.image can read. The stored object is labelled
+// image/jpeg whatever it is; the resizer sniffs, so a PNG is fine there.
+export function isImage(buf: ArrayBuffer): boolean {
+  const b = new Uint8Array(buf, 0, Math.min(buf.byteLength, 12));
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return true;
+  if (b.length >= 4 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return true;
+  if (b.length >= 4 && b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38) return true;
+  return b.length >= 12 && String.fromCharCode(...b.subarray(0, 4)) === "RIFF" && String.fromCharCode(...b.subarray(8, 12)) === "WEBP";
 }
 
 // THE "NO PHOTO" MARKER (givefood/givefood2#102). Written for every outcome

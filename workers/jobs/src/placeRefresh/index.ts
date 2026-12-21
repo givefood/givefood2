@@ -13,6 +13,7 @@ import type { PlaceOwnerTable } from "@givefood/db";
 import { pyNow } from "@givefood/models";
 import { foodbankTag, mediaTag } from "@givefood/urls";
 import type { Env } from "../../worker-configuration";
+import { isImage } from "../mediaBackfill/placePhoto";
 
 // Keeps the Google Places data we hold from going stale: each place's photo,
 // a donation point's opening hours, and whether Google says the place has
@@ -114,7 +115,10 @@ async function fetchPhoto(env: Env, photoName: string): Promise<ArrayBuffer> {
   const url = `${PHOTO_BASE}${photoName}/media?maxWidthPx=${PHOTO_MAX_WIDTH}&key=${encodeURIComponent(env.GMAP_PLACES_KEY)}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Places photo HTTP ${res.status}`);
-  return res.arrayBuffer();
+  const bytes = await res.arrayBuffer();
+  // Never overwrite a photo with an error page (see isImage's note).
+  if (!isImage(bytes)) throw new Error(`Places photo returned ${bytes.byteLength} bytes that are not an image`);
+  return bytes;
 }
 
 // The same "Day: hours" lines, one per day, Monday first, that the admin

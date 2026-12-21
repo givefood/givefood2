@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MIGRATIONS_SQL } from "@givefood/db/src/schema.testkit";
-import { backfillPlacePhoto, isPlacePhotoKey } from "./placePhoto";
+import { backfillPlacePhoto, isImage, isPlacePhotoKey } from "./placePhoto";
 import type { Env } from "../../worker-configuration";
 // @ts-ignore -- this Worker's tsconfig lists only @cloudflare/workers-types, so
 // node:sqlite has no declarations here. It is real under vitest's node
@@ -1310,6 +1310,31 @@ describe("backfillPlacePhoto: the failures that must retry", () => {
     expect(fetchCalls.map(routeKey)).toEqual([PLACE_DETAILS, PLACE_PHOTO]);
     expect(media.size).toBe(0);
     expect(photoRows()).toEqual([]);
+  });
+
+  // A 200 whose body is not an image. Django never checked, and 19 of the
+  // photos it saved are Google's "Error 400 (Bad Request)" HTML page; in R2
+  // they made every ?s= variant 415. Nothing is stored, and it retries.
+  it("throws on a Place Photo 200 that is not an image, storing nothing", async () => {
+    reply(PLACE_PHOTO, { status: 200, body: "<!DOCTYPE html><title>Error 400 (Bad Request)!!1</title>" });
+
+    await expect(backfillPlacePhoto(env, FOODBANK_KEY)).rejects.toThrow("not an image");
+    expect(media.size).toBe(0);
+    expect(photoRows()).toEqual([]);
+  });
+
+  it.each([
+    ["JPEG", [0xff, 0xd8, 0xff, 0xe0]],
+    ["PNG", [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]],
+    ["GIF", [0x47, 0x49, 0x46, 0x38, 0x39, 0x61]],
+    ["WebP", [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]],
+  ])("isImage accepts %s", (_name, bytes) => {
+    expect(isImage(new Uint8Array(bytes).buffer)).toBe(true);
+  });
+
+  it("isImage rejects HTML and empty bodies", () => {
+    expect(isImage(new TextEncoder().encode("<!DOCTYPE html>").buffer)).toBe(false);
+    expect(isImage(new ArrayBuffer(0))).toBe(false);
   });
 
   // The transport itself failing rather than the response -- a DNS blip, a TLS

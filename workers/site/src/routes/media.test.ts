@@ -226,12 +226,13 @@ async function loopbackFetch(input: unknown, init?: { cf?: { image?: Record<stri
   fetchCalls.push({ url, cf: init?.cf ?? null });
   if (fetchCalls.length > 4) throw new Error("subrequest loop: serveVariant re-entered its own transform branch");
 
-  const origin = await app.fetch(new Request(url), env, execCtx);
-
   const image = init?.cf?.image;
-  // No transform asked for: this is serveVariant's fallback refetch, which
-  // wants the stored bytes untouched.
-  if (!image) return origin;
+  // No transform asked for: production does NOT route a plain same-zone
+  // fetch back into this Worker. It goes to the zone's origin, which does
+  // not exist, so it is modelled as the 522 it really was.
+  if (!image) return new Response("error code: 522", { status: 522 });
+
+  const origin = await app.fetch(new Request(url), env, execCtx);
   // The resizing service passes an origin error straight through -- a 404
   // source is a 404 transform.
   if (!origin.ok) return origin;
@@ -1301,17 +1302,19 @@ describe("mediaApp: a variant when things go wrong", () => {
 
   // Any failure that is not a 404 -- an undecodable source, a transform error
   // -- is answered with the ORIGINAL bytes: correct pixels at the wrong size
-  // beats a broken <img>. The second fetch deliberately carries no cf.image.
-  it("serves the original bytes when the transform itself fails", async () => {
+  // beats a broken <img>. The original comes straight from R2: a plain fetch
+  // of our own hostname skips this Worker and hits the zone's non-existent
+  // origin, which answered every fallback with a 522 in production. So there
+  // is exactly ONE subrequest, the transform.
+  it.each([500, 415])("serves the original bytes from R2 when the transform fails with %i", async (status) => {
     seed(PHOTO_KEY, { body: "jpeg bytes" });
-    transformStatus = 500;
+    transformStatus = status;
     const { res, body } = await get(`${PHOTO_PATH}?s=150&f=avif`);
 
     expect(res.status).toBe(200);
     expect(body).toBe("jpeg bytes");
-    expect(fetchCalls).toHaveLength(2);
-    expect(fetchCalls[1]!.url).toBe(`${ORIGIN}${PHOTO_PATH}?__raw=1`);
-    expect(fetchCalls[1]!.cf).toBeNull();
+    expect(fetchCalls).toHaveLength(1);
+    expect(fetchCalls[0]!.cf).not.toBeNull();
   });
 
   // This is a queue consumer's kind of failure: nothing renders wrongly, the
@@ -1325,10 +1328,9 @@ describe("mediaApp: a variant when things go wrong", () => {
     expect(errorLogs).toEqual(["media: transform failed, serving original /needs/at/salisbury/photo.jpg 500"]);
   });
 
-  // The fallback returns the subrequest's response untouched -- and because
-  // that subrequest went through serveMedia's own unresized branch, it
-  // arrives already carrying the stored object's week-long cache-control and
-  // the cache-tag that branch stamps. So a degraded variant is still
+  // The fallback is built the same way as serveMedia's own unresized
+  // branch, so it carries the stored object's week-long cache-control and
+  // the same cache-tag. So a degraded variant is still
   // purgeable, and it is NOT pinned as immutable for a year, which is the
   // right way round: a full-size image served at a variant URL must not
   // outlive the failure that caused it.
@@ -1353,23 +1355,23 @@ describe("mediaApp: a variant when things go wrong", () => {
     expect(sent).toEqual([]);
   });
 
-  // If the refetch fails too, its status is passed through as-is. Pinned
-  // because "serve the original" quietly becomes "serve the error" here, and
-  // a 500 from an image URL is at least visible in the logs.
-  it("passes a failed refetch through with its own status", async () => {
+  // If the object is gone by the time the fallback reads it, the answer is
+  // the short 404, so the backfill's next attempt is not cached over.
+  it("answers a short 404 when the original is gone by the time the fallback reads it", async () => {
     seed(PHOTO_KEY);
     transformStatus = 500;
-    // Drop the object between the transform attempt and the refetch, so the
-    // fallback finds nothing. This is a real interleaving: the two fetches are
-    // separate requests and R2 can change under them.
+    // Drop the object after the transform attempt, so the fallback finds
+    // nothing. A real interleaving: R2 can change between the two reads.
     const original = loopbackFetch;
     vi.stubGlobal("fetch", async (input: unknown, init?: { cf?: { image?: Record<string, unknown> } }) => {
-      if (fetchCalls.length === 1) media.delete(PHOTO_KEY);
-      return original(input, init);
+      const res = await original(input, init);
+      media.delete(PHOTO_KEY);
+      return res;
     });
 
     const { res } = await get(`${PHOTO_PATH}?s=150`);
 
     expect(res.status).toBe(404);
+    expect(res.headers.get("cache-control")).toBe("public, max-age=10");
   });
 });
