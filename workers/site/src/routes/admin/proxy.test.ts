@@ -6,6 +6,26 @@ import { adminApp } from "./index";
 import type { AppEnv } from "../../types";
 import { ACCESS_JWT_HEADER, ADMIN_ACCESS_JWT, accessEnv, adminAccessHeaders, signAccessJwt, strangerKeyPair } from "../../lib/adminAccess.testkit";
 
+// THE BROWSER FALLBACK (lib/renderPage.ts, tested on its own there). Scripted
+// here so a page refused twice can be read "in a browser" or not. By default
+// the browser cannot read it either, which leaves every older 403/429 test
+// meaning what it always meant.
+const { renderer } = vi.hoisted(() => ({
+  renderer: { reply: null as string | null, rendered: [] as string[], closed: 0, bindings: [] as unknown[] },
+}));
+vi.mock("../../lib/renderPage", () => ({
+  createPageRenderer: (binding: unknown) => {
+    renderer.bindings.push(binding);
+    return {
+      render: async (url: string) => {
+        renderer.rendered.push(url);
+        return renderer.reply;
+      },
+      close: async () => void renderer.closed++,
+    };
+  },
+}));
+
 // routes/admin/proxy.ts -- the preview iframe four admin templates embed
 // (need_new.njk:120, generic_form.njk:67, foodbank_form.njk:62,
 // foodbank_check.njk:247) so a reviewer sees the food bank's live page beside
@@ -359,9 +379,10 @@ let withSession: ReturnType<typeof vi.fn>;
 let fetchMock: ReturnType<typeof vi.fn>;
 let upstreamCalls: { url: string; init: RequestInit | undefined }[];
 let replies: (() => Response)[];
+const BROWSER_BINDING = { name: "the BROWSER binding" };
 
 function env(): AppEnv["Bindings"] {
-  return { DB: { withSession }, ...accessEnv } as unknown as AppEnv["Bindings"];
+  return { DB: { withSession }, BROWSER: BROWSER_BINDING, ...accessEnv } as unknown as AppEnv["Bindings"];
 }
 
 function insertFoodbank(row: FoodbankFixture): void {
@@ -407,6 +428,11 @@ beforeEach(() => {
     return next();
   });
   vi.stubGlobal("fetch", fetchMock);
+
+  renderer.reply = null;
+  renderer.rendered = [];
+  renderer.closed = 0;
+  renderer.bindings = [];
 
   rewriterConstructed = 0;
   rewriterSelectors = [];
@@ -1252,6 +1278,76 @@ describe("adminProxy -- retrying the two statuses that mean 'bot filter'", () =>
     willReply(() => new Response("Server Error", { status: 500 }));
     await get("/admin/proxy/?foodbank=salisbury&field=url");
     expect(upstreamCalls).toHaveLength(2);
+  });
+});
+
+describe("adminProxy -- reading a refused page in a browser instead", () => {
+  async function getThroughRetry(path: string): Promise<Response> {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      const pending = get(path);
+      await untilFirstUpstreamCall();
+      await vi.advanceTimersByTimeAsync(750);
+      return await pending;
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  // Dec 2026: Newark's donate-food page 403'd the Worker on both attempts and
+  // served a browser fine, so the check page's preview showed nothing but the
+  // refusal. The browser's copy is served instead, through the same link
+  // rewriting and the same sandbox as a fetched page.
+  it.each([403, 429])("serves the browser's copy of a page refused twice with a %i", async (status) => {
+    willReply(() => new Response("blocked", { status }));
+    willReply(() => new Response("blocked", { status }));
+    renderer.reply = `<p>Donate food</p><a href="${SALISBURY.url}contact-us/">Contact</a>`;
+
+    const res = await getThroughRetry("/admin/proxy/?foodbank=salisbury&field=url");
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toBe("text/html; charset=utf-8");
+    const csp = res.headers.get("Content-Security-Policy") ?? "";
+    expect(csp).toMatch(/^sandbox\b/);
+    expect(csp).not.toContain("allow-same-origin");
+    const body = await res.text();
+    expect(body).toContain("Donate food");
+    expect(body).toContain("/admin/proxy/?foodbank=salisbury&amp;field=url&amp;target=");
+    expect(renderer.rendered).toEqual([SALISBURY.url]);
+    expect(renderer.bindings).toEqual([BROWSER_BINDING]);
+    expect(renderer.closed).toBe(1);
+  });
+
+  it("renders the target URL, not the field URL", async () => {
+    const target = "https://salisbury.foodbank.org.uk/news/2026/";
+    willReply(() => new Response("blocked", { status: 403 }));
+    willReply(() => new Response("blocked", { status: 403 }));
+    renderer.reply = "<p>news</p>";
+
+    await getThroughRetry(`/admin/proxy/?foodbank=salisbury&field=url&target=${encodeURIComponent(target)}`);
+
+    expect(renderer.rendered).toEqual([target]);
+  });
+
+  // Only a refusal. A 404 is a wrong URL and a 500 is the site broken; a
+  // browser would get the same answer, seconds slower and billed.
+  it.each([404, 500, 503])("never starts a browser for a %i", async (status) => {
+    willReply(() => new Response("nope", { status }));
+
+    const res = await get("/admin/proxy/?foodbank=salisbury&field=url");
+
+    expect(res.status).toBe(502);
+    expect(renderer.bindings).toEqual([]);
+    expect(renderer.rendered).toEqual([]);
+  });
+
+  it("never starts a browser when the second attempt gets through", async () => {
+    willReply(() => new Response("blocked", { status: 403 }));
+    willReply(() => html("<p>ok</p>"));
+
+    await getThroughRetry("/admin/proxy/?foodbank=salisbury&field=url");
+
+    expect(renderer.rendered).toEqual([]);
   });
 });
 

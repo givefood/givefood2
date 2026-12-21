@@ -60,27 +60,70 @@ async function fetchWithOneRetry(url: string, init: RequestInit): Promise<Respon
   return res;
 }
 
+// A page the site refused us twice, read instead through a real browser
+// (Browser Rendering). Injected by the caller because this package holds no
+// bindings: workers/site passes one built on its BROWSER binding. Answers the
+// rendered HTML, or null when the browser could not read it either.
+export type RenderBlockedPage = (url: string) => Promise<string | null>;
+
+// What reading one page came to. `failure` says why `text` is null, in words
+// the check page shows beside "Could not fetch".
+interface PageRead {
+  text: string | null;
+  networkId: string | null;
+  failure: string | null;
+}
+
+// BLOCKED, NOT MISSING. 403 and 429 are what bot protection answers; the URL
+// is fine. Dec 2026: Trussell's WordPress sites (*.foodbank.org.uk on WP
+// Engine, behind Cloudflare) refuse fetches from Workers for minutes at a
+// time -- Newark's donate-food and contact pages 403'd both attempts while
+// the same URLs served a 200 to an ordinary client and to Browser Rendering,
+// and the articles crawl sees the same 403 on most of their /feed/ URLs. The
+// one-shot retry does not outlast that, so a refused page falls back to the
+// browser when the caller supplied one.
+const BLOCKED_STATUSES = new Set([403, 429]);
+
 // The page's body text for the model, and the foodbank.org.uk network id if
 // the raw HTML carries one (see NETWORK_ID_RE). The id lives in a <script>,
 // which the body text has removed, so it is read off the HTML first.
-async function fetchPageBodyText(url: string): Promise<{ text: string; networkId: string | null } | null> {
+async function fetchPageBodyText(url: string, renderBlockedPage: RenderBlockedPage | null): Promise<PageRead> {
   let res: Response;
   try {
     res = await fetchWithOneRetry(url, { headers: PAGE_HEADERS });
   } catch {
-    return null;
+    return { text: null, networkId: null, failure: "the site could not be reached" };
   }
   if (res.status !== 200) {
+    if (BLOCKED_STATUSES.has(res.status) && renderBlockedPage) {
+      let rendered: string | null = null;
+      try {
+        rendered = await renderBlockedPage(url);
+      } catch {
+        rendered = null;
+      }
+      if (rendered !== null) {
+        console.log(`foodbank-check: ${url} returned ${res.status}, read it through Browser Rendering instead`);
+        return { ...(await bodyTextOf(rendered)), failure: null };
+      }
+      console.log(`foodbank-check: ${url} returned ${res.status} and Browser Rendering could not read it either, treating the page as not found`);
+      return { text: null, networkId: null, failure: `HTTP ${res.status}: the site's bot protection refused us, and a browser could not read it either` };
+    }
     // Logged rather than swallowed: "the site blocked us" and "this page does
     // not exist" reach the check page as the same empty result, and only the
     // log distinguishes them.
     console.log(`foodbank-check: ${url} returned ${res.status}, treating the page as not found`);
-    return null;
+    const blocked = BLOCKED_STATUSES.has(res.status);
+    return { text: null, networkId: null, failure: blocked ? `HTTP ${res.status}: the site's bot protection refused us` : `HTTP ${res.status}` };
   }
+  return { ...(await bodyTextOf(await res.text())), failure: null };
+}
+
+async function bodyTextOf(rawHtml: string): Promise<{ text: string; networkId: string | null }> {
   // Addresses decoded first: Trussell sites, and any other behind Cloudflare's
   // email obfuscation, otherwise show the model "[email protected]" and it
   // answers with the address we already hold (see @givefood/models cfEmail.ts).
-  const html = decodeCloudflareEmails(await res.text());
+  const html = decodeCloudflareEmails(rawHtml);
   const networkId = NETWORK_ID_RE.exec(html)?.[1] ?? null;
 
   let text = "";
@@ -362,7 +405,8 @@ async function fetchDonationPointFinder(
 export interface FoodbankCheckResult {
   prompt: string;
   aiResponse: FoodbankCheckAiResponse;
-  fetchedPages: { name: string; url: string; found: boolean; proxyField: string }[];
+  // `failure` is set only on a page that was not found, and says why.
+  fetchedPages: { name: string; url: string; found: boolean; proxyField: string; failure?: string }[];
   detailChanges: Record<string, boolean>;
   ourLocations: { slug: string; name: string; address: string | null; postcode: string | null; discrepancy: boolean }[];
   foundLocations: { name: string; address: string; postcode: string; discrepancy: boolean }[];
@@ -453,7 +497,12 @@ function normaliseForCompare(field: string, value: string): string {
 // Throws on failure rather than recording it. The caller decides what a
 // failure looks like: the check page renders the message in a notification
 // and keeps the rest of the page usable.
-export async function runFoodbankCheck(session: Session, foodbankSlug: string, openRouterKey: string): Promise<FoodbankCheckResult> {
+export async function runFoodbankCheck(
+  session: Session,
+  foodbankSlug: string,
+  openRouterKey: string,
+  options: { renderBlockedPage?: RenderBlockedPage } = {},
+): Promise<FoodbankCheckResult> {
   const foodbank = await getFoodbankBySlug(session, foodbankSlug);
   if (!foodbank) throw new Error(`no such foodbank: ${foodbankSlug}`);
 
@@ -502,12 +551,33 @@ export async function runFoodbankCheck(session: Session, foodbankSlug: string, o
   // still no more than a browser would open. It needs nothing from the
   // donate-food page itself, so it does not wait for it -- unless the food
   // bank has no network_id, when it waits for the pages to find one.
+  //
+  // ONE REQUEST PER DISTINCT URL, as Django's fetch_page memoised by URL
+  // (views.py:918-929). Many food banks' shopping list IS their donation
+  // points page (every Trussell WordPress site's /give-help/donate-food/), and
+  // fetching it twice at the same instant is exactly what bot protection
+  // counts: Newark's two copies were both refused in Dec 2026. Each page still
+  // gets its own entry below; the crawl history records the one request.
+  const renderBlockedPage = options.renderBlockedPage ?? null;
+  const reads = new Map<string, Promise<PageRead & { start: string; finish: string }>>();
+  const readOnce = (url: string) => {
+    let read = reads.get(url);
+    if (!read) {
+      read = (async () => {
+        const start = pyNow();
+        const result = await fetchPageBodyText(url, renderBlockedPage);
+        return { ...result, start, finish: pyNow() };
+      })();
+      reads.set(url, read);
+    }
+    return read;
+  };
   const pagesFetched = Promise.all(
     candidatePages.map(async (page) => {
-      if (!page.url) return { page, text: null, networkId: null, start: null, finish: null };
-      const start = pyNow();
-      const read = await fetchPageBodyText(page.url);
-      return { page, text: read?.text ?? null, networkId: read?.networkId ?? null, start, finish: pyNow() };
+      if (!page.url) return { page, text: null, networkId: null, failure: null, start: null, finish: null, firstForUrl: false };
+      const firstForUrl = !reads.has(page.url);
+      const read = await readOnce(page.url);
+      return { page, ...read, firstForUrl };
     }),
   );
   const donationPointsUrl = foodbank.donation_points_url;
@@ -533,7 +603,7 @@ export async function runFoodbankCheck(session: Session, foodbankSlug: string, o
   // with nothing to crawl does not pay for an empty batch. The finder's POST
   // gets a row of its own after the pages', as Django's did.
   const crawls: { start: string | null; finish: string | null; url: string | null }[] = fetched
-    .filter((f) => f.start !== null)
+    .filter((f) => f.start !== null && f.firstForUrl)
     .map((f) => ({ start: f.start, finish: f.finish, url: f.page.url }));
   if (finder?.start) crawls.push({ start: finder.start, finish: finder.finish, url: finder.outcome.url });
   const writes = crawls.map((crawl) =>
@@ -574,7 +644,13 @@ export async function runFoodbankCheck(session: Session, foodbankSlug: string, o
   // when a fetch really happened.
   const fetchedPages: FoodbankCheckResult["fetchedPages"] = fetched
     .filter((f) => f.start !== null)
-    .map((f) => ({ name: f.page.name, url: f.page.url!, found: f.text !== null, proxyField: f.page.proxyField }));
+    .map((f) => ({
+      name: f.page.name,
+      url: f.page.url!,
+      found: f.text !== null,
+      proxyField: f.page.proxyField,
+      ...(f.text === null && f.failure ? { failure: f.failure } : {}),
+    }));
 
   const foodbankJson = JSON.stringify(
     {

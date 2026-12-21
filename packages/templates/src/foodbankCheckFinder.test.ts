@@ -59,3 +59,12 @@ describe("the saved network id notice on admin/foodbank_check.njk", () => {
     expect(SOURCE.indexOf("result.donationPointFinder.savedNetworkId")).toBeLessThan(SOURCE.indexOf("checktable"));
   });
 });
+
+// Dec 2026, Newark: "Could not fetch <url>" alone sent the admin looking for a
+// fault in a URL that was fine -- the site's bot protection had refused us.
+// The result now says why on each page that was not found.
+describe("a page the check could not read, on admin/foodbank_check.njk", () => {
+  it("says why beside the URL", () => {
+    expect(SOURCE).toContain("<p>Could not fetch {{ page.url }}{% if page.failure %} ({{ page.failure }}){% endif %}</p>");
+  });
+});

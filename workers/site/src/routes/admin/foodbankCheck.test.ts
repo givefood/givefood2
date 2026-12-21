@@ -114,6 +114,23 @@ vi.mock("@givefood/templates", () => ({
   translate: (_catalogue: Record<string, string>, text: string) => text,
 }));
 
+// The browser fallback (lib/renderPage.ts, tested on its own there), scripted
+// so this suite can say the route hands the check its BROWSER binding and
+// ends the session afterwards.
+const renderer = vi.hoisted(() => ({ bindings: [] as unknown[], rendered: [] as string[], closed: 0 }));
+vi.mock("../../lib/renderPage", () => ({
+  createPageRenderer: (binding: unknown) => {
+    renderer.bindings.push(binding);
+    return {
+      render: async (url: string) => {
+        renderer.rendered.push(url);
+        return "<html><body><p>Seen by a browser</p></body></html>";
+      },
+      close: async () => void renderer.closed++,
+    };
+  },
+}));
+
 const { adminFoodbankCheck, adminJobStatus } = await import("./foodbankCheck");
 
 // migrations/0013_admin_jobs.sql verbatim (columns, NOT NULLs and the index),
@@ -349,6 +366,9 @@ const AI_REPLY = {
 
 let modelCalls: string[];
 let pageFetches: string[];
+/** Pages the site's bot protection refuses, every time. */
+let blockedPages: Set<string>;
+const BROWSER_BINDING = { name: "the BROWSER binding" };
 let modelStatus: number;
 
 const MODEL_HOST = "openrouter.ai";
@@ -395,6 +415,7 @@ function stubFetch(): void {
       return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: JSON.stringify(AI_REPLY) } }] }), { status: 200 });
     }
     pageFetches.push(url);
+    if (blockedPages.has(url)) return new Response("blocked", { status: 403 });
     // Real HTML, because fetchPageBodyText runs a real HTMLRewriter over it --
     // including the script/style stripping, which a bare text body would not
     // exercise.
@@ -572,6 +593,10 @@ beforeEach(() => {
   queueSend = vi.fn(async (_message: unknown) => {});
   modelCalls = [];
   pageFetches = [];
+  blockedPages = new Set();
+  renderer.bindings = [];
+  renderer.rendered = [];
+  renderer.closed = 0;
   modelStatus = 200;
   stubFetch();
   vi.stubGlobal("HTMLRewriter", CrudeHTMLRewriter);
@@ -585,6 +610,7 @@ beforeEach(() => {
     GMAP_STATIC_KEY: "",
     GMAP_GEOCODE_KEY: "",
     OPENROUTER_KEY: "test-openrouter-key-not-a-real-one",
+    BROWSER: BROWSER_BINDING,
   } as unknown as AppEnv["Bindings"];
 
   app = buildApp();
@@ -633,6 +659,28 @@ describe("GET /admin/foodbank/:slug/check/ -- running the check inline", () => {
     // The comparison actually ran: we hold no phone number for Salisbury and
     // the model found one, so that row must be flagged as changed.
     expect(result.detailChanges.phone_number).toBe(true);
+  });
+
+  // Dec 2026, Newark: the site refused both attempts at its donate-food page,
+  // and the check page said only "Could not fetch". A refused page is now read
+  // through Browser Rendering on the Worker's own BROWSER binding.
+  it("reads a page the site refuses through the BROWSER binding, then ends the session", async () => {
+    blockedPages.add("https://salisbury.invalid/list/");
+
+    await get("/admin/foodbank/salisbury/check/");
+
+    expect(renderer.bindings).toEqual([BROWSER_BINDING]);
+    expect(renderer.rendered).toEqual(["https://salisbury.invalid/list/"]);
+    expect(renderer.closed).toBe(1);
+    const result = lastRender().context.result as { prompt: string; fetchedPages: { name: string; found: boolean }[] };
+    expect(result.fetchedPages.find((page) => page.name === "shopping_list")!.found).toBe(true);
+    expect(result.prompt).toContain("Seen by a browser");
+  });
+
+  it("starts no browser when every page answers", async () => {
+    await get("/admin/foodbank/salisbury/check/");
+
+    expect(renderer.rendered).toEqual([]);
   });
 
   it("records a crawlitem row per fetched page, in one batch", async () => {

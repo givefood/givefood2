@@ -2,6 +2,7 @@ import type { Context } from "hono";
 import { getFoodbankBySlug } from "@givefood/db";
 import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
+import { createPageRenderer } from "../../lib/renderPage";
 
 // gfadmin/views.py:3326 proxy() -- WP 6.3 (PLAN.md §10.2.7): Django's
 // version is an unrestricted SSRF (any `?url=` is fetched server-side with
@@ -106,7 +107,18 @@ export async function adminProxy(c: Context<AppEnv>): Promise<Response> {
   } catch {
     return c.text(`${targetUrl} could not be reached. You should check the URL`, 502);
   }
-  if (res.status !== 200) return c.text(previewFailureMessage(targetUrl, res.status), 502);
+  if (RETRYABLE.has(res.status)) {
+    // Refused twice by the site's bot protection: show the page as a real
+    // browser loads it instead (lib/renderPage.ts), so the check page's
+    // preview matches what the check itself read.
+    const renderer = createPageRenderer(c.env.BROWSER);
+    const rendered = await renderer.render(targetUrl);
+    c.executionCtx.waitUntil(renderer.close());
+    if (rendered === null) return c.text(previewFailureMessage(targetUrl, res.status), 502);
+    res = new Response(rendered, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+  } else if (res.status !== 200) {
+    return c.text(previewFailureMessage(targetUrl, res.status), 502);
+  }
   if (!(res.headers.get("Content-Type") ?? "").includes("html")) return sandboxed(res); // e.g. a PDF shopping list -- nothing to rewrite
 
   const proxyOrigin = new URL(c.req.url).origin;

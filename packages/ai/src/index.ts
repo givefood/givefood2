@@ -9,5 +9,5 @@
 export { geminiJsonCall } from "./gemini";
 export { openRouterJsonCall } from "./openrouter";
 export { buildCheckPrompt, FOODBANK_CHECK_RESPONSE_SCHEMA, CHECK_USE_AI_FIELDS, type FoodbankCheckAiResponse } from "./checkPrompt";
-export { runFoodbankCheck, type FoodbankCheckResult } from "./foodbankCheck";
+export { runFoodbankCheck, type FoodbankCheckResult, type RenderBlockedPage } from "./foodbankCheck";
 export { runOrderLinesJob, type OrderLinesTiming } from "./orderLines";

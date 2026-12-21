@@ -262,7 +262,7 @@
                CSP header instead (PROXY_SANDBOX in routes/admin/proxy.ts). #}
             <iframe class="preview-frame" src="/admin/proxy/?foodbank={{ foodbank.slug }}&amp;field={{ page.proxyField }}" style="width:100%;height:800px;border:none;" loading="lazy"></iframe>
           {% else %}
-            <p>Could not fetch {{ page.url }}</p>
+            <p>Could not fetch {{ page.url }}{% if page.failure %} ({{ page.failure }}){% endif %}</p>
           {% endif %}
         </div>
         {% endfor %}
