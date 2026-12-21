@@ -82,7 +82,7 @@ beforeEach(() => {
   sent = [];
   fetches = [];
   details = new Map();
-  photoBytes = new Uint8Array([0xff, 0xd8, 1]);
+  photoBytes = new Uint8Array([0xff, 0xd8, 0xff, 1]);
 
   vi.stubGlobal("fetch", async (input: unknown, init?: RequestInit) => {
     const url = String(input);
@@ -225,6 +225,16 @@ describe("handlePlaceRefresh", () => {
     details.set("P-fb", { status: 200, body: { id: "P-fb", photos: [{ name: "places/P-fb/photos/1" }] } });
     await handlePlaceRefresh({ type: "place-refresh", table: "foodbank", id: 1 }, env);
     expect(fetches[0]!.mask).toBe("id,photos,businessStatus");
+    expect(purged).toEqual([]);
+  });
+
+  it("never overwrites a photo with a body that is not an image", async () => {
+    const old = { etag: "old", body: new Uint8Array([0xff, 0xd8, 0xff, 9]) };
+    media.set("media/needs/at/salisbury/photo.jpg", old);
+    photoBytes = new TextEncoder().encode("<!DOCTYPE html><title>Error 400 (Bad Request)!!1</title>");
+    details.set("P-fb", { status: 200, body: { id: "P-fb", photos: [{ name: "places/P-fb/photos/1" }] } });
+    await expect(handlePlaceRefresh({ type: "place-refresh", table: "foodbank", id: 1 }, env)).rejects.toThrow("not an image");
+    expect(media.get("media/needs/at/salisbury/photo.jpg")).toBe(old);
     expect(purged).toEqual([]);
   });
 
