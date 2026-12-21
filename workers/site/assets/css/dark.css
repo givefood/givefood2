@@ -310,3 +310,12 @@ a.pluscode {
 .autocomplete-county {
     color:#a0a3ab;
 }
+
+/* annual-report.css */
+.page-ar {
+    --ar-key: #5BB4F0;
+    --ar-bar: #2E5370;
+    --ar-rule: #33373e;
+    --ar-muted: #a0a3ab;
+    --ar-card: #1b1e22;
+}

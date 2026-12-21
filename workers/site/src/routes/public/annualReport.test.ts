@@ -149,8 +149,9 @@ describe("annualReportIndex -- GET /annual-reports/", () => {
   // Asserted verbatim against givefood/templates/public/ar/index.html, whose
   // `&amp;` entities are literal inside the {% blocktrans %} msgids (they are
   // the msgid text in the .po catalogue too, not an escaping artefact).
-  it("lists all seven reports newest first, with each year's own summary", async () => {
+  it("lists all eight reports newest first, with each year's own summary", async () => {
     expect(yearLinks(await body("/annual-reports/"))).toEqual([
+      "/2026/|Fewer food banks, new apps and AI assistants",
       "/2025/|Even more AI, translations and mobile apps",
       "/2024/|AI, general election, site translation",
       "/2023/|Rebrand, refresh, rewrite &amp; categorisation",
@@ -286,7 +287,7 @@ describe("annualReportIndex -- translation", () => {
   it("keeps the year links unprefixed on a Welsh page, exactly as Django's template does", async () => {
     const hrefs = yearLinks(await body("/cy/annual-reports/")).map((pair) => pair.split("|")[0]!);
 
-    expect(hrefs).toEqual(["/2025/", "/2024/", "/2023/", "/2022/", "/2021/", "/2020/", "/2019/"]);
+    expect(hrefs).toEqual(["/2026/", "/2025/", "/2024/", "/2023/", "/2022/", "/2021/", "/2020/", "/2019/"]);
     expect(hrefs.some((href) => href.startsWith("/cy/"))).toBe(false);
   });
 
@@ -359,6 +360,12 @@ const YEARS = [
     ogTitle: "Give Food 2025 Annual Report",
     ogDescription: "Find out what we've been doing in 2025",
     ogImage: `${ORIGIN}/static/img/ar/2025/sharing.png`,
+  },
+  {
+    year: "2026",
+    ogTitle: "Give Food 2026 Annual Report",
+    ogDescription: "Find out what we've been doing in 2026",
+    ogImage: `${ORIGIN}/static/img/ar/2026/sharing.png`,
   },
 ] as const;
 
@@ -490,12 +497,12 @@ describe("annualReport -- translation", () => {
 });
 
 describe("annualReport -- which years exist", () => {
-  // index.ts's `:year{2019|...|2025}` reproduces Django's re_path alternation
-  // exactly. A year with no template must 404 at the ROUTER, before the
-  // handler runs -- 2026 is the interesting one, because it is the year this
-  // list will next need extending and the failure mode of forgetting is a
-  // link from the index page to a 404.
-  it.each(["2018", "2026", "1999", "2099", "0000"])("404s /%s/, which has no report", async (year) => {
+  // index.ts's `:year{2019|...|2026}` started as Django's re_path alternation
+  // and is extended by hand each year. A year with no template must 404 at the
+  // ROUTER, before the handler runs -- 2027 is the interesting one, because it
+  // is the year this list will next need extending and the failure mode of
+  // forgetting is a link from the index page to a 404.
+  it.each(["2018", "2027", "1999", "2099", "0000"])("404s /%s/, which has no report", async (year) => {
     const res = await get(`/${year}/`);
 
     expect(res.status).toBe(404);
@@ -517,7 +524,7 @@ describe("annualReport -- which years exist", () => {
   it("serves and refuses the same years under every locale prefix", async () => {
     for (const locale of ["cy", "ga", "gd"]) {
       expect((await get(`/${locale}/2025/`)).status).toBe(200);
-      expect((await get(`/${locale}/2026/`)).status).toBe(404);
+      expect((await get(`/${locale}/2027/`)).status).toBe(404);
     }
   });
 
@@ -530,7 +537,7 @@ describe("annualReport -- which years exist", () => {
     expect(res.headers.get("Location")).toBe(`${ORIGIN}/2025/`);
     // ...and does not redirect for a year that has no report, because the
     // probe genuinely re-enters the app and gets a 404 back.
-    expect((await get("/2026")).status).toBe(404);
+    expect((await get("/2027")).status).toBe(404);
   });
 
   it("301s /annual-reports without its trailing slash", async () => {

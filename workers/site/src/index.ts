@@ -517,12 +517,12 @@ for (const locale of LOCALES) {
 // belt-and-braces guard.
 app.get("/:countrySlug{scotland|england|wales|northern-ireland}/", publicCountry);
 app.get("/:countrySlug{scotland|england|wales|northern-ireland}/geo.json", publicCountryGeojson);
-app.get("/:year{2019|2020|2021|2022|2023|2024|2025}/", annualReport);
+app.get("/:year{2019|2020|2021|2022|2023|2024|2025|2026}/", annualReport);
 for (const locale of LOCALES) {
   if (locale === "en") continue;
   app.get(`/${locale}/:countrySlug{scotland|england|wales|northern-ireland}/`, publicCountry);
   app.get(`/${locale}/:countrySlug{scotland|england|wales|northern-ireland}/geo.json`, publicCountryGeojson);
-  app.get(`/${locale}/:year{2019|2020|2021|2022|2023|2024|2025}/`, annualReport);
+  app.get(`/${locale}/:year{2019|2020|2021|2022|2023|2024|2025|2026}/`, annualReport);
 }
 
 // WP 4.2. robots.txt/manifest.json/sitemap.xml are i18n-patterned in

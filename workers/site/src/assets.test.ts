@@ -122,7 +122,7 @@ describe("templates and assets agree", () => {
     );
     // page.njk's own empty block.
     used.delete("");
-    expect([...scopes].sort()).toEqual(["page-api-docs", "page-home", "page-wfbn"]);
+    expect([...scopes].sort()).toEqual(["page-api-docs", "page-ar", "page-home", "page-wfbn"]);
     expect([...used].sort()).toEqual([...scopes].sort());
   });
 });

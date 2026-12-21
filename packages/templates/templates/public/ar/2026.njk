@@ -1,0 +1,295 @@
+{% extends "page.njk" %}
+{% block body_class %}page-ar{% endblock %}
+
+{% block title %}2026 Give Food Annual Report{% endblock %}
+
+{% block head %}
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:site" content="@GiveFoodCharity">
+    <meta property="og:title" content="Give Food 2026 Annual Report">
+    <meta property="og:description" content="Find out what we've been doing in 2026">
+    <meta name="description" content="Find out what we've been doing in 2026">
+    <meta property="og:image" content="https://www.givefood.org.uk/static/img/ar/2026/sharing.png">
+    <meta property="og:image:alt" content="A dot for every UK food bank and donation point">
+{% endblock %}
+
+{#
+  The 2026 report, the first with charts. Every number here is fixed as of
+  21 December 2026, like a printed report: nothing on this page reads the
+  database. The charts are HTML lists styled by annual-report.css, each bar
+  drawn in CSS and sized by an inline --v between 0 and 1 (its value over the chart's
+  largest). The dot map comes from tools/annual-report-2026/map.py.
+#}
+
+{% block body %}
+
+  <header class="columns">
+
+    <div class="column is-4">
+        <a href="{{ url('index') }}" class="logo">{% include "includes/logo.njk" %}</a>
+    </div>
+
+  </header>
+
+  {# The report is only in English, whatever language the page around it is in. #}
+  <main class="columns" lang="en">
+    <div class="column is-one-third intro">
+
+        <h1>2026 annual report</h1>
+
+        <p>We're an independent UK charity that supports food banks around the country. We run the largest and most complete public database of UK food banks and check their websites for what they are requesting.</p>
+
+        <nav class="sticky-toc content" aria-label="In this report">
+            <ul class="is-size-6">
+                <li><a href="#summary">2026 in numbers</a></li>
+                <li><a href="#fewer-food-banks">Fewer food banks</a></li>
+                <li><a href="#apps">Apps &amp; alerts</a></li>
+                <li><a href="#requests">What food banks asked for</a></li>
+                <li><a href="#deliveries">Our deliveries</a></li>
+                <li><a href="#ai">AI</a></li>
+                <li><a href="#languages">Languages</a></li>
+            </ul>
+        </nav>
+
+    </div>
+    <div class="column is-half content">
+
+        <section id="summary" aria-labelledby="summary-heading">
+            <h2 id="summary-heading">2026 in numbers</h2>
+
+            <div class="ar-hero">
+                <dl class="ar-stats">
+                    <div><dt class="is-place">food banks</dt><dd>2,959</dd></div>
+                    <div><dt class="is-donation">donation points</dt><dd>7,627</dd></div>
+                    <div><dt>shopping lists found</dt><dd>5,498</dd></div>
+                    <div><dt>items requested on them</dt><dd>47,011</dd></div>
+                </dl>
+                <figure>
+                    <img src="/static/img/ar/2026/map.svg" alt="Map of the UK with a red dot for every food bank, a yellow dot for each of their other locations and a smaller blue dot for every donation point" width="600" height="1184" class="no-corner">
+                </figure>
+            </div>
+        </section>
+
+        <section id="fewer-food-banks" aria-labelledby="fewer-food-banks-heading">
+            <h2 id="fewer-food-banks-heading">Fewer food banks, for the first time</h2>
+
+            <p>For the first time since we started tracking them in 2019, there are fewer food bank locations in the UK than a year ago: 2,959, down from 3,109.</p>
+
+            <figure class="ar-chart">
+                <figcaption>Change in food bank locations found each year</figcaption>
+                <dl class="ar-cols is-signed">
+                    <div style="--v:0.47"><dt>2021</dt><dd>+93</dd></div>
+                    <div style="--v:1"><dt>2022</dt><dd>+198</dd></div>
+                    <div style="--v:0.84"><dt>2023</dt><dd>+167</dd></div>
+                    <div style="--v:0.65"><dt>2024</dt><dd>+129</dd></div>
+                    <div style="--v:0.97"><dt>2025</dt><dd>+193</dd></div>
+                    <div class="is-key is-down" style="--v:0.76"><dt>2026</dt><dd>&minus;150</dd></div>
+                </dl>
+                <p class="ar-note">Locations counted each December: 2,329 in 2020, 2,422 in 2021, 2,620 in 2022, 2,787 in 2023, 2,916 in 2024, 3,109 in 2025 and 2,959 in 2026.</p>
+            </figure>
+
+            <p>The Trussell food banks see the same trend. They gave out 2.64 million emergency food parcels in 2025, 12% fewer than in 2024 and 18% fewer than the record in 2023, from 1,671 locations (1,712 the year before).</p>
+
+            <p>But need is still far higher than before the pandemic. Trussell's 2025 total was 45% above 2019's.</p>
+
+            <figure class="ar-chart">
+                <figcaption>Emergency food parcels given out by Trussell food banks</figcaption>
+                <dl class="ar-cols">
+                    <div style="--v:0.56"><dt>2019, before the pandemic</dt><dd>1.82m</dd></div>
+                    <div style="--v:1"><dt>2023, the record</dt><dd>3.24m</dd></div>
+                    <div class="is-key" style="--v:0.82"><dt>2025</dt><dd>2.64m</dd></div>
+                </dl>
+                <p class="ar-note">Source: Trussell's <a href="https://www.trussell.org.uk/news-and-research/latest-stats/end-of-year-stats">end of year stats</a> and <a href="https://cms.trussell.org.uk/sites/default/files/2026-03/eys_factsheet_uk_2025.pdf">UK factsheet</a> (March 2026), counting 1 January to 31 December each year.</p>
+            </figure>
+        </section>
+
+        <section id="apps" aria-labelledby="apps-heading">
+            <h2 id="apps-heading">Apps &amp; alerts</h2>
+
+            <p>In December we released all-new <a href="/apps/">Give Food apps</a> for <a href="https://apps.apple.com/gb/app/give-food/id6755759247">iPhone</a> and <a href="https://play.google.com/store/apps/details?id=uk.org.givefood.android">Android</a>. They follow a donation all the way, from the cupboard at home to the supermarket aisle.</p>
+
+            {# One scene that plays as the page scrolls past: a folded iPhone opens
+               and its list scrolls, a Pixel takes its place, opens, shows a food
+               bank and gets alerts, then more devices glide by. It's CSS only
+               (annual-report.css), driven by scroll position. With reduced
+               motion, in print, or in a browser without scroll-driven
+               animations, everything just stands still.
+
+               The folding phones are built like the one on /apps/ (.apps-fold).
+               A screenshot can't scroll, so the iPhone's list is covered by a
+               drawn one: real food banks near Kentish Town with what they last
+               asked for, December 2026. The screenshots in ar/2026/apps/ are
+               resized from givefood/apps, store/screenshots/raw/ and artifacts/
+               (2026-12-06-screenshots/foldables/website/ for the open Pixel,
+               2026-12-12-screenshots/widgets/ for the home screens). #}
+            {% set nearby = [
+                ["Kentish Town Foodbank", "0.3", "Cooking Oil, Instant Coffee, Juice/Squash, Tinned Fish"],
+                ["Castlehaven Foodbank", "0.5", "Rice, Pasta, Noodles, Cereals, Beans, Soup"],
+                ["Chalk Farm", "0.6", "", "Foodbank location, part of Salvation Army"],
+                ["Maiden Lane Foodbank", "0.9", "", "020 7267 9586"],
+                ["Camden Foodbank", "0.9", "Cereal, Coffee, Cold Tinned Meat, Gluten-Free Food Items"],
+                ["Euston Foodbank", "1.4", "Coffee/Tea, Tinned Tuna And Tinned Meat, Tinned Fruit"],
+                ["Islington Foodbank", "1.6", "Cereal, Long Life Milk, Long Life Juice, Pasta"],
+                ["The Hive Foodbank", "1.7", "Milk (UHT Or Powdered), Soup, Tomatoes (Tinned)"],
+                ["Elizabeth House Foodbank", "2.0", "Coffee, Cereal, Tinned Meat And Fish, Lentils"],
+                ["St John's Foodbank", "2.1", "Long Life Milk, Breakfast Cereal, Jam, Peanut Butter"],
+                ["Holy Trinity Foodbank", "2.2", "Fruit Juice, Sugar, Long-Life Milk, Instant Coffee"],
+                ["Quex Road Foodbank", "2.3", "Tinned Meat, Tinned Fruit, Tinned Fish"]
+            ] %}
+            <div class="ar-scene">
+                <div class="ar-stage">
+                    <div class="ar-phones">
+                        {% for phone in [
+                            {"class": "is-iphone", "name": "iphone", "open": [1120, 788], "cover": [560, 815], "label": "The app on an open folding iPhone: food banks near you in a list beside the map"},
+                            {"class": "is-pixel", "name": "android", "open": [920, 954], "cover": [460, 1032], "page": "/static/img/ar/2026/apps/pixel-fold-food-bank.webp", "label": "The app on an open folding Android phone, showing what Kentish Town Foodbank needs, with alerts that Kentish Town Foodbank needs 15 items, that Elizabeth House Foodbank needs 8 items, and that you're near a Tesco where Islington Foodbank needs cereal and pasta"}
+                        ] %}
+                        <div class="ar-fold {{ phone.class }}" role="img" aria-label="{{ phone.label }}">
+                            <div class="apps-fold" aria-hidden="true">
+                                <div class="apps-foldable">
+                                    <div class="apps-fold-half apps-fold-left"><div class="apps-fold-screen">
+                                        <img src="/static/img/apps/fold/{{ phone.name }}-open.webp" alt="" width="{{ phone.open[0] }}" height="{{ phone.open[1] }}" loading="lazy">
+                                        {% if phone.page %}
+                                        <img class="ar-page" src="{{ phone.page }}" alt="" width="{{ phone.open[0] }}" height="{{ phone.open[1] }}" loading="lazy">
+                                        {% else %}
+                                        <div class="ar-applist"><div>
+                                            {% for place in nearby %}
+                                            <div class="ar-appcard"><span class="ar-name">{{ place[0] }}</span><span class="ar-miles">{{ place[1] }} mi</span><span>{{ place[2] or place[3] }}</span></div>
+                                            {% endfor %}
+                                        </div></div>
+                                        {% endif %}
+                                    </div></div>
+                                    <div class="apps-fold-flap">
+                                        <div class="apps-fold-half apps-fold-right"><div class="apps-fold-screen"><img src="/static/img/apps/fold/{{ phone.name }}-open.webp" alt="" width="{{ phone.open[0] }}" height="{{ phone.open[1] }}" loading="lazy">{% if phone.page %}<img class="ar-page" src="{{ phone.page }}" alt="" width="{{ phone.open[0] }}" height="{{ phone.open[1] }}" loading="lazy">{% endif %}</div></div>
+                                        <div class="apps-fold-half apps-fold-cover"><div class="apps-fold-screen"><img src="/static/img/apps/fold/{{ phone.name }}-cover.webp" alt="" width="{{ phone.cover[0] }}" height="{{ phone.cover[1] }}" loading="lazy"></div></div>
+                                    </div>
+                                </div>
+                            </div>
+                            {% if phone.name == "android" %}
+                            <div class="ar-alerts" aria-hidden="true">
+                                <div class="apps-notification">
+                                    <small>Give Food &middot; 2h</small>
+                                    <strong>Kentish Town Foodbank needs 15 items</strong>
+                                    <span>Cooking Oil, Instant Coffee, Tinned Fish&hellip;</span>
+                                </div>
+                                <div class="apps-notification">
+                                    <small>Give Food &middot; 1h</small>
+                                    <strong>Elizabeth House Foodbank needs 8 items</strong>
+                                    <span>Coffee, Cereal, Tinned Meat And Fish&hellip;</span>
+                                </div>
+                                <div class="apps-notification">
+                                    <small>Give Food &middot; now</small>
+                                    <strong>You're near Tesco Highbury Corner</strong>
+                                    <span>Islington Foodbank needs Cereal, Pasta&hellip;</span>
+                                </div>
+                            </div>
+                            {% endif %}
+                        </div>
+                        {% endfor %}
+                        {# Not lazy: a browser would only fetch each one as it glides
+                           into view, and it would arrive blank. #}
+                        <div class="ar-parade">
+                            {% for shot in [
+                                ["iphone-donation-point", 560, 1217, "", "The iPhone app showing a supermarket that takes donations and what its food bank needs"],
+                                ["ipad-food-bank", 960, 1280, "is-ipad", "The iPad app with food banks in a list beside Kentish Town Foodbank's page"],
+                                ["android-widget", 560, 1244, "is-android-phone", "An Android home screen with a Give Food widget listing the food banks you follow"]
+                            ] %}
+                            <span class="apps-phone {{ shot[3] }}"><img src="/static/img/ar/2026/apps/{{ shot[0] }}.webp" alt="{{ shot[4] }}" width="{{ shot[1] }}" height="{{ shot[2] }}" fetchpriority="low"></span>
+                            {% endfor %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <p class="app-badges">
+                <a href="https://apps.apple.com/gb/app/give-food/id6755759247">
+                    <img src="/static/img/app-store.svg" alt="Download on the App Store">
+                </a>
+                <a href="https://play.google.com/store/apps/details?id=uk.org.givefood.android">
+                    <img src="/static/img/google-play.svg" alt="Get it on Google Play">
+                </a>
+            </p>
+
+            <p>Not into the apps? You can get the same shopping list alerts on WhatsApp, by email or by browser notification.</p>
+        </section>
+
+        <section id="requests" aria-labelledby="requests-heading">
+            <h2 id="requests-heading">What food banks asked for</h2>
+
+            <p>We found 5,498 shopping lists from food banks this year, asking for 47,011 items. These were the most requested.</p>
+
+            <figure class="ar-chart">
+                <figcaption>Most requested items in 2026</figcaption>
+                <ol class="ar-bars">
+                    <li style="--v:1">Tinned fruit <span>1,261</span></li>
+                    <li style="--v:0.887">Pasta <span>1,119</span></li>
+                    <li style="--v:0.766">Baked beans <span>966</span></li>
+                    <li style="--v:0.718">Tinned meat <span>905</span></li>
+                    <li style="--v:0.637">Shampoo <span>803</span></li>
+                    <li style="--v:0.634">Tinned tomatoes <span>800</span></li>
+                    <li style="--v:0.597">Biscuits <span>753</span></li>
+                    <li style="--v:0.577">Tinned vegetables <span>727</span></li>
+                    <li style="--v:0.498">Cereal <span>628</span></li>
+                    <li style="--v:0.485">Tinned fish <span>612</span></li>
+                </ol>
+                <p class="ar-note">Number of times each item appeared on a food bank's shopping list. See the <a href="/dashboard/most-requested-items/">most requested items</a> dashboard for the latest.</p>
+            </figure>
+
+            <p>Our data is used in research too. In January <a href="https://www.nature.com/articles/s41598-025-34850-2">a study</a> by researchers at University College London and the universities of Oxford, York and Aberdeen used our <a href="/dashboard/trusselltrust/most-requested-items/">Trussell most requested items</a> dashboard to show that biscuits have become a UK staple, as part of measuring the biodiversity impact of the crops in processed foods.</p>
+        </section>
+
+        <section id="deliveries" aria-labelledby="deliveries-heading">
+            <h2 id="deliveries-heading">Our deliveries</h2>
+
+            <p>We also deliver to food banks ourselves. In 2026 our own deliveries contained 1,983 items, weighing 794kg and providing more than 800,000 calories.</p>
+        </section>
+
+        <section id="ai" aria-labelledby="ai-heading">
+            <h2 id="ai-heading">AI</h2>
+
+            <p>More people now ask an AI assistant where to donate. In November we launched an <a href="/api/#mcp">MCP server</a>, the standard way for assistants such as <a href="https://claude.ai/directory/give-food">Claude</a>, Gemini or ChatGPT to use outside data, so they can answer with Give Food's own up-to-date data rather than a guess. It's listed in the <a href="https://registry.modelcontextprotocol.io/?q=uk.org.givefood%2Fgivefood">official MCP Registry</a>.</p>
+
+            <figure class="ar-example">
+            <div class="ar-chat">
+                <p class="ar-ask">Which food banks near Leeds need pasta?</p>
+                <p>Three food banks within 9 miles have pasta on their latest list:</p>
+                <ul>
+                    <li><a href="/needs/at/batley/">Batley Foodbank</a>, 6.9 miles</li>
+                    <li><a href="/needs/at/bradford-central/">Bradford Central Foodbank</a>, 8.1 miles</li>
+                    <li><a href="/needs/at/fusion/dewsbury/">Fusion Foodbank, Dewsbury</a>, 8.1 miles</li>
+                </ul>
+            </div>
+            <figcaption>An example answer using Give Food's MCP server, December 2026.</figcaption>
+            </figure>
+
+            <p>Food bank pages also have <a href="/md/">Markdown versions</a> for AI tools, listed in our <a href="/llms.txt">llms.txt</a>, and our <a href="/api/2/docs/">API documentation</a> was rebuilt to be more useful for humans and AI agents alike.</p>
+
+            <p>We presented our use of AI at Charity Digital's Artificial Intelligence Summit at Microsoft, then fellow charity Turn2us and the University of London.</p>
+        </section>
+
+        <section id="languages" aria-labelledby="languages-heading">
+            <h2 id="languages-heading">Languages</h2>
+
+            <p>Our website is in English, <a href="/cy/" hreflang="cy">Welsh</a>, <a href="/ga/" hreflang="ga">Irish</a> and <a href="/gd/" hreflang="gd">Scots Gaelic</a>. This year every page was fully translated, the translations were checked and corrected, and maps now show place names in the page's language.</p>
+
+            <div class="ar-maps">
+                <figure>
+                    <img src="/static/img/ar/2026/map-cy.webp" alt="Map of South Wales labelled in Welsh: Caerdydd, Abertawe, Casnewydd" width="800" height="500" loading="lazy">
+                    <figcaption lang="cy">Cymraeg</figcaption>
+                </figure>
+                <figure>
+                    <img src="/static/img/ar/2026/map-ga.webp" alt="Map around Belfast labelled in Irish: Béal Feirste, Beannchar, Lios na gCearrbhach" width="800" height="500" loading="lazy">
+                    <figcaption lang="ga">Gaeilge</figcaption>
+                </figure>
+                <figure>
+                    <img src="/static/img/ar/2026/map-gd.webp" alt="Map around Inverness labelled in Scots Gaelic: Inbhir Nis, Inbhir Narann" width="800" height="500" loading="lazy">
+                    <figcaption lang="gd">Gàidhlig</figcaption>
+                </figure>
+            </div>
+        </section>
+
+    </div>
+
+  </main>
+
+
+{% endblock %}

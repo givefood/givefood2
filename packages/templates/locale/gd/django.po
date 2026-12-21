@@ -1189,6 +1189,10 @@ msgstr ""
 "thèarainteachd bìdh ionadail agus structarail a shoilleireachadh, agus an "
 "uairsin a’ toirt seachad innealan gus a lughdachadh."
 
+#: givefood/templates/public/ar/index.html
+msgid "Fewer food banks, new apps and AI assistants"
+msgstr "Nas lugha de bhancaichean bìdh, aplacaidean ùra agus cuidichean AI"
+
 #: givefood/templates/public/ar/index.html:25
 msgid "Even more AI, translations and mobile apps"
 msgstr "Barrachd AI, eadar-theangachaidhean agus aplacaidean gluasadach"
