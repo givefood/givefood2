@@ -187,6 +187,10 @@ async function serveMedia(c: Context<AppEnv>) {
     return new Response(null, { status: 304, headers: { etag: obj.httpEtag } });
   }
 
+  return storedResponse(c, obj);
+}
+
+function storedResponse(c: Context<AppEnv>, obj: R2ObjectBody): Response {
   const h = new Headers();
   obj.writeHttpMetadata(h); // contentType + cacheControl from the object
   h.set("etag", obj.httpEtag);
@@ -242,9 +246,18 @@ async function serveVariant(c: Context<AppEnv>, variant: Variant): Promise<Respo
     }
     // Any other failure (an undecodable source, a transform error) is better
     // answered with the original than with a broken <img>: correct pixels,
-    // wrong size. Fetch it without the cf.image option.
+    // wrong size.
+    //
+    // READ FROM R2 DIRECTLY, NOT fetch(src). A plain fetch of our own
+    // hostname from inside this Worker does not re-enter the Worker -- only
+    // the cf.image subrequest is routed back through it -- so it went to the
+    // zone's origin, which does not exist, and every fallback answered 522
+    // (seen live 2026-12-03 and 2026-12-21, on the 415s from the HTML
+    // "photos" Django saved).
     console.error("media: transform failed, serving original", src.pathname, res.status);
-    return fetch(src.toString());
+    const obj = await timedR2(c, c.env.MEDIA).get("media" + src.pathname);
+    if (obj === null) return c.body(null, 404, { "cache-control": SHORT_404 });
+    return storedResponse(c, obj);
   }
 
   const h = new Headers(res.headers);
