@@ -1050,14 +1050,14 @@ describe("feed-level failures close the crawl item and ack", () => {
   // Trussell's sites refuse Workers for reasons the status alone cannot show.
   it("logs who refused a 403, so the block can be traced", async () => {
     vi.stubGlobal("fetch", async () =>
-      new Response("<html>\n  <title>403 Forbidden</title>" + "x".repeat(500), { status: 403, headers: { server: "cloudflare", "cf-ray": "abc-LHR", "set-cookie": "a=b" } }),
+      new Response("<html>\n  <title>Wyke</title><link rel='x' href='y'><style>p { color: red }</style><script>let a = 1</script><!-- z --><p>You are\nblocked</p>" + "x".repeat(900), { status: 403, headers: { server: "cloudflare", "cf-ray": "abc-LHR", "set-cookie": "a=b" } }),
     );
 
     expectClosedCleanly(await run());
     expect(logs).toHaveLength(1);
-    expect(logs[0]).toContain(`articles: ${SALISBURY_FEED} answered 403 -- no feed, treated as no news [server=cloudflare cf-ray=abc-LHR body="<html> <title>403 Forbidden</title>`);
+    expect(logs[0]).toContain(`articles: ${SALISBURY_FEED} answered 403 -- no feed, treated as no news [server=cloudflare cf-ray=abc-LHR text="Wyke You are blocked xxx`);
     expect(logs[0]).not.toContain("a=b");
-    expect(logs[0]!.length).toBeLessThan(400);
+    expect(logs[0]!.length).toBeLessThan(600);
   });
 
   // THE `res.ok` GUARD, which is not the same statement as the two above.

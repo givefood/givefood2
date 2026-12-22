@@ -80,8 +80,17 @@ async function describeRefusal(res: Response): Promise<string> {
     const value = res.headers.get(name);
     return value === null ? [] : [`${name}=${value}`];
   });
-  const body = (await res.text().catch(() => "")).replace(/\s+/g, " ").trim().slice(0, 200);
-  return `${headers.join(" ")} body=${JSON.stringify(body)}`;
+  // The words on the page, not its markup: Trussell's refusal is a full
+  // styled page from the site's own WordPress, and its reason sits below a
+  // head that filled the whole excerpt when this logged raw HTML.
+  const text = (await res.text().catch(() => ""))
+    .replace(/<(style|script)\b[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 400);
+  return `${headers.join(" ")} text=${JSON.stringify(text)}`;
 }
 
 export async function handleArticlesQueue(batch: MessageBatch<ArticlesMessage>, env: Env): Promise<void> {
