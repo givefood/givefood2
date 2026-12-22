@@ -102,12 +102,10 @@
       </tr>
       <tr>
         <td>{% if need.is_categorised %}<span style="color:green">&check;</span>{% else %}<span style="color:red">&times;</span>{% endif %}</td>
+        {# No button: publishing does it (workers/jobs' categoriseNeed.ts). The
+           /categorise/ page still answers, for correcting a category. #}
         <td>Categorise</td>
-        <td>
-          {% if need.published %}
-            <a href="/admin/need/{{ need.need_id }}/categorise/" class="button is-link is-pulled-right is-small is-light">Categorise</a>
-          {% endif %}
-        </td>
+        <td></td>
       </tr>
       <tr>
         <td>{% if need.notified %}<span style="color:green">&check;</span>{% else %}<span style="color:red">&times;</span>{% endif %}</td>
