@@ -18,8 +18,7 @@ import { pyDatetime, pyNow } from "@givefood/models";
 // day (feedparser never throws; it sets a "bozo" flag and returns what it
 // could, which is often nothing) and the next day's cron tries again. That
 // behaviour is reproduced deliberately: a feed-level failure below closes
-// the CrawlItem cleanly with foundNew=false (bar a 403, see
-// REFUSED_MAX_ATTEMPTS below) rather than retrying or
+// the CrawlItem cleanly with foundNew=false rather than retrying or
 // erroring, exactly matching "nothing happens today, try again tomorrow".
 // Only a genuine infrastructure failure (a D1 write erroring) is left
 // uncaught, to retry via the outer handler below.
@@ -67,29 +66,29 @@ function looksLikeFeed(body: string): boolean {
 
 const BOT_USER_AGENT = "Mozilla/5.0 (compatible; GiveFoodBot/1.0; +https://www.givefood.org.uk/bot/)";
 
-// A REFUSED FEED IS TRIED AGAIN LATER. Trussell's WordPress sites
-// (*.foodbank.org.uk, 305 of the 451 feeds) answer 403 to a Worker at random:
-// measured over nine runs on 21-22 Dec 2026, between 92 and 237 of them were
-// refused per run, from the first second of the run as much as the last, and
-// nearly every one got through on some other run. The same feeds answer 200
-// to an ordinary client. So a 403 there says nothing about the feed, and
-// waiting two hours for the next run made news late for no reason.
-//
-// Only 403. A 429 is a site asking for fewer requests, and every other status
-// is the site's own answer; both still wait for the next run.
-//
-// Four deliveries is the queue's own limit (wrangler.jsonc's max_retries: 3),
-// so the last one closes the crawl instead of going to the DLQ. Ten minutes
-// apart, they are over well before the next run.
-const REFUSED_MAX_ATTEMPTS = 4;
-const REFUSED_RETRY_SECONDS = 600;
+// WHO REFUSED US, for the log line. Trussell's WordPress sites
+// (*.foodbank.org.uk, 305 of the 451 feeds) answer 403 to a Worker for a third
+// to three quarters of their feeds on any run, and 200 to an ordinary client.
+// Which feeds changes from run to run but hardly within half an hour: trying
+// again after 10, 20 and 30 minutes rescued 18 of 218 (PR #219, 22 Dec 2026,
+// taken out again). These headers say whether Cloudflare's edge or the host
+// behind it refused, from which data centre, and with what page.
+const REFUSAL_HEADERS = ["server", "cf-mitigated", "cf-cache-status", "cf-ray", "x-cache", "x-powered-by", "retry-after"];
+
+async function describeRefusal(res: Response): Promise<string> {
+  const headers = REFUSAL_HEADERS.flatMap((name) => {
+    const value = res.headers.get(name);
+    return value === null ? [] : [`${name}=${value}`];
+  });
+  const body = (await res.text().catch(() => "")).replace(/\s+/g, " ").trim().slice(0, 200);
+  return `${headers.join(" ")} body=${JSON.stringify(body)}`;
+}
 
 export async function handleArticlesQueue(batch: MessageBatch<ArticlesMessage>, env: Env): Promise<void> {
   for (const message of batch.messages) {
     try {
-      const outcome = await processOne(env, message.body, message.attempts < REFUSED_MAX_ATTEMPTS);
-      if (outcome === "refused") message.retry({ delaySeconds: REFUSED_RETRY_SECONDS });
-      else message.ack();
+      await processOne(env, message.body);
+      message.ack();
     } catch (err) {
       console.error(`articles: message failed for foodbank ${message.body.foodbankId} (${message.body.slug})`, err);
       message.retry({ delaySeconds: 60 });
@@ -97,9 +96,7 @@ export async function handleArticlesQueue(batch: MessageBatch<ArticlesMessage>, 
   }
 }
 
-// "refused" leaves the crawl item open and last_crawl unstamped: the crawl has
-// not happened yet, and the redelivery reopens the same item.
-async function processOne(env: Env, msg: ArticlesMessage, canRetryRefusal: boolean): Promise<"done" | "refused"> {
+async function processOne(env: Env, msg: ArticlesMessage): Promise<void> {
   const session = env.DB.withSession("first-unconstrained");
 
   const foodbank = await getFoodbankForArticleCrawl(session, msg.foodbankId);
@@ -119,14 +116,10 @@ async function processOne(env: Env, msg: ArticlesMessage, canRetryRefusal: boole
     // 20s timeout -- the one Django never had (feedparser's own fetch is
     // unbounded; PLAN.md §8.6 measured a real 148s hang this permits).
     const res = await fetch(foodbank.rss_url, { headers: { "User-Agent": BOT_USER_AGENT }, signal: AbortSignal.timeout(20_000) });
-    if (res.status === 403 && canRetryRefusal) {
-      console.log(`articles: ${foodbank.rss_url} answered 403 -- trying again in ${REFUSED_RETRY_SECONDS / 60} minutes`);
-      return "refused";
-    }
     const body = res.ok ? await res.text() : null;
 
     if (body === null) {
-      console.error(`articles: ${foodbank.rss_url} answered ${res.status} -- no feed, treated as no news`);
+      console.error(`articles: ${foodbank.rss_url} answered ${res.status} -- no feed, treated as no news` + (res.status === 403 ? ` [${await describeRefusal(res)}]` : ""));
     } else if (!looksLikeFeed(body)) {
       // The distinction Django never had. `res.ok` is true for 202, which is
       // what an anti-bot interstitial answers, so the challenge page was being
@@ -161,5 +154,4 @@ async function processOne(env: Env, msg: ArticlesMessage, canRetryRefusal: boole
 
   const closed = await finishCrawlItem(session, crawlItemId, null);
   if (closed) await decrementCrawlSetRemaining(session, msg.crawlSetId);
-  return "done";
 }
