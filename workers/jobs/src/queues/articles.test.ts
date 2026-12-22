@@ -245,6 +245,7 @@ function buildEnv(): Env {
 
 interface FakeMessage {
   id: string;
+  attempts: number;
   body: unknown;
   ack: ReturnType<typeof vi.fn>;
   retry: ReturnType<typeof vi.fn>;
@@ -268,6 +269,7 @@ function batchOf(...bodies: unknown[]): FakeBatch {
     const slug = (body as ArticlesMessage | null)?.slug ?? "?";
     return {
       id: `msg-${index + 1}`,
+      attempts: 1,
       body,
       ack: vi.fn(() => void events.push(`ack ${slug}`)),
       retry: vi.fn(() => void events.push(`retry ${slug}`)),
@@ -1022,6 +1024,70 @@ describe("the cache purge", () => {
 // because "no articles" is only half the contract: a path that skipped
 // last_crawl or the countdown would leave /admin/crawlsets/ showing a run that
 // never finishes.
+
+// Dec 2026: Trussell's WordPress sites 403 a Worker at random, a third to
+// three quarters of their feeds on any one run, and serve the same feed later.
+describe("a feed that refuses us", () => {
+  /** Deliver the ordinary message as its nth attempt. */
+  async function deliver(attempts: number): Promise<FakeMessage> {
+    const fake = batchOf(MESSAGE);
+    fake.messages[0]!.attempts = attempts;
+    await handleArticlesQueue(fake.batch, buildEnv());
+    return fake.messages[0]!;
+  }
+
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  it.each([1, 2, 3])("is tried again in ten minutes after refusal %i, leaving the crawl open", async (attempts) => {
+    feedReplies.set(SALISBURY_FEED, [{ status: 403, body: "blocked" }]);
+
+    const message = await deliver(attempts);
+
+    expect(message.retry.mock.calls).toEqual([[{ delaySeconds: 600 }]]);
+    expect(message.ack).not.toHaveBeenCalled();
+    expect(fetchCalls).toHaveLength(1);
+    expect(crawlItems()[0]).toMatchObject({ finish: null });
+    expect(crawlSet()).toMatchObject({ remaining: 2 });
+    expect(lastCrawlOf(SALISBURY)).toBe("2026-09-06 18:21:04.552000");
+  });
+
+  it("stores the news when a later attempt gets through, in the same crawl item", async () => {
+    feedReplies.set(SALISBURY_FEED, [{ status: 403, body: "blocked" }]);
+    await deliver(1);
+    feedReplies.set(SALISBURY_FEED, [{ status: 200, body: rss(item("One", "https://salisbury.example/1/")) }]);
+    const message = await deliver(2);
+
+    expect(message.ack).toHaveBeenCalledTimes(1);
+    expect(articles()).toHaveLength(1);
+    expect(crawlItems()).toHaveLength(1);
+    expect(crawlItems()[0]).toMatchObject({ finish: DJANGO_NOW });
+    expect(crawlSet()).toMatchObject({ remaining: 1 });
+  });
+
+  // max_retries is 3, so a fourth retry() would dead-letter an ordinary refusal.
+  it("closes the crawl on the queue's last attempt instead of dead-lettering", async () => {
+    feedReplies.set(SALISBURY_FEED, [{ status: 403, body: "blocked" }]);
+
+    const message = await deliver(4);
+
+    expect(message.retry).not.toHaveBeenCalled();
+    expect(message.ack).toHaveBeenCalledTimes(1);
+    expect(crawlItems()[0]).toMatchObject({ finish: DJANGO_NOW });
+    expect(crawlSet()).toMatchObject({ remaining: 1 });
+    expect(logs).toEqual([`articles: ${SALISBURY_FEED} answered 403 -- no feed, treated as no news`]);
+  });
+
+  it.each([429, 401, 503])("does not come back early for a %i", async (status) => {
+    feedReplies.set(SALISBURY_FEED, [{ status, body: "" }]);
+
+    const message = await deliver(1);
+
+    expect(message.retry).not.toHaveBeenCalled();
+    expect(message.ack).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("feed-level failures close the crawl item and ack", () => {
   /** The closing set every one of these must still perform. */
