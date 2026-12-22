@@ -1652,6 +1652,28 @@ describe("updateNeedRawFields", () => {
     expect(storedNeed(BYSTANDER).foodbank_id).toBeNull();
   });
 
+  // The flag means "the lines describe this text". workers/jobs' categorise-need
+  // skips a flagged need, so an edit that left it set would keep the old
+  // list's categories for good; and clearing it on every save would let a
+  // re-publish redo a list a person had already sorted.
+  it("clears is_categorised when either list changes, and only then", async () => {
+    const flag = () => storedNeed(1).is_categorised;
+    const reset = () =>
+      db.prepare("UPDATE foodbankchange SET change_text = 'Beans', excess_change_text = NULL, is_categorised = 1 WHERE id = 1").run();
+    const same = { ...params, changeText: "Beans", excessChangeText: null };
+
+    reset();
+    await updateNeedRawFields(session, uuid(1), same);
+    expect(flag()).toBe(1);
+
+    await updateNeedRawFields(session, uuid(1), { ...same, changeText: "Beans\nRice" });
+    expect(flag()).toBe(0);
+
+    reset();
+    await updateNeedRawFields(session, uuid(1), { ...same, excessChangeText: "Pasta" });
+    expect(flag()).toBe(0);
+  });
+
   it("stores NULL, not an empty string, when there is no excess text", async () => {
     await updateNeedRawFields(session, uuid(1), { ...params, excessChangeText: null });
     expect(storedNeed(1).excess_change_text).toBeNull();

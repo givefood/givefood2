@@ -725,7 +725,7 @@ describe("adminNeedNew creating a need", () => {
     await post("/admin/need/new/", { foodbank_slug: "salisbury", change_text: SHOPPING_LIST, published: "false" });
 
     expect(onlyNeed().published).toBe(1);
-    expect(queuedMessages()).toHaveLength(3);
+    expect(queuedMessages()).toHaveLength(4);
 
     db.exec("DELETE FROM foodbankchange");
     await post("/admin/need/new/", { foodbank_slug: "salisbury", change_text: SHOPPING_LIST, published: "" });
@@ -923,6 +923,7 @@ describe("adminNeedNew creating a need", () => {
     const created = needRows().find((r) => r.id !== 900)!;
     expect(sendBatch).toHaveBeenCalledTimes(1);
     expect(queuedMessages()).toEqual([
+      { type: "categorise-need", needId: created.id },
       { type: "translate-need", needId: created.id, language: "cy" },
       { type: "translate-need", needId: created.id, language: "ga" },
       { type: "translate-need", needId: created.id, language: "gd" },

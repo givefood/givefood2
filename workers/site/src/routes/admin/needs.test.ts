@@ -1116,11 +1116,12 @@ describe("adminNeedPublish", () => {
   // research): 38 tasks instead of 19. Exactly one batch here, and exactly
   // the three languages this app serves -- packages/db/migrations/
   // 0006_need_translations.sql has the 19-vs-3 accounting.
-  it("enqueues exactly one translate batch, cy/ga/gd, keyed on the numeric need id", async () => {
+  it("enqueues exactly one batch, categorise then cy/ga/gd, keyed on the numeric need id", async () => {
     await post(`/admin/need/${REVIEW}/publish/`, {});
 
     expect(jobsSendBatch).toHaveBeenCalledTimes(1);
     expect(jobsSendBatch.mock.calls[0]?.[0]).toEqual([
+      { body: { type: "categorise-need", needId: 10 } },
       { body: { type: "translate-need", needId: 10, language: "cy" } },
       { body: { type: "translate-need", needId: 10, language: "ga" } },
       { body: { type: "translate-need", needId: 10, language: "gd" } },
@@ -2294,7 +2295,7 @@ describe("adminNeedEditForm -- POST", () => {
   // while published is true, not only the first -- the model's own comment
   // says so. This is the third and last place a need's published flag can
   // become or stay true.
-  it("enqueues cy/ga/gd on every save that leaves the need published", async () => {
+  it("enqueues categorise and cy/ga/gd on every save that leaves the need published", async () => {
     await post(`/admin/need/${REVIEW}/edit/`, { change_text: "Tea", published: "1" });
     expect(jobsSendBatch).toHaveBeenCalledTimes(1);
 
@@ -2302,6 +2303,7 @@ describe("adminNeedEditForm -- POST", () => {
     await post(`/admin/need/${REVIEW}/edit/`, { change_text: "Tea\nCoffee", published: "1" });
     expect(jobsSendBatch).toHaveBeenCalledTimes(2);
     expect(jobsSendBatch.mock.calls[1]?.[0]).toEqual([
+      { body: { type: "categorise-need", needId: 10 } },
       { body: { type: "translate-need", needId: 10, language: "cy" } },
       { body: { type: "translate-need", needId: 10, language: "ga" } },
       { body: { type: "translate-need", needId: 10, language: "gd" } },

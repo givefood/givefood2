@@ -104,6 +104,27 @@ export async function getLatestLineForItem(session: Session, item: string): Prom
   return row ?? null;
 }
 
+// The same "latest line anywhere wins" lookup for a whole need at once, as one
+// batch: item text -> category, with items never categorised before left out.
+// For workers/jobs' categorise-need, which has every item up front.
+export async function getLatestCategoriesForItems(session: Session, items: readonly string[]): Promise<Map<string, string>> {
+  const distinct = [...new Set(items)];
+  const found = new Map<string, string>();
+  for (let i = 0; i < distinct.length; i += BATCH_SIZE) {
+    const results = await session.batch<{ item: string; category: string }>(
+      distinct
+        .slice(i, i + BATCH_SIZE)
+        .map((item) => session.prepare("SELECT item, category FROM foodbankchangeline WHERE item = ? ORDER BY id DESC LIMIT 1").bind(item)),
+    );
+    for (const result of results) {
+      const row = result.results[0];
+      // A category no longer on the list would make replaceNeedLines throw.
+      if (row && ITEM_CATEGORY_GROUPS[row.category]) found.set(row.item, row.category);
+    }
+  }
+  return found;
+}
+
 // One line as the categorise form submits it. `item` is post-edit text --
 // what the reviewer wants stored, not necessarily what change_text says.
 export interface NeedLineInput {
