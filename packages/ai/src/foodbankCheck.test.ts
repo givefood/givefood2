@@ -576,6 +576,8 @@ const tick = (): Promise<void> => new Promise<void>((resolve) => setImmediate(re
  */
 let lastResult: FoodbankCheckResult | null = null;
 let lastError: string | null = null;
+/** The browser fallback the site Worker supplies; null runs the check without one. */
+let renderBlockedPage: ((url: string) => Promise<string | null>) | null = null;
 
 async function runJob(_jobId: string = JOB, slug = "salisbury"): Promise<void> {
   lastResult = null;
@@ -585,7 +587,7 @@ async function runJob(_jobId: string = JOB, slug = "salisbury"): Promise<void> {
   // row, no queue. The outcome that used to be written onto admin_job is
   // captured here instead, so every assertion below still reads the same two
   // things it always did: what the check produced, or why it could not.
-  const promise = runFoodbankCheck(env.DB.withSession("first-unconstrained"), slug, env.OPENROUTER_KEY)
+  const promise = runFoodbankCheck(env.DB.withSession("first-unconstrained"), slug, env.OPENROUTER_KEY, renderBlockedPage ? { renderBlockedPage } : {})
     .then((r) => {
       lastResult = r;
     })
@@ -668,6 +670,7 @@ beforeEach(() => {
   resetDonationPointFinderAction();
   onPageFetch = null;
   onPageDone = null;
+  renderBlockedPage = null;
   logs = [];
   rewriterSelectors = [];
   rewriterRemovals = [];
@@ -929,20 +932,28 @@ describe("the five candidate pages", () => {
     ]);
   });
 
-  // DIVERGENCE FROM DJANGO, pinned as it stands. views.py:918-929's fetch_page
-  // memoises by URL in `downloaded_pages`, so a food bank whose contacts page
-  // IS its homepage is downloaded once and gets ONE CrawlItem. The port has no
-  // such cache: it fetches per candidate. That is a second request to the same
-  // site inside one run (which is what bot protection counts) and a duplicated
-  // crawlitem row.
-  it("fetches a URL twice when two fields hold the same one, unlike Django's cache", async () => {
+  // AS DJANGO DID: views.py:918-929's fetch_page memoises by URL, so a food
+  // bank whose contacts page IS its homepage is downloaded once and gets ONE
+  // CrawlItem. The port used to fetch per candidate, and two requests for the
+  // same URL at the same instant is what bot protection counts: Newark's
+  // shopping list and donation points page (the same /give-help/donate-food/)
+  // were both refused in Dec 2026.
+  it("fetches a URL once when two fields hold the same one, as Django's cache did", async () => {
     db.exec("DELETE FROM foodbank");
     seedFoodbank({ contacts_url: `${SITE}/` });
 
     await runJob();
 
-    expect(pageCalls().filter((call) => call.url === `${SITE}/`)).toHaveLength(2);
-    expect(crawlItems().filter((item) => item.url === `${SITE}/`)).toHaveLength(2);
+    expect(pageCalls().filter((call) => call.url === `${SITE}/`)).toHaveLength(1);
+    expect(crawlItems().filter((item) => item.url === `${SITE}/`)).toHaveLength(1);
+    expect(crawlItems()).toHaveLength(4);
+    // Both pages are still shown to the model and the admin, each in its slot.
+    const pages = storedResult().fetchedPages;
+    expect(pages.map((page) => page.name)).toEqual(["homepage", "shopping_list", "locations", "contacts", "donation_points"]);
+    expect(pages.find((page) => page.name === "contacts")).toEqual({ name: "contacts", url: `${SITE}/`, found: true, proxyField: "contacts_url" });
+    const prompt = storedResult().prompt;
+    const homepageText = prompt.slice(prompt.indexOf("homepage...\n"), prompt.indexOf("shopping_list...\n")).replace("homepage...\n", "");
+    expect(prompt).toContain(`contacts...\n${homepageText}`);
   });
 });
 
@@ -1138,6 +1149,113 @@ describe("fetching one page", () => {
     expect(pageCalls()).toHaveLength(2);
     expect(storedResult().fetchedPages[0]!.found).toBe(false);
     expect(logs).toEqual([`foodbank-check: ${HOME} returned 403, treating the page as not found`]);
+  });
+
+  // WHY A PAGE WAS NOT FOUND, on the check page beside "Could not fetch". A
+  // refusal and a missing page used to read the same there, and an admin went
+  // looking for a fault in a URL that was fine.
+  it.each([
+    [404, "HTTP 404"],
+    [500, "HTTP 500"],
+    [403, "HTTP 403: the site's bot protection refused us"],
+  ])("says why a %i page was not found", async (status, failure) => {
+    pageReplies.set(HOME, [{ status, body: "" }, { status, body: "" }]);
+
+    await runJob();
+
+    expect(storedResult().fetchedPages[0]).toEqual({ name: "homepage", url: HOME, found: false, proxyField: "url", failure });
+  });
+
+  it("says when the site could not be reached at all", async () => {
+    pageReplies.set(HOME, [new TypeError("fetch failed")]);
+
+    await runJob();
+
+    expect(storedResult().fetchedPages[0]!.failure).toBe("the site could not be reached");
+  });
+
+  // THE BROWSER FALLBACK, Dec 2026. Trussell's WordPress sites refuse Workers'
+  // fetches for minutes at a time while serving Browser Rendering fine, so a
+  // page refused twice is read through the browser the caller supplies.
+  describe("when the caller supplies a browser", () => {
+    let rendered: string[];
+    beforeEach(() => {
+      rendered = [];
+      renderBlockedPage = async (url) => {
+        rendered.push(url);
+        return html("\n  <p>Read in a browser</p>\n");
+      };
+    });
+
+    it.each([403, 429])("reads a page refused twice with a %i through the browser", async (status) => {
+      pageReplies.set(HOME, [{ status, body: "blocked" }, { status, body: "blocked" }]);
+
+      await runJob();
+
+      expect(pageCalls()).toHaveLength(2);
+      expect(rendered).toEqual([HOME]);
+      expect(storedResult().fetchedPages[0]).toEqual({ name: "homepage", url: HOME, found: true, proxyField: "url" });
+      expect(storedResult().prompt).toContain("Read in a browser");
+      expect(logs).toEqual([`foodbank-check: ${HOME} returned ${status}, read it through Browser Rendering instead`]);
+    });
+
+    // The text goes through the same extraction as a fetched page: the network
+    // id and the Cloudflare-hidden emails come off the rendered HTML too.
+    it("extracts the rendered page exactly as it does a fetched one", async () => {
+      const hex = "5a33343c351a3f223b372a363f7435283d";
+      renderBlockedPage = async () => html(`<p>Email us</p><a href="/cdn-cgi/l/email-protection#${hex}"><span class="__cf_email__" data-cfemail="${hex}">[email&#160;protected]</span></a>`);
+      pageReplies.set(HOME, [{ status: 403, body: "" }, { status: 403, body: "" }]);
+
+      await runJob();
+
+      expect(storedResult().prompt).toContain("Email usinfo@example.org");
+    });
+
+    it("reports the page as not found when the browser cannot read it either", async () => {
+      renderBlockedPage = async (url) => {
+        rendered.push(url);
+        return null;
+      };
+      pageReplies.set(HOME, [{ status: 403, body: "" }, { status: 403, body: "" }]);
+
+      await runJob();
+
+      expect(rendered).toEqual([HOME]);
+      expect(storedResult().fetchedPages[0]!.found).toBe(false);
+      expect(storedResult().fetchedPages[0]!.failure).toBe("HTTP 403: the site's bot protection refused us, and a browser could not read it either");
+      expect(storedResult().prompt).toContain("homepage...\nNone\n\n");
+      expect(logs).toEqual([`foodbank-check: ${HOME} returned 403 and Browser Rendering could not read it either, treating the page as not found`]);
+    });
+
+    it("treats a browser that throws as one that could not read the page", async () => {
+      renderBlockedPage = async () => {
+        throw new Error("no browser available");
+      };
+      pageReplies.set(HOME, [{ status: 403, body: "" }, { status: 403, body: "" }]);
+
+      await runJob();
+
+      expect(lastError).toBeNull();
+      expect(storedResult().fetchedPages[0]!.found).toBe(false);
+    });
+
+    // Only a refusal. A 404 is a wrong URL and a 500 a broken site; a browser
+    // gets the same answer, seconds slower and billed.
+    it.each([404, 500, 503])("never uses the browser for a %i", async (status) => {
+      pageReplies.set(HOME, [{ status, body: "" }]);
+
+      await runJob();
+
+      expect(rendered).toEqual([]);
+    });
+
+    it("never uses the browser when the retry gets through", async () => {
+      pageReplies.set(HOME, [{ status: 403, body: "" }, { status: 200, body: html("SECOND ATTEMPT") }]);
+
+      await runJob();
+
+      expect(rendered).toEqual([]);
+    });
   });
 
   // Only 403 and 429. A 500 or a 503 is the site being broken, not the site

@@ -4,6 +4,7 @@ import { runFoodbankCheck, type FoodbankCheckResult } from "@givefood/ai";
 import { render } from "@givefood/templates";
 import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
+import { createPageRenderer } from "../../lib/renderPage";
 import { timesince } from "../../lib/timesince";
 import { adminPageContext } from "./pageContext";
 
@@ -115,10 +116,15 @@ export async function adminFoodbankCheck(c: Context<AppEnv>): Promise<Response> 
 
   let result: FoodbankCheckResult | null = null;
   let error: string | null = null;
+  // A page the site refuses is read through Browser Rendering instead (see
+  // lib/renderPage.ts). The browser starts only if a page is refused.
+  const renderer = createPageRenderer(c.env.BROWSER);
   try {
-    result = await runFoodbankCheck(db, slug, c.env.OPENROUTER_KEY);
+    result = await runFoodbankCheck(db, slug, c.env.OPENROUTER_KEY, { renderBlockedPage: renderer.render });
   } catch (err) {
     error = err instanceof Error ? err.message : String(err);
+  } finally {
+    c.executionCtx.waitUntil(renderer.close());
   }
 
   const debug = c.req.query("debug");
