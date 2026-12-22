@@ -31,13 +31,12 @@ import { cleanFoodbankNeedText, pyNow } from "@givefood/models";
 import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
 import { purgeNeedFoodbanks } from "../../lib/needPurge";
+import { enqueuePublishedNeedJobs } from "../../lib/publishedNeedJobs";
 import { verifyCsrf } from "../../lib/csrf";
 import { diffHtml } from "../../lib/needDiff";
 import { inputMethodHuman, inputMethodEmoji } from "../../lib/needAdminDisplay";
 import { timesince } from "../../lib/timesince";
 import { adminPageContext } from "./pageContext";
-
-const TRANSLATE_LANGUAGES = ["cy", "ga", "gd"] as const;
 
 function sameOrigin(a: string, b: string): boolean {
   try {
@@ -171,11 +170,9 @@ async function handlePublishTransition(c: Context<AppEnv>, publish: boolean): Pr
 
   // Only on a successful publish -- givefood/models/needs.py:305-317's
   // `do_translate = self.published` resolves to false on unpublish, so
-  // Django never (re-)translates there either. cy/ga/gd only -- this app
-  // serves 4 languages total (§2.7.1), not Django's 21 (packages/db's
-  // migrations/0006_need_translations.sql has the full 19-vs-3 accounting).
+  // Django never (re-)translates there either.
   if (publish) {
-    await c.env.JOBS_Q.sendBatch(TRANSLATE_LANGUAGES.map((language) => ({ body: { type: "translate-need", needId: result.id, language } })));
+    await enqueuePublishedNeedJobs(c, result.id);
   }
 
   // Publishing or unpublishing a need is what actually changes a food bank's
@@ -309,12 +306,12 @@ async function buildCategoriseLines(db: ReturnType<typeof dbSession>, needId: nu
 // categorisation, GET renders the form (pre-filled from an existing line
 // for this need, else the most recent line anywhere for that same item
 // text, else blank), POST upserts one FoodbankChangeLine per submitted
-// row and flags the need `is_categorised`. The automated Gemini path
-// (gfoffline's need_categorisation, `is_categorised__isnull=True`) is not
-// ported -- WP 6.4 research confirmed that filter can never match (the
-// column isn't nullable), so it's dead code with no admin UI ever calling
-// it; this manual flow is the only categorisation path that actually
-// works in the reference app today.
+// row and flags the need `is_categorised`.
+//
+// Since Dec 2026 this is the CORRECTION path: publishing a need categorises
+// it automatically (workers/jobs' queues/categoriseNeed.ts), and this page
+// shows what was chosen. A category changed here is what the next need with
+// the same item text gets.
 export async function adminNeedCategorise(c: Context<AppEnv>): Promise<Response> {
   const db = dbSession(c);
   const need = await getNeedByUuid(db, c.req.param("id")!);
@@ -515,7 +512,7 @@ export async function adminNeedEditForm(c: Context<AppEnv>): Promise<Response> {
     // above already cover the create and publish-button paths; this is the
     // third and last place a need's `published` flag can become/stay true.
     if (published) {
-      await c.env.JOBS_Q.sendBatch(TRANSLATE_LANGUAGES.map((language) => ({ body: { type: "translate-need", needId: need.id, language } })));
+      await enqueuePublishedNeedJobs(c, need.id);
     }
 
     return c.redirect(`/admin/need/${need.need_id}/`, 302);

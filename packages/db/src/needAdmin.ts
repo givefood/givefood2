@@ -311,6 +311,10 @@ export interface UpdateNeedRawFieldsParams {
   foodbankId: number | null;
 }
 
+// Changing the text clears is_categorised: the need's lines describe the old
+// list. That is also what lets categorise-need (workers/jobs) redo a published
+// need after an edit while leaving one whose text did not change alone. SQLite
+// evaluates the CASE against the row as it was before the UPDATE.
 export async function updateNeedRawFields(session: Session, needId: string, params: UpdateNeedRawFieldsParams): Promise<boolean> {
   const need = await session
     .prepare("SELECT foodbank_id, published FROM foodbankchange WHERE need_id = ?")
@@ -320,7 +324,11 @@ export async function updateNeedRawFields(session: Session, needId: string, para
 
   const now = pyNow();
   await session
-    .prepare("UPDATE foodbankchange SET change_text = ?, excess_change_text = ?, published = ?, foodbank_id = ?, modified = ? WHERE need_id = ?")
+    .prepare(
+      `UPDATE foodbankchange SET change_text = ?1, excess_change_text = ?2, published = ?3, foodbank_id = ?4, modified = ?5,
+         is_categorised = CASE WHEN change_text IS ?1 AND excess_change_text IS ?2 THEN is_categorised ELSE 0 END
+       WHERE need_id = ?6`,
+    )
     .bind(params.changeText, params.excessChangeText, params.published ? 1 : 0, params.foodbankId, now, needId)
     .run();
 

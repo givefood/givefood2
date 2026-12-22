@@ -2,6 +2,7 @@ import type { Env } from "../../worker-configuration";
 import { backfillMapImage, isMapImageKey } from "../mediaBackfill/mapImage";
 import { backfillPlacePhoto, isPlacePhotoKey } from "../mediaBackfill/placePhoto";
 import { handleTranslateNeed, type TranslateNeedMessage } from "./translateNeed";
+import { handleCategoriseNeed, type CategoriseNeedMessage } from "./categoriseNeed";
 import { handleOrderLinesJob } from "../adminJobs/orderLines";
 import { handlePlaceRefresh, type PlaceRefreshMessage } from "../placeRefresh";
 import { handleNotifyNeedEmail, type NotifyNeedEmailMessage } from "../notify/needEmail";
@@ -34,6 +35,8 @@ async function dispatch(body: JobMessage, env: Env): Promise<void> {
       return handleMediaBackfill(body as { type: "media-backfill"; key: string }, env);
     case "translate-need":
       return handleTranslateNeed(body as TranslateNeedMessage, env);
+    case "categorise-need":
+      return handleCategoriseNeed(body as unknown as CategoriseNeedMessage, env);
     case "order-lines": {
       const msg = body as { type: "order-lines"; jobId: string; orderRowId: number };
       // SELF-RECORDING: the handler writes success or failure onto the

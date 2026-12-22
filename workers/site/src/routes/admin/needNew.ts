@@ -5,6 +5,7 @@ import { render } from "@givefood/templates";
 import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
 import { purgeNeedFoodbanks } from "../../lib/needPurge";
+import { enqueuePublishedNeedJobs } from "../../lib/publishedNeedJobs";
 import { verifyCsrf } from "../../lib/csrf";
 import { adminPageContext } from "./pageContext";
 
@@ -36,13 +37,6 @@ import { adminPageContext } from "./pageContext";
 // `foodbank` is a <select> of every food bank by name, like Django's
 // ModelChoiceField, whose option values are slugs (need_new.njk's
 // `foodbank_options`), so the handler still receives `foodbank_slug`.
-
-// needs.ts:33's TRANSLATE_LANGUAGES, duplicated rather than imported: that
-// constant is module-private there, and this app serves 4 languages total
-// (PLAN.md §2.7.1) against Django's 21 -- see
-// packages/db/migrations/0006_need_translations.sql for the 19-vs-3
-// accounting. Keep the two lists identical.
-const TRANSLATE_LANGUAGES = ["cy", "ga", "gd"] as const;
 
 interface NeedFormValues {
   foodbank_slug: string;
@@ -149,9 +143,9 @@ export async function adminNeedNew(c: Context<AppEnv>): Promise<Response> {
     // givefood/models/needs.py:305-317's `do_translate = self.published`:
     // Django's save() fans out one translate task per language whenever the
     // saved need is published, from the FORM path as much as from the
-    // Publish button. cy/ga/gd only here -- see TRANSLATE_LANGUAGES above.
+    // Publish button. See enqueuePublishedNeedJobs for what is queued.
     if (form.published) {
-      await c.env.JOBS_Q.sendBatch(TRANSLATE_LANGUAGES.map((language) => ({ body: { type: "translate-need", needId: created.id, language } })));
+      await enqueuePublishedNeedJobs(c, created.id);
       // Same purge as the Publish button: the food bank's pages and the
       // aggregates (the homepage's "recently updated"). A draft changes
       // nothing public, so it purges nothing.
