@@ -325,14 +325,14 @@ describe("the two routes", () => {
     expect(res.status).toBe(200);
 
     const html = await res.text();
-    expect(html).toContain("<title>Trussell Trust Most Requested Items - Give Food</title>");
-    expect(html).toContain("<h1>Trussell Trust Most Requested Items</h1>");
+    expect(html).toContain("<title>Trussell Most Requested Items - Give Food</title>");
+    expect(html).toContain("<h1>Trussell Most Requested Items</h1>");
     // The self-referencing breadcrumb, which is the port FIXING Django: the
     // original template hardcodes `{% url 'dash:tt_most_requested_items' %}`
     // in that <li> for BOTH pages (gfdash/templates/dash/
     // most_requested_items.html:19), so the plain page's own crumb links to
     // the Trussell page. The .njk added the `{% if trusselltrust %}`.
-    expect(html).toContain(`<li class="is-active"><a href="${TT_PATH}" aria-current="page">Trussell Trust Most Requested Items</a></li>`);
+    expect(html).toContain(`<li class="is-active"><a href="${TT_PATH}" aria-current="page">Trussell Most Requested Items</a></li>`);
   });
 
   it("gives the plain page a breadcrumb that points at itself, unlike Django's template", async () => {
@@ -926,7 +926,7 @@ describe("the Trussell Trust variant", () => {
     prepared = [];
     const ttAtPlainPath = await misrouted.fetch(new Request(`${ORIGIN}/dashboard/decoy/`), env(), execCtx);
     expect(prepared).toEqual([TT_SQL]);
-    expect(await ttAtPlainPath.text()).toContain("<h1>Trussell Trust Most Requested Items</h1>");
+    expect(await ttAtPlainPath.text()).toContain("<h1>Trussell Most Requested Items</h1>");
   });
 });
 
