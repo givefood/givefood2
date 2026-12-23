@@ -312,6 +312,8 @@ async function buildCategoriseLines(db: ReturnType<typeof dbSession>, needId: nu
 // it automatically (workers/jobs' queues/categoriseNeed.ts), and this page
 // shows what was chosen. A category changed here is what the next need with
 // the same item text gets.
+// Nothing links here any more: Jason had the need page's button removed once
+// publishing did the work. Reached by typing /categorise/ after a need's URL.
 export async function adminNeedCategorise(c: Context<AppEnv>): Promise<Response> {
   const db = dbSession(c);
   const need = await getNeedByUuid(db, c.req.param("id")!);

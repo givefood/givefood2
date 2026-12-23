@@ -19,8 +19,8 @@ import { pyNow } from "@givefood/models";
 //
 // ALL OR NOTHING. If the model fails, this throws before writing: the message
 // retries, and after the last retry the need is simply left uncategorised, as
-// the red cross on its admin page shows, with the categorise page there to do
-// it by hand.
+// the red cross on its admin page shows. Pressing Publish again queues another
+// go.
 export interface CategoriseNeedMessage {
   type: "categorise-need";
   needId: number;
