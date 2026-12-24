@@ -189,6 +189,10 @@ td.delivery-provider-icon img {
   from { opacity: 0; }
   to { opacity: 1; }
 }
+/* The text quotes whole URLs, which would otherwise set the column's width */
+.discrepancy-text {
+  overflow-wrap:anywhere;
+}
 .footer {
   margin-top:3rem;
 }
