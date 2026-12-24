@@ -851,15 +851,31 @@ describe("the table of categories", () => {
     expect(tableRows(await body(PATH))).toEqual(["Dessert|2"]);
   });
 
+  // Real lists, 24 Dec 2026: Shampoo read "Conditioner, Shampoo & Conditioner,
+  // Hair Conditioner", and Dessert named rice pudding twice.
+  it("leaves out items that add nothing to the ones before them: packaging, amounts, pairs", async () => {
+    const need = ["Tinned Rice Pudding", "Rice Pudding", "Tinned Custard", "Conditioner", "Shampoo & Conditioner", "Sugar (500g)", "Small Bags Of Sugar", "Instant Coffee", "Tea/Coffee"];
+    const categories = Object.fromEntries(need.map((item, n) => [item, ["Dessert", "Dessert", "Dessert", "Shampoo", "Shampoo", "Sugar", "Sugar", "Coffee", "Coffee"][n]!]));
+    seedFoodbank({ name: "A", need: need.join("\n"), lastNeed: day(4), categories });
+    seedFoodbank({ name: "B", need: need.join("\n"), lastNeed: day(3), categories });
+
+    expect(tableRows(await body(PATH))).toEqual([
+      'Dessert <span class="item-examples">Tinned Rice Pudding, Tinned Custard</span>|2',
+      'Shampoo <span class="item-examples">Conditioner</span>|2',
+      "Sugar|2",
+      'Coffee <span class="item-examples">Instant Coffee</span>|2',
+    ]);
+  });
+
   it("escapes the items, which are scraped copy", async () => {
-    const xss = `Tea <script>alert(1)</script>`;
+    const xss = `Tea <img src=x onerror=alert(1)>`;
     seedFoodbank({ name: "A", need: xss, lastNeed: day(4), categories: { [xss]: "Tea" } });
     seedFoodbank({ name: "B", need: xss, lastNeed: day(3), categories: { [xss]: "Tea" } });
 
     const html = await body(PATH);
 
-    expect(html).not.toContain("<script>alert(1)</script>");
-    expect(html).toContain('<span class="item-examples">Tea &lt;script&gt;alert(1)&lt;/script&gt;</span>');
+    expect(html).not.toContain("<img src=x");
+    expect(html).toContain('<span class="item-examples">Tea &lt;img src=x onerror=alert(1)&gt;</span>');
   });
 
   // Until categorising has run, a list is in the headline but not the table.

@@ -81,7 +81,7 @@ export interface CategoryCount {
   // Food banks asking for anything in the category, not lines: one asking for
   // rice pudding and custard wants "Dessert" once.
   count: number;
-  // The wordings asked for most, leaving out any that only repeat the name.
+  // The items in it asked for most, as food banks word them.
   examples: string[];
 }
 
@@ -89,21 +89,45 @@ const MAX_EXAMPLES = 3;
 // A wording only one food bank uses is often a sentence, not an item.
 const MIN_EXAMPLE_FOODBANKS = 2;
 
-// "Long-Life Milk", "Long Life Milk" and "Longlife Milk" are one item, as are
-// "Toilet Roll" and "Toilet Rolls". Only ever compared, never shown.
-function wordingKey(item: string): string {
+// How an item is packed, which doesn't make it a different one.
+const PACKAGING_WORDS = new Set(["a", "bag", "bottle", "can", "canned", "carton", "for", "in", "jar", "of", "pack", "packet", "sachet", "small", "the", "tin"]);
+// Lines naming several items: "Tea/Coffee", "Shampoo & Conditioner".
+const SEVERAL_ITEMS = /[/&,]| (?:and|or) /i;
+
+// The words that say what an item is, singular and lowercase, without
+// packaging or amounts ("500g"). Only ever compared, never shown.
+function itemWords(item: string): string[] {
   return item
     .toLowerCase()
-    .replace(/&/g, " and ")
     .replace(/['\u2019]/g, "")
     .split(/[^a-z0-9]+/)
-    .map((word) => word.replace(/oes$/, "o").replace(/([^s])s$/, "$1"))
-    .join("");
+    .map((word) => word.replace(/(o|x|ch|sh)es$/, "$1").replace(/([^s])s$/, "$1"))
+    .filter((word) => word !== "" && !PACKAGING_WORDS.has(word) && !/^\d+[a-z]+$/.test(word));
 }
 
+// One item, however food banks spell it: "Long-Life Milk", "Longlife Milk".
 interface Wording {
   foodbanks: Set<number>;
   spellings: Map<string, number>;
+}
+
+// Up to three of a category's items, most asked for first, each adding
+// something the category's name and the ones before it don't already say.
+function pickExamples(category: string, wordings: Iterable<Wording>): string[] {
+  const said = new Set(itemWords(category));
+  const examples: string[] = [];
+  const common = Array.from(wordings)
+    .filter((wording) => wording.foodbanks.size >= MIN_EXAMPLE_FOODBANKS)
+    .sort((a, b) => b.foodbanks.size - a.foodbanks.size);
+  for (const { spellings } of common) {
+    const [spelling] = Array.from(spellings).sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0]!;
+    const words = itemWords(spelling);
+    if (words.every((word) => said.has(word))) continue;
+    words.forEach((word) => said.add(word));
+    examples.push(spelling);
+    if (examples.length === MAX_EXAMPLES) break;
+  }
+  return examples;
 }
 
 // The table: the same food banks' lines, by category.
@@ -122,22 +146,19 @@ export async function countMostRequestedCategories(
     category.foodbanks.add(line.foodbank_id);
 
     const item = line.item.trim();
-    const key = wordingKey(item);
+    if (SEVERAL_ITEMS.test(item)) continue;
+    const key = itemWords(item).join("");
     let wording = category.wordings.get(key);
     if (!wording) category.wordings.set(key, (wording = { foodbanks: new Set(), spellings: new Map() }));
     wording.foodbanks.add(line.foodbank_id);
     wording.spellings.set(item, (wording.spellings.get(item) ?? 0) + 1);
   }
 
-  return Array.from(categories, ([category, { foodbanks, wordings }]) => {
-    wordings.delete(wordingKey(category));
-    const examples = Array.from(wordings.values())
-      .filter((wording) => wording.foodbanks.size >= MIN_EXAMPLE_FOODBANKS)
-      .sort((a, b) => b.foodbanks.size - a.foodbanks.size)
-      .slice(0, MAX_EXAMPLES)
-      .map(({ spellings }) => Array.from(spellings).sort((a, b) => b[1] - a[1])[0]![0]);
-    return { category, count: foodbanks.size, examples };
-  }).sort((a, b) => b.count - a.count);
+  return Array.from(categories, ([category, { foodbanks, wordings }]) => ({
+    category,
+    count: foodbanks.size,
+    examples: pickExamples(category, wordings.values()),
+  })).sort((a, b) => b.count - a.count);
 }
 
 // Shared by both public entry points below -- `trusselltrust` is passed in
