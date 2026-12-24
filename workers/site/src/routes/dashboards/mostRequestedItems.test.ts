@@ -363,6 +363,21 @@ describe("the two routes", () => {
     expect(html).toContain(`<li class="is-active"><a href="${TT_PATH}" aria-current="page">Trussell Most Requested Items</a></li>`);
   });
 
+  // The ids are what js/maps.js and js/autocomplete.js look for; without them
+  // the form still searches, but quietly loses its suggestions and location.
+  it("offers a local search on both pages, going to /needs/", async () => {
+    for (const path of [PATH, TT_PATH]) {
+      const html = await (await get(path)).text();
+      expect(html).toContain('<h2 id="local-search-title">What does your local food bank need?</h2>');
+      expect(html).toContain('<form id="addressform" action="/needs/" method="GET">');
+      expect(html).toMatch(/<input id="address_field" type="text" name="address"[^>]* required>/);
+      expect(html).toContain('<input id="lat_lng_field" type="hidden" name="lat_lng">');
+      expect(html).toContain('<a id="usemylocationbtn" href="/needs/getlocation/" class="button" data-url="/needs/" data-no-prefetch>');
+      // Before the list, so it's what a phone shows first.
+      expect(html.indexOf('id="addressform"')).toBeLessThan(html.indexOf("<table"));
+    }
+  });
+
   it("gives the plain page a breadcrumb that points at itself, unlike Django's template", async () => {
     expect(await body(PATH)).toContain(`<li class="is-active"><a href="${PATH}" aria-current="page">Most Requested Items</a></li>`);
   });

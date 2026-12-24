@@ -1,7 +1,9 @@
 // BreadcrumbList JSON-LD for every page that shows a Bulma breadcrumb trail
 // (<nav class="breadcrumb ...">), built from that trail after the page is
 // rendered, so the two can never disagree and no template has to say the
-// trail twice. The script goes straight after the </nav>.
+// trail twice. The script goes straight before the <nav>: Bulma gives a
+// breadcrumb a bottom margin unless it's the last thing in its column, and a
+// script after it doubled the gap above the dashboards' headings.
 //
 // The trail's own links are relative ("/", "/cy/needs/at/x/"); JSON-LD needs
 // them absolute. The current page's crumb links to "#", and Google's
@@ -50,7 +52,6 @@ export function addBreadcrumbJsonLd(html: string): string {
   if (!html.includes('<nav class="breadcrumb')) return html;
   const json = breadcrumbListJson(html);
   if (!json) return html;
-  const nav = NAV_RE.exec(html)!;
-  const end = nav.index + nav[0].length;
-  return `${html.slice(0, end)}\n<script type="application/ld+json">${json}</script>${html.slice(end)}`;
+  const start = NAV_RE.exec(html)!.index;
+  return `${html.slice(0, start)}<script type="application/ld+json">${json}</script>\n${html.slice(start)}`;
 }

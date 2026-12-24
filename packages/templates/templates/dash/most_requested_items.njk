@@ -26,27 +26,43 @@
 
     <div class="column">
         <h1>{% if trusselltrust %}Trussell {% endif %}Most Requested Items</h1>
-        {% set days_query %}{% if days != default_days %}?days={{ days }}{% endif %}{% endset %}
-        <p class="is-pulled-left">Found {{ number_items }} items from {{ number_foodbanks }} {% if trusselltrust %}Trussell {% endif %}food bank organisations in the last {{ days }} days. {% if trusselltrust %}<a href="{{ url('dash:most_requested_items') }}{{ days_query }}">See from all food banks</a>{% else %}<a href="{{ url('dash:tt_most_requested_items') }}{{ days_query }}">See from Trussell food banks</a>{% endif %}</p>
-        <div class="field is-pulled-right">
-            <div class="control">
-              <div class="select is-small">
-                <select onchange="javascript:window.location.href=this.value">
-                    {% for allowed_day in allowed_days %}
-                        <option value="?days={{ allowed_day }}"{% if allowed_day == days %} selected{% endif %}>{{ allowed_day }} days</option>
+        <div class="with-local-search">
+            <section class="local-search" aria-labelledby="local-search-title">
+                <h2 id="local-search-title">What does your local food bank need?</h2>
+                <form id="addressform" action="{{ url('wfbn:index') }}" method="GET">
+                    <label id="address_label" for="address_field" class="label">Postcode or town</label>
+                    <div class="local-search-row">
+                        <input id="address_field" type="text" name="address" class="input" autocomplete="off" enterkeyhint="search" placeholder="e.g. EX4 6PX or Sheffield" required>
+                        <input id="lat_lng_field" type="hidden" name="lat_lng">
+                        <input type="submit" class="button" value="Search">
+                    </div>
+                </form>
+                <a id="usemylocationbtn" href="{{ url('wfbn:get_location') }}" class="button" data-url="{{ url('wfbn:index') }}" data-no-prefetch>Use my location</a>
+            </section>
+            <div class="local-search-beside">
+                {% set days_query %}{% if days != default_days %}?days={{ days }}{% endif %}{% endset %}
+                <p class="is-pulled-left">Found {{ number_items }} items from {{ number_foodbanks }} {% if trusselltrust %}Trussell {% endif %}food bank organisations in the last {{ days }} days. {% if trusselltrust %}<a href="{{ url('dash:most_requested_items') }}{{ days_query }}">See from all food banks</a>{% else %}<a href="{{ url('dash:tt_most_requested_items') }}{{ days_query }}">See from Trussell food banks</a>{% endif %}</p>
+                <div class="field is-pulled-right">
+                    <div class="control">
+                      <div class="select is-small">
+                        <select onchange="javascript:window.location.href=this.value">
+                            {% for allowed_day in allowed_days %}
+                                <option value="?days={{ allowed_day }}"{% if allowed_day == days %} selected{% endif %}>{{ allowed_day }} days</option>
+                            {% endfor %}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                <table class="table is-striped is-narrow is-fullwidth">
+                    {% for category in categories %}
+                        <tr>
+                            <td>{{ category.category }}{% if category.examples.length %} <span class="item-examples">{{ category.examples|join(", ") }}</span>{% endif %}</td>
+                            <td>{{ category.count }}</td>
+                        </tr>
                     {% endfor %}
-                </select>
-              </div>
+                </table>
             </div>
-          </div>
-        <table class="table is-striped is-narrow is-fullwidth">
-            {% for category in categories %}
-                <tr>
-                    <td>{{ category.category }}{% if category.examples.length %} <span class="item-examples">{{ category.examples|join(", ") }}</span>{% endif %}</td>
-                    <td>{{ category.count }}</td>
-                </tr>
-            {% endfor %}
-        </table>
+        </div>
     </div>
 
   </div><br><br>

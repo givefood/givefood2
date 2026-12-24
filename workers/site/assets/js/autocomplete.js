@@ -1,5 +1,6 @@
 // Place and postcode suggestions under the address box on the homepage,
-// the country pages and /needs/ (the field with id="address_field").
+// the country pages, /needs/ and the most requested pages (the field with
+// id="address_field").
 //
 // As the visitor types, /aac/?q=... returns up to ten matches as a bare JSON
 // array with short keys, to keep the payload small:

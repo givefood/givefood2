@@ -48,10 +48,12 @@ describe("breadcrumbListJson", () => {
 });
 
 describe("addBreadcrumbJsonLd", () => {
-  it("puts the script straight after the trail", () => {
+  // After it, the trail would stop being its column's last child, which is
+  // what Bulma's :not(:last-child) margin goes by.
+  it("puts the script straight before the trail", () => {
     const out = addBreadcrumbJsonLd(TRAIL);
-    expect(out).toMatch(/<\/nav>\n<script type="application\/ld\+json">\{"@context":"https:\/\/schema.org","@type":"BreadcrumbList"/);
-    expect(out.indexOf("<h1>")).toBeGreaterThan(out.indexOf("BreadcrumbList"));
+    expect(out).toMatch(/<script type="application\/ld\+json">\{"@context":"https:\/\/schema.org","@type":"BreadcrumbList".*<\/script>\n<nav class="breadcrumb/);
+    expect(out.replace(/<script.*<\/script>\n/, "")).toBe(TRAIL);
   });
 
   it("leaves pages without a trail untouched", () => {
