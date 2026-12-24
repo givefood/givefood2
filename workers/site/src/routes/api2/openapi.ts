@@ -60,6 +60,21 @@ const arrayOf = (items: Schema, description?: string): Schema => ({
 
 // github #89: the chain a donation point is at, for showing its company icon.
 const COMPANY_ICON = "The icon is at https://www.givefood.org.uk/static/img/co/{company_slug}.png.";
+// `bank_holidays` on a donation point, the same list in /foodbank/{slug}/ and
+// /donationpoints/search/.
+const bankHolidays = (description: string) =>
+  arrayOf(
+    obj(
+      {
+        date: str("The bank holiday's date.", { format: "date", example: "2026-12-28" }),
+        title: str("Name of the bank holiday.", { example: "Boxing Day" }),
+      },
+      undefined,
+      { description: "A bank holiday." },
+    ),
+    description,
+  );
+
 const companyFields = (whenNull: string): Record<string, Schema> => ({
   company: {
     type: ["string", "null"],
@@ -844,15 +859,7 @@ export const API2_OPENAPI = {
             description: "Whether the donation point only accepts items bought in the store. Some will still take other items, so it is worth checking.",
           },
           notes: nullable("string", "Notes about the donation point, such as who it is for, or null when there are none. May contain newlines."),
-          bank_holidays: arrayOf(
-            obj(
-              {
-                date: str("The bank holiday's date.", { format: "date", example: "2026-12-28" }),
-                title: str("Name of the bank holiday.", { example: "Boxing Day" }),
-              },
-              undefined,
-              { description: "A bank holiday." },
-            ),
+          bank_holidays: bankHolidays(
             "Bank holidays in the next 8 days (today and the 7 days after it, UK time) in the donation point's country, oldest first, when opening hours may vary. Empty when there are none, and always empty outside England, Wales, Scotland and Northern Ireland. Eight days rather than seven because this response may be cached for up to a day.",
           ),
           politics: { $ref: "#/components/schemas/Politics", description: "Where the donation point is." },
@@ -977,6 +984,9 @@ export const API2_OPENAPI = {
             "string",
             "The donation point's opening hours, one day per line, the same as in /foodbank/{slug}/. Null when there are none, and always null for a location.",
           ),
+          bank_holidays: bankHolidays(
+            "Bank holidays in the next 8 days (today and the 7 days after it, UK time) in the donation point's country, oldest first, when opening hours may vary, the same as in /foodbank/{slug}/. Empty when there are none, and always empty for a location.",
+          ),
           url: {
             type: ["string", "null"],
             format: "uri",
@@ -990,7 +1000,7 @@ export const API2_OPENAPI = {
             ["html"],
           ),
         },
-        ["id", "type", "slug", "name", "company", "company_slug", "lat_lng", "distance_m", "distance_mi", "address", "postcode", "politics", "needs", "foodbank", "phone", "opening_hours", "url", "urls"],
+        ["id", "type", "slug", "name", "company", "company_slug", "lat_lng", "distance_m", "distance_mi", "address", "postcode", "politics", "needs", "foodbank", "phone", "opening_hours", "bank_holidays", "url", "urls"],
         { description: "A place found by /donationpoints/search/." },
       ),
 

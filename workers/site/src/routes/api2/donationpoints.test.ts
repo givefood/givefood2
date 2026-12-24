@@ -1,6 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { MIGRATIONS_SQL as SCHEMA } from "@givefood/db/src/schema.testkit";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../../index";
 import type { AppEnv } from "../../types";
 
@@ -597,7 +597,43 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/search/ url", () => {
     // and `url`.
     for (const row of body) {
       const keys = Object.keys(row);
-      expect(keys.slice(-3), String(row.slug)).toEqual(["opening_hours", "url", "urls"]);
+      expect(keys.slice(-4), String(row.slug)).toEqual(["opening_hours", "bank_holidays", "url", "urls"]);
+    }
+  });
+
+  // The same list as on /api/2/foodbank/{slug}/'s donation points, so the
+  // apps' cards don't say "Open until 11pm" on Christmas Day.
+  it("publishes the bank holidays of each donation point's own country, and none for a location", async () => {
+    db.exec(`
+      INSERT INTO foodbankchange (id, need_id, foodbank_id, change_text, input_method, published, created, modified)
+        VALUES (700, '00000000000000000000000000000700', 1, 'Pasta', 'manual', 1, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
+      UPDATE foodbank SET latest_need_id = 700 WHERE id = 1;
+      INSERT INTO foodbanklocation (id, uuid, foodbank_id, name, slug, address, postcode, country, lat_lng,
+          latitude, longitude, is_donation_point, parliamentary_constituency_id, modified, edited)
+        VALUES (40, '${"4".repeat(32)}', 1, 'Church Hall', 'church-hall', '10 Church Lane', 'SP2 7RB', 'England',
+          '51.025,-1.79', 51.025, -1.79, 1, 4001, '2026-01-01 00:00:00.000000', '2026-01-01 00:00:00.000000');
+    `);
+    seedDonationPoint({ id: 15, foodbankId: 1, slug: "scottish", name: "Scottish", latitude: 51.02 });
+    seedDonationPoint({ id: 16, foodbankId: 1, slug: "manx", name: "Manx", latitude: 51.021 });
+    db.exec(`UPDATE foodbankdonationpoint SET country = 'Scotland' WHERE id = 15`);
+    db.exec(`UPDATE foodbankdonationpoint SET country = 'Isle of Man' WHERE id = 16`);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2027-01-01T12:00:00Z"));
+      const res = await get("/api/2/donationpoints/search/?lat_lng=51.03,-1.79");
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as Array<Record<string, unknown>>;
+      const bySlug = Object.fromEntries(body.map((r) => [r.slug, r.bank_holidays]));
+      expect(bySlug["tesco-extra"]).toEqual([{ date: "2027-01-01", title: "New Year’s Day" }]);
+      expect(bySlug["scottish"]).toEqual([
+        { date: "2027-01-01", title: "New Year’s Day" },
+        { date: "2027-01-04", title: "2nd January" },
+      ]);
+      expect(bySlug["manx"]).toEqual([]);
+      expect(bySlug["church-hall"]).toEqual([]);
+    } finally {
+      vi.useRealTimers();
     }
   });
 

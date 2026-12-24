@@ -22,6 +22,7 @@ import { geocode } from "../../lib/geocode";
 import { donationPointCompany } from "../../lib/donationPointCompany";
 import { apiResponse, SECONDS_IN_DAY, SECONDS_IN_WEEK } from "../../lib/apiResponse";
 import { foodbankFullName } from "../../lib/foodbankFullName";
+import { API_BANK_HOLIDAY_WINDOW_DAYS, upcomingBankHolidays } from "../../lib/openingHours";
 import {
   emailOrFoodbankEmail,
   fullAddressNullable,
@@ -274,6 +275,7 @@ api2DonationpointsApp.get("/donationpoints/search/", async (c) => {
   // a row deleted between them is ranked and then not found, and `!` made
   // that a TypeError rather than a shorter list. A parent food bank with no
   // published need is not a miss: it gets the "Unknown" need (github #103).
+  const now = new Date();
   const responseList = ranked.flatMap(({ item, distanceM }) => {
     const dp = item.kind === "donationpoint" ? (donationPointById.get(item.coord.id) ?? null) : null;
     const loc = item.kind === "location" ? (locationById.get(item.coord.id) ?? null) : null;
@@ -350,9 +352,13 @@ api2DonationpointsApp.get("/donationpoints/search/", async (c) => {
     // them, so the apps' cards can say "Open until 11pm" without a second
     // request. Null when there are none, and always null for a location,
     // which has no opening hours.
+    // `bank_holidays` follows it, the same list as on /foodbank/{slug}/'s
+    // donation points, so a card doesn't say "Open until 11pm" on Christmas
+    // Day. Always empty for a location, which has no hours to vary.
     if (dp) {
       result.phone = dp.phone_number;
       result.opening_hours = dp.opening_hours || null;
+      result.bank_holidays = upcomingBankHolidays(dp.country, API_BANK_HOLIDAY_WINDOW_DAYS, now);
       result.url = dp.url || null;
       const urls: Record<string, SerialisableValue> = {
         html: `${SITE_DOMAIN}/needs/at/${dp.foodbank_slug}/donationpoint/${dp.slug}/`,
@@ -363,6 +369,7 @@ api2DonationpointsApp.get("/donationpoints/search/", async (c) => {
       result.phone = phoneOrFoodbankPhone(loc!.phone_number, loc!.foodbank_phone_number);
       result.email = emailOrFoodbankEmail(loc!.email, loc!.foodbank_email);
       result.opening_hours = null;
+      result.bank_holidays = [];
       result.url = null;
       result.urls = { html: `${SITE_DOMAIN}/needs/at/${loc!.foodbank_slug}/${loc!.slug}/` };
     }

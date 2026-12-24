@@ -141,10 +141,19 @@ export function openingHoursDays(openingHours: string | null, country: string | 
   return result;
 }
 
+// `bank_holidays` in /api/2/ (github #85): how many London calendar days,
+// starting today, to look ahead. Eight rather than the seven the apps show
+// because both responses that carry it, /foodbank/<slug>/ and
+// /donationpoints/search/, are cached for a day, so one cached late yesterday
+// still covers the whole of the coming week.
+export const API_BANK_HOLIDAY_WINDOW_DAYS = 8;
+
 // The bank holidays falling in the `days` London calendar days starting today,
-// oldest first, as `{date, title}` -- for the `bank_holidays` field on
-// /api/2/foodbank/<slug>/'s donation points (github #85), which the apps use to
-// show the same "Hours may vary because of {holiday}" note as the website.
+// oldest first, as `{date, title}` -- for the `bank_holidays` field on the
+// donation points in /api/2/foodbank/<slug>/ (github #85) and
+// /api/2/donationpoints/search/, which the apps use to show the same "Hours
+// may vary because of {holiday}" note as the website, and to stop saying a
+// place is open or closed on the day itself.
 //
 // SAME SOURCE, SAME DAY BOUNDARY as openingHoursDays() above, deliberately:
 // bankHolidaysForCountry() (so the same BANK_HOLIDAY_DIVISION mapping, and []

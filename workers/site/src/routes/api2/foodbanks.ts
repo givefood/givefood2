@@ -13,7 +13,7 @@ import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
 import { geocode } from "../../lib/geocode";
 import { apiResponse, SECONDS_IN_DAY, SECONDS_IN_HOUR } from "../../lib/apiResponse";
-import { upcomingBankHolidays } from "../../lib/openingHours";
+import { API_BANK_HOLIDAY_WINDOW_DAYS, upcomingBankHolidays } from "../../lib/openingHours";
 import { donationPointCompany } from "../../lib/donationPointCompany";
 import {
   CHARITY_DETAIL_COUNTRIES,
@@ -74,13 +74,6 @@ function charityDetailsUrl(foodbank: {
   if (!foodbank.charity_number || !foodbank.charity_name || !CHARITY_DETAIL_COUNTRIES.has(foodbank.country)) return null;
   return `${SITE_DOMAIN}/needs/at/${foodbank.slug}/charity/`;
 }
-
-// `bank_holidays` on each donation point (github #85): how many London
-// calendar days, starting today, to look ahead. Eight rather than the seven
-// the apps show because this response is cached for a day (SECONDS_IN_DAY
-// below), so a response cached late yesterday still covers the whole of the
-// coming week.
-const BANK_HOLIDAY_WINDOW_DAYS = 8;
 
 // --- foodbanks (GET /foodbanks/) ------------------------------------------
 api2FoodbanksApp.get("/foodbanks/", async (c) => {
@@ -278,10 +271,10 @@ api2FoodbanksApp.get("/foodbank/:slug/", async (c) => {
       // text, untouched, newlines and all.
       in_store_only: donationPoint.in_store_only,
       notes: donationPoint.notes?.trim() ? donationPoint.notes : null,
-      // The bank holidays in the next BANK_HOLIDAY_WINDOW_DAYS days in the
+      // The bank holidays in the next API_BANK_HOLIDAY_WINDOW_DAYS days in the
       // donation point's own country, from the same data and mapping as the
       // website's /openinghours/ note -- see upcomingBankHolidays().
-      bank_holidays: upcomingBankHolidays(donationPoint.country, BANK_HOLIDAY_WINDOW_DAYS, now),
+      bank_holidays: upcomingBankHolidays(donationPoint.country, API_BANK_HOLIDAY_WINDOW_DAYS, now),
       politics: {
         parliamentary_constituency: donationPoint.parliamentary_constituency_name,
         mp: donationPoint.mp,
