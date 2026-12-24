@@ -109,6 +109,119 @@ describe("a read that D1 fails with a transient error", () => {
   });
 });
 
+// A session that logs what runs on it and answers with `answer`: a value, an
+// error to throw, or "hang" for a replica that never says anything.
+function namedSession(name: string, answers: unknown[], log: string[]) {
+  const reply = async () => {
+    const answer = answers.length > 1 ? answers.shift() : answers[0];
+    if (answer === "hang") return new Promise(() => {});
+    if (answer instanceof Error) throw answer;
+    return answer;
+  };
+  const statement = (sql: string, params: unknown[] | null): object => {
+    const s: Record<string, unknown> = { sql, params, bind: (...values: unknown[]) => statement(sql, values) };
+    for (const method of ["first", "all", "run", "raw"]) {
+      s[method] = (...args: unknown[]) => {
+        log.push(`${name} ${method}(${args.join()}) ${sql} [${params === null ? "unbound" : params.join()}]`);
+        return reply();
+      };
+    }
+    return s;
+  };
+  return {
+    prepare: (sql: string) => statement(sql, null),
+    batch: (statements: { sql: string; params: unknown[] | null }[]) => {
+      log.push(`${name} batch ${statements.map((s) => `${s.sql} [${s.params === null ? "unbound" : s.params.join()}]`).join("; ")}`);
+      return reply();
+    },
+  } as unknown as D1DatabaseSession;
+}
+
+describe("an instance that has stopped answering", () => {
+  const quick = { sleep: async () => {}, attemptLimitMs: 10 };
+
+  function setUp(answers: { session: unknown[]; primary: unknown[] }) {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const log: string[] = [];
+    const options = { ...quick, openPrimary: () => namedSession("primary", answers.primary, log) };
+    return { log, options, session: () => namedSession("session", answers.session, log) };
+  }
+
+  it("is given up on, and the read answered by the primary with the same SQL, values and arguments", async () => {
+    const { log, options, session } = setUp({ session: ["hang"], primary: ["row"] });
+
+    const row = await retryReads(session(), options).prepare("SELECT name FROM foodbank WHERE slug = ?").bind("salisbury").first("name");
+
+    expect(row).toBe("row");
+    expect(log).toEqual([
+      "session first(name) SELECT name FROM foodbank WHERE slug = ? [salisbury]",
+      "session first(name) SELECT name FROM foodbank WHERE slug = ? [salisbury]",
+      "primary first(name) SELECT name FROM foodbank WHERE slug = ? [salisbury]",
+    ]);
+  });
+
+  // 23 Dec 2026: the primary was the one that was stuck.
+  it("is answered by the session's second go when the primary is the stuck one", async () => {
+    const { options, session } = setUp({ session: ["hang", "row"], primary: ["hang"] });
+
+    await expect(retryReads(session(), options).prepare("SELECT 1").all()).resolves.toBe("row");
+  });
+
+  it("does not let one place failing hide the other one's answer", async () => {
+    const { options, session } = setUp({ session: [LOST()], primary: ["row"] });
+
+    await expect(retryReads(session(), options).prepare("SELECT 1").all()).resolves.toBe("row");
+  });
+
+  it("throws D1's own error when neither place answers", async () => {
+    const last = LOST();
+    const { options, session } = setUp({ session: ["hang", "hang", last], primary: ["hang", new Error("D1_ERROR: Replica disconnected from primary.")] });
+
+    await expect(retryReads(session(), options).prepare("SELECT 1").all()).rejects.toBe(last);
+  });
+
+  it("is given up on for a batch too, with every statement prepared again", async () => {
+    const { log, options, session } = setUp({ session: ["hang"], primary: ["rows"] });
+    const db = retryReads(session(), options);
+
+    await expect(db.batch([db.prepare("SELECT 1"), db.prepare("SELECT ?").bind(2)])).resolves.toBe("rows");
+
+    expect(log.at(-1)).toBe("primary batch SELECT 1 [unbound]; SELECT ? [2]");
+  });
+
+  it("costs the request one wait: later reads ask both places at once, in this session or another", async () => {
+    const { log, options, session } = setUp({ session: ["hang"], primary: ["row"] });
+    const route = { stuck: false };
+    await retryReads(session(), { ...options, route }).prepare("SELECT 1").all();
+    log.length = 0;
+
+    await retryReads(session(), { ...options, route, attemptLimitMs: 60_000 }).prepare("SELECT 2").all();
+
+    expect(log).toEqual(["session all() SELECT 2 [unbound]", "primary all() SELECT 2 [unbound]"]);
+  });
+
+  it("leaves writes on their own session, once", async () => {
+    const { log, options, session } = setUp({ session: ["written"], primary: ["written"] });
+
+    await retryReads(session(), { ...options, route: { stuck: true } }).prepare("UPDATE foodbank SET name = ?").bind("x").run();
+
+    expect(log).toEqual(["session run() UPDATE foodbank SET name = ? [x]"]);
+  });
+
+  it("puts no limit on the last attempt, or on a write", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    let runs = 0;
+    const slow = () => (runs++, new Promise((resolve) => setTimeout(() => resolve("slow"), 60)));
+    const session = { prepare: () => ({ all: slow, run: slow }) } as unknown as D1DatabaseSession;
+
+    await expect(retryReads(session, quick).prepare("SELECT 1").all()).resolves.toBe("slow");
+    expect(runs).toBe(3);
+    runs = 0;
+    await expect(retryReads(session, quick).prepare("UPDATE t SET a = 1").run()).resolves.toBe("slow");
+    expect(runs).toBe(1);
+  });
+});
+
 describe("what is not retried", () => {
   it("an error that is not a transient one", async () => {
     const boom = new Error("D1_ERROR: no such column: nope: SQLITE_ERROR");
@@ -181,11 +294,14 @@ describe("isRetryableD1Error", () => {
     "D1_ERROR: Internal error while starting up D1 DB storage caused object to be reset.",
     "D1_ERROR: Durable Object reset because its code was updated.",
     "D1_ERROR: Replica disconnected from primary.",
+    "D1_ERROR: D1 DB storage operation exceeded timeout which caused object to be reset.",
+    "D1_ERROR: Cannot resolve D1 DB due to transient issue on remote node.",
+    "D1_ERROR: D1 DB exceeded its CPU time limit and was reset.",
   ])("retries %s", (message) => {
     expect(isRetryableD1Error(new Error(message))).toBe(true);
   });
 
-  it.each(["D1_ERROR: UNIQUE constraint failed: foodbank.slug", "D1_ERROR: D1 DB exceeded its CPU time limit and was reset."])("does not retry %s", (message) => {
+  it.each(["D1_ERROR: UNIQUE constraint failed: foodbank.slug", "D1_ERROR: no such column: nope: SQLITE_ERROR"])("does not retry %s", (message) => {
     expect(isRetryableD1Error(new Error(message))).toBe(false);
   });
 });

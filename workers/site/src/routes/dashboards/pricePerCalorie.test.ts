@@ -1048,8 +1048,9 @@ describe("when a query fails", () => {
     expect(html).toContain("<h1>500 - Internal Server Error</h1>");
     expect(html).not.toContain("Give Food has been purchasing food");
     // The first query really did run, so this is the after-a-success path and
-    // not a shortcut through the same failure as the test above.
-    expect(prepared).toHaveLength(2);
+    // not a shortcut through the same failure as the test above. Counted
+    // without repeats, because lib/d1Retry.ts prepares the failing one again.
+    expect(new Set(prepared).size).toBe(2);
   });
 
   // Total failure -- the whole binding unreachable, which is what a D1 outage

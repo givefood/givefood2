@@ -49,7 +49,9 @@ export async function adminQueryConsole(c: Context<AppEnv>): Promise<Response> {
     if (!parsed) {
       error = "Only a single SELECT or EXPLAIN statement is allowed.";
     } else {
-      const db = dbSession(c);
+      // Never tried again: a slow query here is the admin's own, and running it
+      // twice holds up the site's reads for twice as long.
+      const db = dbSession(c, { retry: false });
       isExplain = parsed.isExplain;
       try {
         if (parsed.isExplain) {

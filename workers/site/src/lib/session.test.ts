@@ -467,6 +467,52 @@ describe("one session per call", () => {
   });
 });
 
+// lib/d1Retry.test.ts covers the retries themselves. This is the wiring: the
+// retry asks THIS binding for "first-primary", and the request remembers.
+describe("when a read fails in a way worth retrying", () => {
+  it("asks the primary as well, and so do the request's other sessions", async () => {
+    const asked: unknown[] = [];
+    const DB = {
+      withSession: (constraint: string) => ({
+        prepare: () => ({
+          all: async () => {
+            asked.push(constraint);
+            if (constraint !== "first-primary") throw new Error("D1_ERROR: Network connection lost.");
+            return { results: [] };
+          },
+        }),
+      }),
+    };
+    const read = async (c: Context<AppEnv>) => {
+      await dbSession(c).prepare("SELECT 1").all();
+      await dbSession(c).prepare("SELECT 2").all();
+    };
+    const isolate = warmApp();
+
+    await (await isolate.run(envWith(DB), read)).value;
+    expect(asked).toEqual(["first-unconstrained", "first-unconstrained", "first-primary", "first-unconstrained", "first-primary"]);
+
+    // The next request starts afresh.
+    asked.length = 0;
+    await (await isolate.run(envWith(DB), read)).value;
+    expect(asked.slice(0, 2)).toEqual(["first-unconstrained", "first-unconstrained"]);
+  });
+
+  it("runs once and no more with retry: false", async () => {
+    let runs = 0;
+    const fail = async () => {
+      runs++;
+      throw new Error("D1_ERROR: Network connection lost.");
+    };
+    const DB = { withSession: () => ({ prepare: () => ({ all: fail }) }) };
+
+    const { value } = await inRequest(envWith(DB), (c) => dbSession(c, { retry: false }).prepare("SELECT 1").all().catch(String));
+
+    expect(await value).toContain("Network connection lost");
+    expect(runs).toBe(1);
+  });
+});
+
 describe("when the binding is not what it should be", () => {
   // A deploy that lost its d1_databases entry, or a `wrangler dev` run without
   // one. The useful property is that it fails LOUDLY and at the first call:

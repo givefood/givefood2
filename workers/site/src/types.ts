@@ -1,5 +1,6 @@
 import type { Env } from "../worker-configuration";
 import type { AdminSessionData } from "./lib/adminAuth";
+import type { D1Route } from "./lib/d1Retry";
 import type { Timings } from "./lib/timings";
 
 // Shared Hono generics, so every route/middleware file's Context type is
@@ -14,5 +15,6 @@ import type { Timings } from "./lib/timings";
 // timings: set by middleware/serverTiming.ts, optional on purpose -- a test
 // app that mounts a route without that middleware has none, and every
 // lib/timings.ts wrapper then hands its binding back untouched.
-export type Vars = { lang: string; pathAfterPrefix: string; requestStartTime: number; adminUser?: AdminSessionData; csrfIssued?: boolean; timings?: Timings };
+// d1Route: set by lib/session.ts the first time a request opens a D1 session.
+export type Vars = { lang: string; pathAfterPrefix: string; requestStartTime: number; adminUser?: AdminSessionData; csrfIssued?: boolean; timings?: Timings; d1Route?: D1Route };
 export type AppEnv = { Bindings: Env; Variables: Vars };
