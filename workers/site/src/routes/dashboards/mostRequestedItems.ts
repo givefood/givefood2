@@ -1,5 +1,5 @@
 import type { Context } from "hono";
-import { getLatestNeedTextsSince, type Session } from "@givefood/db";
+import { getLatestNeedLinesSince, getLatestNeedTextsSince, type Session } from "@givefood/db";
 import { buildPageContext, render } from "@givefood/templates";
 import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
@@ -10,7 +10,8 @@ function pageContext(c: Context<AppEnv>) {
 }
 
 // gfdash `most_requested_items`/`tt_most_requested_items` (views.py:83-143)
-// -- the same allowed-days gate as most_excess_items.
+// -- the same allowed-days gate as most_excess_items. Django's table listed
+// items; since Dec 2026 it lists their categories.
 export const ALLOWED_DAYS = [7, 30, 60, 90, 120, 365];
 export const DEFAULT_DAYS = 30;
 const MS_PER_DAY = 86_400_000;
@@ -36,11 +37,11 @@ function sinceIso(days: number, now: Date): string {
   return new Date(now.getTime() - days * MS_PER_DAY).toISOString().slice(0, 19).replace("T", " ");
 }
 
-// The counting itself, shared by this page and the MCP server's
-// get_most_requested_items tool (routes/mcp.ts), so the two can never
-// disagree about what food banks are asking for. `days` must already be one
-// of ALLOWED_DAYS -- the caller decides what an invalid value means (a 403
-// here, a tool error there).
+// Counting items as each food bank words them: this page's headline numbers,
+// and the MCP server's get_most_requested_items tool (routes/mcp.ts), so the
+// two can never disagree about what food banks are asking for. `days` must
+// already be one of ALLOWED_DAYS -- the caller decides what an invalid value
+// means (a 403 here, a tool error there).
 export async function countMostRequestedItems(
   session: Session,
   days: number,
@@ -75,6 +76,70 @@ export async function countMostRequestedItems(
   return { itemsSorted, numberFoodbanks, numberItems: itemsFreq.size };
 }
 
+export interface CategoryCount {
+  category: string;
+  // Food banks asking for anything in the category, not lines: one asking for
+  // rice pudding and custard wants "Dessert" once.
+  count: number;
+  // The wordings asked for most, leaving out any that only repeat the name.
+  examples: string[];
+}
+
+const MAX_EXAMPLES = 3;
+// A wording only one food bank uses is often a sentence, not an item.
+const MIN_EXAMPLE_FOODBANKS = 2;
+
+// "Long-Life Milk", "Long Life Milk" and "Longlife Milk" are one item, as are
+// "Toilet Roll" and "Toilet Rolls". Only ever compared, never shown.
+function wordingKey(item: string): string {
+  return item
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/['\u2019]/g, "")
+    .split(/[^a-z0-9]+/)
+    .map((word) => word.replace(/oes$/, "o").replace(/([^s])s$/, "$1"))
+    .join("");
+}
+
+interface Wording {
+  foodbanks: Set<number>;
+  spellings: Map<string, number>;
+}
+
+// The table: the same food banks' lines, by category.
+export async function countMostRequestedCategories(
+  session: Session,
+  days: number,
+  trusselltrust: boolean,
+  now: Date,
+): Promise<CategoryCount[]> {
+  const lines = await getLatestNeedLinesSince(session, sinceIso(days, now), trusselltrust);
+
+  const categories = new Map<string, { foodbanks: Set<number>; wordings: Map<string, Wording> }>();
+  for (const line of lines) {
+    let category = categories.get(line.category);
+    if (!category) categories.set(line.category, (category = { foodbanks: new Set(), wordings: new Map() }));
+    category.foodbanks.add(line.foodbank_id);
+
+    const item = line.item.trim();
+    const key = wordingKey(item);
+    let wording = category.wordings.get(key);
+    if (!wording) category.wordings.set(key, (wording = { foodbanks: new Set(), spellings: new Map() }));
+    wording.foodbanks.add(line.foodbank_id);
+    wording.spellings.set(item, (wording.spellings.get(item) ?? 0) + 1);
+  }
+
+  return Array.from(categories, ([category, { foodbanks, wordings }]) => {
+    wordings.delete(wordingKey(category));
+    const examples = Array.from(wordings.values())
+      .filter((wording) => wording.foodbanks.size >= MIN_EXAMPLE_FOODBANKS)
+      .sort((a, b) => b.foodbanks.size - a.foodbanks.size)
+      .slice(0, MAX_EXAMPLES)
+      .map(({ spellings }) => Array.from(spellings).sort((a, b) => b[1] - a[1])[0]![0]);
+    return { category, count: foodbanks.size, examples };
+  }).sort((a, b) => b.count - a.count);
+}
+
 // Shared by both public entry points below -- `trusselltrust` is passed in
 // explicitly by the caller (derived from which route matched) rather than
 // re-derived from the request path here, so this function's behaviour
@@ -86,12 +151,17 @@ async function renderMostRequestedItems(c: Context<AppEnv>, trusselltrust: boole
     return new Response("", { status: 403 });
   }
 
-  const { itemsSorted, numberFoodbanks, numberItems } = await countMostRequestedItems(dbSession(c), days, trusselltrust, new Date());
+  const session = dbSession(c);
+  const now = new Date();
+  const [{ numberFoodbanks, numberItems }, categories] = await Promise.all([
+    countMostRequestedItems(session, days, trusselltrust, now),
+    countMostRequestedCategories(session, days, trusselltrust, now),
+  ]);
 
   return c.html(
     await render("dash/most_requested_items.njk", {
       ...pageContext(c),
-      items_sorted: itemsSorted,
+      categories,
       allowed_days: ALLOWED_DAYS,
       days,
       default_days: DEFAULT_DAYS,

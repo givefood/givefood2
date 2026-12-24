@@ -7,6 +7,7 @@ import {
   getDeliveryMonthCounts,
   getFoodbankCreatedDates,
   getLatestExcessTextsSince,
+  getLatestNeedLinesSince,
   getLatestNeedTextsSince,
   getNeedItemCategoryCounts,
   getNeedItemGroupCounts,
@@ -201,6 +202,7 @@ CREATE TABLE foodbankchangeline (
 );
 CREATE INDEX fcl_type_idx      ON foodbankchangeline(type);
 CREATE INDEX fcl_cat_need_idx  ON foodbankchangeline(category, need_id) WHERE type = 'need';
+CREATE INDEX fcl_need_cat_type ON foodbankchangeline(need_id, category, type);
 
 CREATE TABLE orders (
   id INTEGER PRIMARY KEY,
@@ -726,6 +728,65 @@ describe("getLatestNeedTextsSince", () => {
     const rows = await getLatestNeedTextsSince(session, THRESHOLD, false);
 
     expect(rows.map((r) => r.change_text)).toEqual(["Has a need"]);
+  });
+});
+
+// ===========================================================================
+// getLatestNeedLinesSince -- the same pages' table of categories
+// ===========================================================================
+
+describe("getLatestNeedLinesSince", () => {
+  const line = (need_id: number, item: string, category: string, type = "need") => {
+    nextId += 1;
+    insert("foodbankchangeline", { id: nextId, need_id, foodbank_id: 0, item, type, category, group_name: "Meal Food", created: "2026-08-01 00:00:00.000000" });
+  };
+
+  it("returns the need lines of each food bank's latest need, newest food bank first", async () => {
+    const older = seedChange({ change_text: "Rice" });
+    const newer = seedChange({ change_text: "UHT Milk\nPasta" });
+    const superseded = seedChange({ change_text: "Old list" });
+    line(older, "Rice", "Rice");
+    line(newer, "UHT Milk", "Milk");
+    line(newer, "Pasta", "Pasta");
+    line(newer, "Beans", "Baked Beans", "excess");
+    line(superseded, "Old list", "Other");
+    const a = seedFoodbank({ latest_need_id: older, last_need: PY("2026-08-20 09:00:00.000000") });
+    const b = seedFoodbank({ latest_need_id: newer, last_need: PY("2026-08-30 09:00:00.000000") });
+
+    expect(await getLatestNeedLinesSince(session, THRESHOLD, false)).toEqual([
+      { foodbank_id: b, item: "UHT Milk", category: "Milk" },
+      { foodbank_id: b, item: "Pasta", category: "Pasta" },
+      { foodbank_id: a, item: "Rice", category: "Rice" },
+    ]);
+  });
+
+  it("applies the window and the Trussell filter as getLatestNeedTextsSince does", async () => {
+    for (const [network, last_need, item] of [
+      ["Trussell", PY("2026-08-30 09:00:00.000000"), "Trussell item"],
+      ["Salvation Army", PY("2026-08-29 09:00:00.000000"), "Salvation Army item"],
+      [null, PY("2026-08-28 09:00:00.000000"), "No network item"],
+      ["Trussell", PY("2026-07-15 09:00:00.000000"), "Stale item"],
+      ["Trussell", THRESHOLD, "Boundary item"],
+      ["Trussell", null, "Never item"],
+    ] as const) {
+      const need = seedChange({ change_text: item });
+      line(need, item, "Other");
+      seedFoodbank({ network, latest_need_id: need, last_need });
+    }
+
+    expect((await getLatestNeedLinesSince(session, THRESHOLD, false)).map((r) => r.item)).toEqual(["Trussell item", "Salvation Army item", "No network item"]);
+    expect((await getLatestNeedLinesSince(session, THRESHOLD, true)).map((r) => r.item)).toEqual(["Trussell item"]);
+  });
+
+  // Driven from the lines instead, this read every need line on the site for
+  // every food bank, and timed out on production.
+  it("finds the food banks first, then each one's lines by need_id", async () => {
+    await getLatestNeedLinesSince(session, THRESHOLD, false);
+    const { sql, params } = prepared.at(-1)!;
+    const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params).map((r) => String(r.detail));
+
+    expect(plan[0]).toMatch(/\bf\b/);
+    expect(plan[1]).toContain("SEARCH l USING INDEX fcl_need_cat_type (need_id=?");
   });
 });
 

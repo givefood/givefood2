@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../../index";
 import { serverTiming } from "../../middleware/serverTiming";
 import type { AppEnv } from "../../types";
-import { gfdashMostRequestedItems, gfdashTtMostRequestedItems } from "./mostRequestedItems";
+import { countMostRequestedItems, gfdashMostRequestedItems, gfdashTtMostRequestedItems } from "./mostRequestedItems";
 
 // routes/dashboards/mostRequestedItems.ts -- the two public "Most Requested
 // Items" pages, GET /dashboard/most-requested-items/ and
@@ -135,7 +135,7 @@ const execCtx = { waitUntil: (p: Promise<unknown>) => void p, passThroughOnExcep
 // created it, so a fixture typed out by hand tests the author's memory of the
 // schema rather than the shipped one (github #51 -- eight suites broke at once
 // on hand-built fixtures).
-const SCHEMA = schemaFor("foodbank", "foodbankchange", "foodbank_full", "parliamentaryconstituency", "foodbanklocation", "foodbankdonationpoint");
+const SCHEMA = schemaFor("foodbank", "foodbankchange", "foodbankchangeline", "foodbank_full", "parliamentaryconstituency", "foodbanklocation", "foodbankdonationpoint");
 
 let db: DatabaseSync;
 let prepared: string[];
@@ -170,11 +170,28 @@ function env(): AppEnv["Bindings"] {
 // as the anomalies they are.
 const PY = (value: string) => value;
 
+// A need's categorised lines, which the table is counted from. The keyword
+// sentinels and blank lines never get one. An item the test doesn't put in a
+// category gets one named after itself, so a table row can stand for an item
+// wherever the category isn't the point.
+function seedLines(needId: number, need: string, categories: Record<string, string>): void {
+  if (["Nothing", "Unknown", "Facebook"].includes(need)) return;
+  for (const item of need.split("\n")) {
+    if (item === "") continue;
+    db.prepare(
+      `INSERT INTO foodbankchangeline (need_id, item, type, category, group_name, created)
+       VALUES (?, ?, 'need', ?, 'Meal Food', '2026-01-01 00:00:00.000000')`,
+    ).run(needId, item, categories[item] ?? item);
+  }
+}
+
 // One food bank plus, unless `need` is null, the foodbankchange row it points
 // at. Written as a pair because this page's join is foodbank -> its OWN
 // latest_need: a food bank with no need row, and a need row nothing points at,
 // are both things the page has to cope with.
-function seedFoodbank(o: { name: string; need: string | null; lastNeed: string | null; network?: string | null }): void {
+//
+// `categories` puts the need's items in categories, as publishing it does.
+function seedFoodbank(o: { name: string; need: string | null; lastNeed: string | null; network?: string | null; categories?: Record<string, string> }): void {
   nextId += 1;
   const needId = o.need === null ? null : nextId;
   if (o.need !== null) {
@@ -185,6 +202,7 @@ function seedFoodbank(o: { name: string; need: string | null; lastNeed: string |
       // column carries a UNIQUE index, so a lazy constant would collide on the
       // second row and the fixture would be quietly one row smaller.
     ).run(nextId, `${String(nextId).padStart(2, "0")}dead4beefcafe`.padEnd(32, "f"), nextId, o.need);
+    seedLines(nextId, o.need, o.categories ?? {});
   }
   db.prepare(
     `INSERT INTO foodbank (id, uuid, name, slug, address, postcode, country, lat_lng, charity_just_foodbank,
@@ -293,6 +311,16 @@ const SQL =
 const TT_SQL =
   "SELECT fc.change_text AS change_text FROM foodbank f JOIN foodbankchange fc ON fc.id = f.latest_need_id WHERE f.last_need > ? AND f.network = 'Trussell' ORDER BY f.last_need DESC";
 
+const LINES_SQL =
+  "SELECT f.id AS foodbank_id, l.item AS item, l.category AS category FROM foodbank f CROSS JOIN foodbankchangeline l INDEXED BY fcl_need_cat_type ON l.need_id = f.latest_need_id WHERE f.last_need > ? AND l.type = 'need' ORDER BY f.last_need DESC, l.id";
+const TT_LINES_SQL =
+  "SELECT f.id AS foodbank_id, l.item AS item, l.category AS category FROM foodbank f CROSS JOIN foodbankchangeline l INDEXED BY fcl_need_cat_type ON l.need_id = f.latest_need_id WHERE f.last_need > ? AND l.type = 'need' AND f.network = 'Trussell' ORDER BY f.last_need DESC, l.id";
+
+// The items as the headline counts them, "item|count". Not on the page any
+// more, but still what "Found N items" and the MCP server's tool are made of.
+const itemRows = async (): Promise<string[]> =>
+  (await countMostRequestedItems(d1Session(db, [], []), 30, false, new Date())).itemsSorted.map((i) => `${i.item}|${i.count}`);
+
 // ---------------------------------------------------------------------------
 // the two routes
 // ---------------------------------------------------------------------------
@@ -312,8 +340,8 @@ describe("the two routes", () => {
     expect(res.headers.get("Content-Type")).toBe("text/html; charset=UTF-8");
 
     const html = await res.text();
-    expect(html).toContain("<title>Most Requested Items - Give Food</title>");
-    expect(html).toContain("<h1>Most Requested Items</h1>");
+    expect(html).toContain("<title>Most Requested Categories - Give Food</title>");
+    expect(html).toContain("<h1>Most Requested Categories</h1>");
   });
 
   // The second URL is the same view in Django, told apart by its path. Here it
@@ -325,18 +353,18 @@ describe("the two routes", () => {
     expect(res.status).toBe(200);
 
     const html = await res.text();
-    expect(html).toContain("<title>Trussell Most Requested Items - Give Food</title>");
-    expect(html).toContain("<h1>Trussell Most Requested Items</h1>");
+    expect(html).toContain("<title>Trussell Most Requested Categories - Give Food</title>");
+    expect(html).toContain("<h1>Trussell Most Requested Categories</h1>");
     // The self-referencing breadcrumb, which is the port FIXING Django: the
     // original template hardcodes `{% url 'dash:tt_most_requested_items' %}`
     // in that <li> for BOTH pages (gfdash/templates/dash/
     // most_requested_items.html:19), so the plain page's own crumb links to
     // the Trussell page. The .njk added the `{% if trusselltrust %}`.
-    expect(html).toContain(`<li class="is-active"><a href="${TT_PATH}" aria-current="page">Trussell Most Requested Items</a></li>`);
+    expect(html).toContain(`<li class="is-active"><a href="${TT_PATH}" aria-current="page">Trussell Most Requested Categories</a></li>`);
   });
 
   it("gives the plain page a breadcrumb that points at itself, unlike Django's template", async () => {
-    expect(await body(PATH)).toContain(`<li class="is-active"><a href="${PATH}" aria-current="page">Most Requested Items</a></li>`);
+    expect(await body(PATH)).toContain(`<li class="is-active"><a href="${PATH}" aria-current="page">Most Requested Categories</a></li>`);
   });
 
   // GET ONLY. index.ts registers `app.get(...)` for both, so Hono answers a
@@ -379,7 +407,7 @@ describe("the two routes", () => {
 
     expect(res.status).toBe(301);
     expect(res.headers.get("Location")).toBe(`${ORIGIN}${PATH}`);
-    expect(prepared).toEqual([SQL]);
+    expect(prepared).toEqual([SQL, LINES_SQL]);
 
     prepared = [];
     const tt = await get("/dashboard/trusselltrust/most-requested-items");
@@ -395,7 +423,7 @@ describe("the two routes", () => {
 
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("");
-    expect(prepared).toEqual([SQL]);
+    expect(prepared).toEqual([SQL, LINES_SQL]);
   });
 });
 
@@ -425,7 +453,7 @@ describe("the ?days gate", () => {
       bound = [];
       const res = await get(`${PATH}?days=${days}`);
       expect(res.status, `?days=${days}`).toBe(200);
-      expect(bound, `?days=${days}`).toEqual([[threshold]]);
+      expect(bound, `?days=${days}`).toEqual([[threshold], [threshold]]);
     }
   });
 
@@ -434,7 +462,7 @@ describe("the ?days gate", () => {
   it("defaults to 30 days when no parameter is given", async () => {
     const html = await body(PATH);
 
-    expect(bound).toEqual([["2026-08-06 12:00:00"]]);
+    expect(bound).toEqual([["2026-08-06 12:00:00"], ["2026-08-06 12:00:00"]]);
     expect(headline(html)).toContain("in the last 30 days.");
   });
 
@@ -498,7 +526,7 @@ describe("the ?days gate", () => {
       bound = [];
       const res = await get(`${PATH}?days=${spelling}`);
       expect(res.status, `?days=${spelling}`).toBe(200);
-      expect(bound, `?days=${spelling}`).toEqual([["2026-08-06 12:00:00"]]);
+      expect(bound, `?days=${spelling}`).toEqual([["2026-08-06 12:00:00"], ["2026-08-06 12:00:00"]]);
     }
   });
 
@@ -512,7 +540,7 @@ describe("the ?days gate", () => {
     for (const spelling of ["+30", "%2030%20"]) {
       bound = [];
       expect((await get(`${PATH}?days=${spelling}`)).status, `?days=${spelling}`).toBe(200);
-      expect(bound, `?days=${spelling}`).toEqual([["2026-08-06 12:00:00"]]);
+      expect(bound, `?days=${spelling}`).toEqual([["2026-08-06 12:00:00"], ["2026-08-06 12:00:00"]]);
     }
   });
 
@@ -536,11 +564,11 @@ describe("the ?days gate", () => {
   // time from the one the reader asked for.
   it("takes the first of a repeated days parameter, where Django took the last", async () => {
     await get(`${PATH}?days=7&days=30`);
-    expect(bound).toEqual([["2026-08-29 12:00:00"]]);
+    expect(bound).toEqual([["2026-08-29 12:00:00"], ["2026-08-29 12:00:00"]]);
 
     bound = [];
     await get(`${PATH}?days=30&days=7`);
-    expect(bound).toEqual([["2026-08-06 12:00:00"]]);
+    expect(bound).toEqual([["2026-08-06 12:00:00"], ["2026-08-06 12:00:00"]]);
   });
 
   // Everything else in the query string is inert -- there is exactly one
@@ -548,8 +576,8 @@ describe("the ?days gate", () => {
   it("ignores every other query parameter, including a differently-cased one", async () => {
     await get(`${PATH}?Days=7&trusselltrust=1&network=Trussell&limit=100000`);
 
-    expect(bound).toEqual([["2026-08-06 12:00:00"]]);
-    expect(prepared).toEqual([SQL]);
+    expect(bound).toEqual([["2026-08-06 12:00:00"], ["2026-08-06 12:00:00"]]);
+    expect(prepared).toEqual([SQL, LINES_SQL]);
   });
 
   // The picker is `allowed_days` rendered as six <option>s with the current one
@@ -580,7 +608,7 @@ describe("the window", () => {
 
     await get(PATH);
 
-    expect(bound).toEqual([["2026-08-06 12:00:00"]]);
+    expect(bound).toEqual([["2026-08-06 12:00:00"], ["2026-08-06 12:00:00"]]);
     expect(bound[0]![0]).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
     expect(bound[0]![0]).not.toContain("T");
   });
@@ -597,7 +625,7 @@ describe("the window", () => {
 
     await get(`${PATH}?days=7`);
 
-    expect(bound).toEqual([["2026-08-29 12:00:00"]]);
+    expect(bound).toEqual([["2026-08-29 12:00:00"], ["2026-08-29 12:00:00"]]);
   });
 
   // The threshold is read from `new Date()` INSIDE the handler. Hoisting it to
@@ -611,7 +639,7 @@ describe("the window", () => {
     vi.setSystemTime(Date.parse("2026-09-06T12:00:00.000Z"));
     await get(`${PATH}?days=7`);
 
-    expect(bound).toEqual([["2026-08-29 12:00:00"], ["2026-08-30 12:00:00"]]);
+    expect(bound).toEqual([["2026-08-29 12:00:00"], ["2026-08-29 12:00:00"], ["2026-08-30 12:00:00"], ["2026-08-30 12:00:00"]]);
   });
 
   // THE EDGE OF THE WINDOW, AS THE PORT ACTUALLY DRAWS IT. The comparison is
@@ -706,7 +734,7 @@ describe("what the page counts", () => {
   // dropping "Facebook" here would put "Facebook" on the dashboard as one of
   // the country's most requested items.
   it("excludes all three keyword sentinels from the items, while still counting their food banks", async () => {
-    db.exec("DELETE FROM foodbank; DELETE FROM foodbankchange;");
+    db.exec("DELETE FROM foodbank; DELETE FROM foodbankchange; DELETE FROM foodbankchangeline;");
     nextId = 0;
     seedFoodbank({ name: "Nothingfb", need: "Nothing", lastNeed: PY("2026-09-04 09:00:00.000000") });
     seedFoodbank({ name: "Unknownfb", need: "Unknown", lastNeed: PY("2026-09-03 09:00:00.000000") });
@@ -725,7 +753,7 @@ describe("what the page counts", () => {
   // substring scan, which would silently drop every food bank whose list
   // happens to say "Nothing tinned please".
   it("does not exclude a need that merely contains a sentinel, or one that differs in case", async () => {
-    db.exec("DELETE FROM foodbank; DELETE FROM foodbankchange;");
+    db.exec("DELETE FROM foodbank; DELETE FROM foodbankchange; DELETE FROM foodbankchangeline;");
     nextId = 0;
     seedFoodbank({ name: "Substring", need: "Nothing tinned please", lastNeed: PY("2026-09-04 09:00:00.000000") });
     seedFoodbank({ name: "Lowercase", need: "nothing", lastNeed: PY("2026-09-03 09:00:00.000000") });
@@ -735,7 +763,7 @@ describe("what the page counts", () => {
 
     // The third case is the sentinel as one LINE of a multi-line need: the
     // test is on the whole change_text, so "Nothing" survives as an item.
-    expect(tableRows(html)).toEqual(["Nothing tinned please|1", "nothing|1", "Rice|1", "Nothing|1"]);
+    expect(await itemRows()).toEqual(["Nothing tinned please|1", "nothing|1", "Rice|1", "Nothing|1"]);
     expect(headline(html)).toBe("Found 4 items from 3 food bank organisations in the last 30 days.");
   });
 
@@ -743,7 +771,7 @@ describe("what the page counts", () => {
   // and not a broken page. This is what a fresh environment, a database
   // restore window and a 7-day window over a quiet Christmas all look like.
   it("renders an empty table rather than 404ing when no food bank qualifies", async () => {
-    db.exec("DELETE FROM foodbank; DELETE FROM foodbankchange;");
+    db.exec("DELETE FROM foodbank; DELETE FROM foodbankchange; DELETE FROM foodbankchangeline;");
 
     const res = await get(PATH);
     const html = await res.text();
@@ -753,7 +781,7 @@ describe("what the page counts", () => {
     expect(headline(html)).toBe("Found 0 items from 0 food bank organisations in the last 30 days.");
     // The rest of the page is untouched -- the empty case degrades the table,
     // not the document.
-    expect(html).toContain("<h1>Most Requested Items</h1>");
+    expect(html).toContain("<h1>Most Requested Categories</h1>");
     expect(dayOptions(html)).toHaveLength(6);
   });
 
@@ -764,7 +792,7 @@ describe("what the page counts", () => {
   // filter added by someone fixing a stray "&amp;amp;", turns a scraped
   // shopping list into stored XSS on a public page.
   it("escapes item text rather than trusting scraped copy", async () => {
-    db.exec("DELETE FROM foodbank; DELETE FROM foodbankchange;");
+    db.exec("DELETE FROM foodbank; DELETE FROM foodbankchange; DELETE FROM foodbankchangeline;");
     nextId = 0;
     seedFoodbank({ name: "Xss", need: `Tea <script>alert(1)</script> & "biscuits"`, lastNeed: PY("2026-09-04 09:00:00.000000") });
 
@@ -772,6 +800,84 @@ describe("what the page counts", () => {
 
     expect(html).not.toContain("<script>alert(1)</script>");
     expect(tableRows(html)).toEqual([`Tea &lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;biscuits&quot;|1`]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// the table: categories, and the items behind them
+// ---------------------------------------------------------------------------
+
+describe("the table of categories", () => {
+  const DESSERT = { "Tinned Rice Pudding": "Dessert", "Tinned Custard": "Dessert", "Sponge Puddings": "Dessert", "Angel Delight": "Dessert", Dessert: "Dessert", Desserts: "Dessert" };
+  const MILK = { "Long-Life Milk": "Milk", "Long Life Milk": "Milk", "Longlife Milk": "Milk", "UHT Milk": "Milk", Milk: "Milk" };
+  const day = (n: number) => PY(`2026-09-0${n} 09:00:00.000000`);
+
+  // Two desserts on one list are one food bank wanting dessert: counting lines
+  // would say 3 here, and rank long lists above widespread need.
+  it("counts food banks asking for anything in a category, not lines", async () => {
+    seedFoodbank({ name: "A", need: "Tinned Rice Pudding\nTinned Custard\nUHT Milk", lastNeed: day(4), categories: { ...DESSERT, ...MILK } });
+    seedFoodbank({ name: "B", need: "Tinned Custard", lastNeed: day(3), categories: DESSERT });
+
+    const html = await body(PATH);
+
+    expect(tableRows(html).map((r) => r.replace(/ <span[\s\S]*<\/span>/, ""))).toEqual(["Dessert|2", "Milk|1"]);
+    // Three items, though the table has two rows: the headline counts items.
+    expect(headline(html)).toBe("Found 3 items from 2 food bank organisations in the last 30 days.");
+  });
+
+  it("shows up to three of a category's items, most asked for first, leaving out one-offs", async () => {
+    seedFoodbank({ name: "A", need: "Tinned Rice Pudding\nTinned Custard\nSponge Puddings\nJelly", lastNeed: day(4), categories: { ...DESSERT, Jelly: "Dessert" } });
+    seedFoodbank({ name: "B", need: "Tinned Custard\nSponge Puddings\nAngel Delight\nTinned Rice Pudding", lastNeed: day(3), categories: DESSERT });
+    seedFoodbank({ name: "C", need: "Tinned Custard\nAngel Delight\nWe would love a trifle", lastNeed: day(2), categories: { ...DESSERT, "We would love a trifle": "Dessert" } });
+
+    expect(tableRows(await body(PATH))).toEqual(['Dessert <span class="item-examples">Tinned Custard, Tinned Rice Pudding, Sponge Puddings</span>|3']);
+  });
+
+  // Food banks write one item several ways. Unmerged, Milk's three examples
+  // would be the same thing three times.
+  it("merges spellings of one item, showing the commonest", async () => {
+    seedFoodbank({ name: "A", need: "Long Life Milk", lastNeed: day(4), categories: MILK });
+    seedFoodbank({ name: "B", need: "Long-Life Milk\nUHT Milk", lastNeed: day(3), categories: MILK });
+    seedFoodbank({ name: "C", need: "Long-Life Milk\nUHT Milk", lastNeed: day(2), categories: MILK });
+    seedFoodbank({ name: "D", need: "Longlife Milk", lastNeed: day(1), categories: MILK });
+
+    expect(tableRows(await body(PATH))).toEqual(['Milk <span class="item-examples">Long-Life Milk, UHT Milk</span>|4']);
+  });
+
+  it("leaves out items that only repeat the category's name, and the empty span with them", async () => {
+    seedFoodbank({ name: "A", need: "Desserts", lastNeed: day(4), categories: DESSERT });
+    seedFoodbank({ name: "B", need: "Dessert\nDesserts", lastNeed: day(3), categories: DESSERT });
+
+    expect(tableRows(await body(PATH))).toEqual(["Dessert|2"]);
+  });
+
+  it("escapes the items, which are scraped copy", async () => {
+    const xss = `Tea <script>alert(1)</script>`;
+    seedFoodbank({ name: "A", need: xss, lastNeed: day(4), categories: { [xss]: "Tea" } });
+    seedFoodbank({ name: "B", need: xss, lastNeed: day(3), categories: { [xss]: "Tea" } });
+
+    const html = await body(PATH);
+
+    expect(html).not.toContain("<script>alert(1)</script>");
+    expect(html).toContain('<span class="item-examples">Tea &lt;script&gt;alert(1)&lt;/script&gt;</span>');
+  });
+
+  // Until categorising has run, a list is in the headline but not the table.
+  it("copes with a list that has not been categorised yet", async () => {
+    seedFoodbank({ name: "A", need: "Rice", lastNeed: day(4) });
+    db.exec("DELETE FROM foodbankchangeline");
+
+    const html = await body(PATH);
+
+    expect(tableRows(html)).toEqual([]);
+    expect(headline(html)).toBe("Found 1 items from 1 food bank organisations in the last 30 days.");
+  });
+
+  it("never counts what food banks have too much of", async () => {
+    seedFoodbank({ name: "A", need: "Rice", lastNeed: day(4) });
+    db.exec("INSERT INTO foodbankchangeline (need_id, item, type, category, group_name, created) SELECT need_id, 'Pasta', 'excess', 'Pasta', group_name, created FROM foodbankchangeline");
+
+    expect(tableRows(await body(PATH))).toEqual(["Rice|1"]);
   });
 });
 
@@ -807,7 +913,7 @@ describe("splitting a need into items", () => {
 
     const html = await body(PATH);
 
-    expect(tableRows(html)).toEqual(["Beans|1", "|1"]);
+    expect(await itemRows()).toEqual(["Beans|1", "|1"]);
     expect(headline(html)).toBe("Found 2 items from 1 food bank organisations in the last 30 days.");
   });
 
@@ -818,7 +924,7 @@ describe("splitting a need into items", () => {
 
     // The blank item is FIRST, with a count of 2 -- the top row of "most
     // requested items" is an empty cell. This is the shape of the defect.
-    expect(tableRows(await body(PATH))).toEqual(["|2", "Beans|1"]);
+    expect(await itemRows()).toEqual(["|2", "Beans|1"]);
   });
 
   it("leaves the carriage return attached on a Windows-line-ending need", async () => {
@@ -826,7 +932,7 @@ describe("splitting a need into items", () => {
 
     // "Rice\r" and "Rice" are different items and would be counted separately
     // against a food bank that used Unix endings.
-    expect(tableRows(await body(PATH))).toEqual(["Rice\r|1", "Pasta|1"]);
+    expect(await itemRows()).toEqual(["Rice\r|1", "Pasta|1"]);
   });
 
   // The everyday case, asserted alongside the odd ones so the split is pinned
@@ -836,7 +942,7 @@ describe("splitting a need into items", () => {
   it("keeps an interior blank line as an item, matching splitlines()", async () => {
     seedFoodbank({ name: "Interior", need: "Beans\n\nPasta", lastNeed: PY("2026-09-04 09:00:00.000000") });
 
-    expect(tableRows(await body(PATH))).toEqual(["Beans|1", "|1", "Pasta|1"]);
+    expect(await itemRows()).toEqual(["Beans|1", "|1", "Pasta|1"]);
   });
 });
 
@@ -854,11 +960,11 @@ describe("the Trussell Trust variant", () => {
   // break silently.
   it("adds the network clause only on the Trussell URL", async () => {
     await get(PATH);
-    expect(prepared).toEqual([SQL]);
+    expect(prepared).toEqual([SQL, LINES_SQL]);
 
     prepared = [];
     await get(TT_PATH);
-    expect(prepared).toEqual([TT_SQL]);
+    expect(prepared).toEqual([TT_SQL, TT_LINES_SQL]);
   });
 
   // THE TWO PAGES MUST DISAGREE. Salisbury and Cardiff are Trussell; Bristol is
@@ -920,13 +1026,13 @@ describe("the Trussell Trust variant", () => {
     misrouted.get("/dashboard/decoy/", gfdashTtMostRequestedItems);
 
     const plainAtTtPath = await misrouted.fetch(new Request(`${ORIGIN}/dashboard/trusselltrust/decoy/`), env(), execCtx);
-    expect(prepared).toEqual([SQL]);
-    expect(await plainAtTtPath.text()).toContain("<h1>Most Requested Items</h1>");
+    expect(prepared).toEqual([SQL, LINES_SQL]);
+    expect(await plainAtTtPath.text()).toContain("<h1>Most Requested Categories</h1>");
 
     prepared = [];
     const ttAtPlainPath = await misrouted.fetch(new Request(`${ORIGIN}/dashboard/decoy/`), env(), execCtx);
-    expect(prepared).toEqual([TT_SQL]);
-    expect(await ttAtPlainPath.text()).toContain("<h1>Trussell Most Requested Items</h1>");
+    expect(prepared).toEqual([TT_SQL, TT_LINES_SQL]);
+    expect(await ttAtPlainPath.text()).toContain("<h1>Trussell Most Requested Categories</h1>");
   });
 });
 
@@ -937,16 +1043,16 @@ describe("the Trussell Trust variant", () => {
 describe("what the request costs", () => {
   beforeEach(seedTheDashboard);
 
-  // ONE statement, a READ, over ONE session. The query joins the whole foodbank
-  // table to foodbankchange with no LIMIT, and D1 meters rows read -- a second
-  // call (the shape a careless "let me also show a total" edit takes) doubles
-  // that with nothing on the page to show for it.
-  it("issues exactly one statement, a read, over exactly one D1 session", async () => {
+  // TWO statements, both READS, over ONE session: the needs' text for the
+  // headline and their categorised lines for the table. Neither has a LIMIT,
+  // and D1 meters rows read, so a third (the shape a careless "let me also show
+  // a total" edit takes) costs with nothing on the page to show for it.
+  it("issues exactly two statements, both reads, over exactly one D1 session", async () => {
     const before = (db.prepare("SELECT COUNT(*) AS n FROM foodbank").get() as { n: number }).n;
 
     await get(PATH);
 
-    expect(prepared).toEqual([SQL]);
+    expect(prepared).toEqual([SQL, LINES_SQL]);
     expect(prepared[0]!).not.toMatch(/\b(INSERT|UPDATE|DELETE|CREATE|DROP|ALTER)\b/i);
     expect((db.prepare("SELECT COUNT(*) AS n FROM foodbank").get() as { n: number }).n).toBe(before);
     // lib/session.ts's mode. "first-primary" would work and would silently
@@ -968,10 +1074,10 @@ describe("what the request costs", () => {
     expect(prepared).toEqual([]);
 
     await get(`${PATH}?days=30`);
-    expect(bound).toEqual([["2026-08-06 12:00:00"]]);
+    expect(bound).toEqual([["2026-08-06 12:00:00"], ["2026-08-06 12:00:00"]]);
   });
 
-  // Two views in a row must be identical and must still be one statement each.
+  // Two views in a row must be identical and must still be two statements each.
   // This is the assertion a "let me cache the answer in a table" change trips
   // over, and it is also what says the page is safe to reload -- which is what
   // an operator watching a shortage develop actually does.
@@ -982,7 +1088,7 @@ describe("what the request costs", () => {
 
     expect(tableRows(second)).toEqual(tableRows(first));
     expect(headline(second)).toEqual(headline(first));
-    expect(prepared).toEqual([SQL]);
+    expect(prepared).toEqual([SQL, LINES_SQL]);
   });
 });
 

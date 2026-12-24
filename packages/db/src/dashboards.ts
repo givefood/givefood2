@@ -67,6 +67,38 @@ export async function getLatestNeedTextsSince(
   return result.results;
 }
 
+export interface LatestNeedLineRow {
+  foodbank_id: number;
+  item: string;
+  category: string;
+}
+
+// The categorised lines of the same latest needs, for the same pages' table.
+// Same food banks in the same order as getLatestNeedTextsSince; a need nobody
+// has categorised yet, or one that only says "Unknown", has no lines here.
+//
+// CROSS JOIN and INDEXED BY keep the plan the right way round: the food banks
+// in the window first, then each one's lines by need_id. Live D1 has no
+// statistics, and left alone the planner picked fcl_type_idx, reading every
+// 'need' line for every food bank until the query timed out (23 Dec 2026).
+// As written it reads about 7,000 rows for 30 days and 20,000 for 365.
+export async function getLatestNeedLinesSince(
+  session: Session,
+  sinceIso: string,
+  trusselltrust: boolean,
+): Promise<LatestNeedLineRow[]> {
+  const networkFilter = trusselltrust ? "AND f.network = 'Trussell' " : "";
+  const result = await session
+    .prepare(
+      `SELECT f.id AS foodbank_id, l.item AS item, l.category AS category FROM foodbank f ` +
+        `CROSS JOIN foodbankchangeline l INDEXED BY fcl_need_cat_type ON l.need_id = f.latest_need_id ` +
+        `WHERE f.last_need > ? AND l.type = 'need' ${networkFilter}ORDER BY f.last_need DESC, l.id`,
+    )
+    .bind(sinceIso)
+    .all<LatestNeedLineRow>();
+  return result.results;
+}
+
 // ---------------------------------------------------------------------------
 // most_excess_items
 
