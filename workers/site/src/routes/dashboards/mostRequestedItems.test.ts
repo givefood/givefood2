@@ -340,8 +340,8 @@ describe("the two routes", () => {
     expect(res.headers.get("Content-Type")).toBe("text/html; charset=UTF-8");
 
     const html = await res.text();
-    expect(html).toContain("<title>Most Requested Categories - Give Food</title>");
-    expect(html).toContain("<h1>Most Requested Categories</h1>");
+    expect(html).toContain("<title>Most Requested Items - Give Food</title>");
+    expect(html).toContain("<h1>Most Requested Items</h1>");
   });
 
   // The second URL is the same view in Django, told apart by its path. Here it
@@ -353,18 +353,18 @@ describe("the two routes", () => {
     expect(res.status).toBe(200);
 
     const html = await res.text();
-    expect(html).toContain("<title>Trussell Most Requested Categories - Give Food</title>");
-    expect(html).toContain("<h1>Trussell Most Requested Categories</h1>");
+    expect(html).toContain("<title>Trussell Most Requested Items - Give Food</title>");
+    expect(html).toContain("<h1>Trussell Most Requested Items</h1>");
     // The self-referencing breadcrumb, which is the port FIXING Django: the
     // original template hardcodes `{% url 'dash:tt_most_requested_items' %}`
     // in that <li> for BOTH pages (gfdash/templates/dash/
     // most_requested_items.html:19), so the plain page's own crumb links to
     // the Trussell page. The .njk added the `{% if trusselltrust %}`.
-    expect(html).toContain(`<li class="is-active"><a href="${TT_PATH}" aria-current="page">Trussell Most Requested Categories</a></li>`);
+    expect(html).toContain(`<li class="is-active"><a href="${TT_PATH}" aria-current="page">Trussell Most Requested Items</a></li>`);
   });
 
   it("gives the plain page a breadcrumb that points at itself, unlike Django's template", async () => {
-    expect(await body(PATH)).toContain(`<li class="is-active"><a href="${PATH}" aria-current="page">Most Requested Categories</a></li>`);
+    expect(await body(PATH)).toContain(`<li class="is-active"><a href="${PATH}" aria-current="page">Most Requested Items</a></li>`);
   });
 
   // GET ONLY. index.ts registers `app.get(...)` for both, so Hono answers a
@@ -781,7 +781,7 @@ describe("what the page counts", () => {
     expect(headline(html)).toBe("Found 0 items from 0 food bank organisations in the last 30 days.");
     // The rest of the page is untouched -- the empty case degrades the table,
     // not the document.
-    expect(html).toContain("<h1>Most Requested Categories</h1>");
+    expect(html).toContain("<h1>Most Requested Items</h1>");
     expect(dayOptions(html)).toHaveLength(6);
   });
 
@@ -1043,12 +1043,12 @@ describe("the Trussell Trust variant", () => {
 
     const plainAtTtPath = await misrouted.fetch(new Request(`${ORIGIN}/dashboard/trusselltrust/decoy/`), env(), execCtx);
     expect(prepared).toEqual([SQL, LINES_SQL]);
-    expect(await plainAtTtPath.text()).toContain("<h1>Most Requested Categories</h1>");
+    expect(await plainAtTtPath.text()).toContain("<h1>Most Requested Items</h1>");
 
     prepared = [];
     const ttAtPlainPath = await misrouted.fetch(new Request(`${ORIGIN}/dashboard/decoy/`), env(), execCtx);
     expect(prepared).toEqual([TT_SQL, TT_LINES_SQL]);
-    expect(await ttAtPlainPath.text()).toContain("<h1>Trussell Most Requested Categories</h1>");
+    expect(await ttAtPlainPath.text()).toContain("<h1>Trussell Most Requested Items</h1>");
   });
 });
 
