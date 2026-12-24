@@ -29,15 +29,17 @@
     <h2>Discrepancies</h2>
     <table class="table is-fullwidth is-hoverable">
       <thead>
-        <tr><th>Time</th><th>Foodbank</th><th></th><th></th><th></th></tr>
+        <tr><th>Time</th><th>Foodbank</th><th></th></tr>
       </thead>
       <tbody>
         {% for d in discrepancies %}
         <tr>
           <td><a href="/admin/discrepancy/{{ d.id }}/">{{ d.timesince_ago }}</a></td>
-          <td>{% if d.foodbank_slug %}<a href="/admin/foodbank/{{ d.foodbank_slug }}/">{{ d.foodbank_name }}</a>{% else %}{{ d.foodbank_name or "" }}{% endif %}</td>
-          <td>{% if d.url %}<a href="{{ d.url }}" target="_blank" rel="noopener">&#128279;</a>{% endif %}</td>
-          <td class="is-size-7">{{ d.discrepancy_text }}</td>
+          <td>
+            {% if d.foodbank_slug %}<a href="/admin/foodbank/{{ d.foodbank_slug }}/">{{ d.foodbank_name }}</a>{% else %}{{ d.foodbank_name or "" }}{% endif %}
+            {% if d.url %}<a href="{{ d.url }}" target="_blank" rel="noopener">&#128279;</a>{% endif %}
+            <div class="is-size-7 discrepancy-text">{{ d.discrepancy_text }}</div>
+          </td>
           <td>
             <form action="/admin/discrepancy/{{ d.id }}/action/" method="post" style="display:inline-block">
               <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
@@ -52,7 +54,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="5">None</td></tr>
+        <tr><td colspan="3">None</td></tr>
         {% endfor %}
       </tbody>
     </table>
