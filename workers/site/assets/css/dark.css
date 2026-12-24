@@ -240,6 +240,19 @@ a.pluscode {
     filter:invert(.8);
 }
 
+/* dashboards.css: the local search */
+.local-search {
+    background:#12293a;
+}
+.local-search #usemylocationbtn, .local-search #usemylocationbtn:hover {
+    border-color:#6cc0f5;
+    background:#14161a;
+    color:#6cc0f5;
+}
+.local-search #usemylocationbtn:hover {
+    background:#1d2024;
+}
+
 /* hp.css. The partner logos are made for a light background, so each sits on
    a light tile (.logos a above). */
 

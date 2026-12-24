@@ -40,7 +40,7 @@ body.has-app-bar {
 select, textarea, .tabs, #map, #the-map, .sidemap, .mainmap, .maplibregl-map,
 .map-fallback, #legend, .serviceareadisclaimer, .deliveryareadisclaimer,
 .app-bar, .app-badges, .placephoto, iframe, .fb-page, #fb-root, video,
-#usemylocationbtn, #addressform, .links, .sticky-toc, .footer .flag,
+#usemylocationbtn, #addressform, .local-search, .links, .sticky-toc, .footer .flag,
 .footer .column.has-text-right, .footer-updated, .is-hidden, [hidden] {
     display:none !important;
 }

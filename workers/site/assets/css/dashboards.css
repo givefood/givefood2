@@ -11,3 +11,105 @@
         margin-left:0;
     }
 }
+
+/* The local search on the most requested pages: a box above the list on
+   phones, a panel beside it that stays in view on anything wider. The form
+   has the homepage's ids, so js/maps.js and js/autocomplete.js run it. */
+.local-search {
+    margin:0 0 1.5rem 0;
+    padding:16px;
+    background:#EAF9FF;
+    border-radius:3px;
+}
+.local-search h2 {
+    margin:0 0 10px 0;
+    padding:0;
+    border:0;
+    font-family:"Soehne Dreiviertelfett","Helvetica Neue",Helvetica,Arial,sans-serif;
+    line-height:1.25;
+}
+.local-search #addressform {
+    margin:0 0 8px 0;
+}
+.local-search .label {
+    margin-bottom:6px;
+}
+.local-search-row {
+    display:flex;
+    gap:8px;
+    position:relative;
+}
+/* Without this the suggestions, which come after the field in the row,
+   would be laid out from the row's top and cover it. */
+.local-search .autocomplete-dropdown {
+    top:100%;
+    left:0;
+}
+.local-search #address_field {
+    flex:1 1 auto;
+    width:auto;
+    min-width:0;
+    height:44px;
+}
+.local-search .button {
+    height:44px;
+}
+.local-search-row .button {
+    padding:0 18px;
+    border-color:transparent;
+    background:#007BC7;
+    color:#fff;
+}
+.local-search-row .button:hover {
+    background:#0068A8;
+}
+.local-search #usemylocationbtn {
+    display:flex;
+    margin:0;
+    padding:0 12px;
+    border:1px solid #007BC7;
+    background:#fff;
+    color:#0068A8;
+    font-family:"Soehne Kraftig","Helvetica Neue",Helvetica,Arial,sans-serif;
+    font-weight:500;
+}
+.local-search #usemylocationbtn:hover {
+    background:#f3fbff;
+    border-color:#0068A8;
+}
+/* The icon file is dark grey, so it's used as a mask to colour it. */
+.local-search #usemylocationbtn:before {
+    width:20px;
+    height:20px;
+    margin:0 8px 0 0;
+    background:currentColor;
+    -webkit-mask:url("/static/img/getlocation.svg") center/contain no-repeat;
+    mask:url("/static/img/getlocation.svg") center/contain no-repeat;
+}
+@media screen and (min-width: 769px) {
+    .with-local-search {
+        display:grid;
+        grid-template-columns:minmax(0, 1fr) 340px;
+        gap:40px;
+        align-items:start;
+    }
+    /* First in the page, for phones, but second across. */
+    .local-search {
+        grid-area:1 / 2;
+        position:sticky;
+        top:20px;
+        margin:0;
+        padding:20px;
+    }
+    .local-search h2 {
+        margin-bottom:14px;
+        font-size:1.25rem;
+    }
+    .local-search-beside {
+        grid-area:1 / 1;
+    }
+    /* Leaves room for the days menu on the same line. */
+    .local-search-beside > p {
+        max-width:calc(100% - 110px);
+    }
+}
