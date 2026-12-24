@@ -1,0 +1,13 @@
+/* The items behind each category on the most requested pages: beside the
+   category's name, and under it on phones. */
+.item-examples {
+    margin-left:0.75rem;
+    font-size:0.875rem;
+    color:#666;
+}
+@media (max-width: 768px) {
+    .item-examples {
+        display:block;
+        margin-left:0;
+    }
+}

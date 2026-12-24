@@ -814,7 +814,7 @@ const getMostRequestedItems: Tool<McpContext> = {
   title: "What food banks are asking for most",
   description:
     "The items UK food banks are asking for most: how many food banks' latest lists include each item, counting the food banks Give Food found a new list for in the last N days (set with days). " +
-    "The same count as Give Food's most requested items page. Items are counted as each food bank words them, so similar items can appear separately. " +
+    "Give Food's most requested page groups the same lists by category. Items are counted as each food bank words them, so similar items can appear separately. " +
     'Pass network: "Trussell" to count only Trussell food banks.',
   inputSchema: {
     type: "object",

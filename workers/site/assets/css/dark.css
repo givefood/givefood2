@@ -220,6 +220,9 @@ del {
 p.needs {
     border-left-color:#2b2f36;
 }
+.item-examples {
+    color:#a0a3ab;
+}
 
 a.pluscode {
     background-image:url(/static/img/dark/pluscode.svg);

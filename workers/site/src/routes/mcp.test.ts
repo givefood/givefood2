@@ -1688,13 +1688,11 @@ describe("shaping", () => {
 // get_most_requested_items
 // ===========================================================================
 
-// The dashboard page's own numbers, read off its HTML.
-function dashboardNumbers(html: string): { items: number; foodbanks: number; rows: Array<[string, number]> } {
+// The dashboard page's own headline numbers, read off its HTML. Its table is by
+// category, so there are no item rows to compare.
+function dashboardNumbers(html: string): { items: number; foodbanks: number } {
   const found = /Found (\d+) items from (\d+) (?:Trussell )?food bank organisations/.exec(html)!;
-  const rows = [...html.matchAll(/<tr>\s*<td>([^<]*)<\/td>\s*<td>(\d+)<\/td>\s*<\/tr>/g)].map(
-    (m): [string, number] => [m[1]!.replace(/&#39;/g, "'").replace(/&amp;/g, "&"), Number(m[2])],
-  );
-  return { items: Number(found[1]), foodbanks: Number(found[2]), rows };
+  return { items: Number(found[1]), foodbanks: Number(found[2]) };
 }
 
 // What the tool publishes, computed from countMostRequestedItems' raw rows
@@ -1716,7 +1714,7 @@ describe("get_most_requested_items", () => {
     [30, "all", "/dashboard/most-requested-items/"],
     [60, "all", "/dashboard/most-requested-items/"],
     [30, "Trussell", "/dashboard/trusselltrust/most-requested-items/"],
-  ] as const)("days %d, network %s: the same count as countMostRequestedItems and the dashboard page, merged", async (days, network, page) => {
+  ] as const)("days %d, network %s: the same count as countMostRequestedItems, merged, and the dashboard page's headline", async (days, network, page) => {
     const r = await ok("get_most_requested_items", { days, network });
     const counted = await countMostRequestedItems(directSession(), days, network === "Trussell", NOW);
     expect(r.data.food_banks_counted).toBe(counted.numberFoodbanks);
@@ -1728,9 +1726,8 @@ describe("get_most_requested_items", () => {
     const html = await (await request(`${page}?days=${days}`)).text();
     const shown = dashboardNumbers(html);
     expect(shown.foodbanks).toBe(r.data.food_banks_counted);
-    // The page prints each raw item (HTML collapses the spaces), so its rows
-    // merge to the tool's list too.
-    expect(mergedItems(shown.rows.map(([item, count]) => ({ item, count })))).toEqual(r.data.items);
+    // The page's headline counts the raw items, before the merge.
+    expect(shown.items).toBe(counted.numberItems);
     expect(r.data.url).toBe(`${ORIGIN}${page}?days=${days}`);
   });
 
