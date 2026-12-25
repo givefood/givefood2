@@ -1,0 +1,27 @@
+{# Pieces shared by the subscriber emails. section() is one <tr> of
+   emails/subscriber.njk's outer table. The button's padding is its border,
+   which Outlook keeps where it drops padding on a link. #}
+{% macro section() %}<tr><td class="pad" style="padding: 22px 50px 0">{{ caller() }}</td></tr>{% endmacro %}
+
+{% macro heading(text) %}<h2 style="margin: 0 0 12px; font-size: 20px; line-height: 26px; color: #1F2028">{{ text }}</h2>{% endmacro %}
+
+{% macro link(text, href) %}<a href="{{ href }}" style="color: #006FB3">{{ text }}</a>{% endmacro %}
+
+{% macro button(text, href) %}<table role="presentation" class="button-table" border="0" cellpadding="0" cellspacing="0"><tr><td bgcolor="#006FB3" align="center" style="border-radius: 6px"><a class="button" href="{{ href }}" style="display: inline-block; background: #006FB3; border: solid #006FB3; border-width: 13px 26px; border-radius: 6px; color: #ffffff; font-size: 17px; font-weight: bold; line-height: 24px; text-align: center; text-decoration: none">{{ text }}</a></td></tr></table>{% endmacro %}
+
+{% macro app_panel(title, text, image, alt) %}<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="#D2F1FF" style="border-radius: 10px; border-collapse: separate">
+  <tr>
+    <td class="panel" valign="top" style="padding: 24px 0 20px 28px">
+      {{ heading(title) }}
+      <p style="margin: 0 0 14px">{{ text }}</p>
+      <a href="https://apps.apple.com/gb/app/give-food/id6755759247" style="text-decoration: none"><img src="https://www.givefood.org.uk/static/img/email/app-store.png" width="122" height="36" alt="Download on the App Store" style="display: inline-block; margin: 0 6px 8px 0; vertical-align: top"></a>
+      <a href="https://play.google.com/store/apps/details?id=uk.org.givefood.android" style="text-decoration: none"><img src="https://www.givefood.org.uk/static/img/email/google-play.png" width="122" height="36" alt="Get it on Google Play" style="display: inline-block; margin: 0 6px 8px 0; vertical-align: top"></a>
+    </td>
+    <td class="panel-shot" valign="bottom" align="right" style="padding: 24px 28px 0 24px"><img src="https://www.givefood.org.uk/static/img/email/{{ image }}" width="170" alt="{{ alt }}" style="display: block"></td>
+  </tr>
+</table>{% endmacro %}
+
+{# The panel's wording depends on whether the app can help at a shop. #}
+{% macro shop_app_panel() %}{{ app_panel("Take the list shopping", "Our free app reminds you what to buy when you're at the shop.", "app-donation-point.png", "The app showing what a food bank needs at a donation point") }}{% endmacro %}
+
+{% macro alerts_app_panel() %}{{ app_panel("Get alerts on your phone", "Follow this food bank in our free app and we'll tell you when it needs something new.", "app-following.png", "The app's list of food banks you follow") }}{% endmacro %}

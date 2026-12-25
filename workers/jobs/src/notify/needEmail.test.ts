@@ -611,22 +611,24 @@ describe("handleNotifyNeedEmail -- paging", () => {
   });
 
   // The base context -- food bank row and 28-day article window -- is built
-  // once per PAGE, not once per subscriber. Four statements for a 25-recipient
-  // page; moving buildNeedEmailContext inside the loop would make it 52, which
+  // once per PAGE, not once per subscriber. Six statements for a 25-recipient
+  // page; moving buildNeedEmailContext inside the loop would make it 102, which
   // is invisible in every rendered body and visible only on the D1 bill and in
   // the wall clock of a food bank with thousands of subscribers.
-  it("asks the database for exactly four things per page, however many subscribers it mails", async () => {
+  it("asks the database for exactly six things per page, however many subscribers it mails", async () => {
     seedSubscribers(6);
     const h = harness();
 
     await handleNotifyNeedEmail(firstPage(), h.env);
 
     expect(h.posts).toHaveLength(6);
-    expect(h.sql).toHaveLength(4);
+    expect(h.sql).toHaveLength(6);
     expect(h.sql[0]).toContain("FROM foodbankchange_full");
     expect(h.sql[1]).toContain("FROM foodbanksubscriber");
     expect(h.sql[2]).toContain("FROM foodbank_full ");
     expect(h.sql[3]).toContain("FROM foodbankarticle");
+    expect(h.sql[4]).toContain("FROM foodbankchange INDEXED BY change_foodbank_created_idx");
+    expect(h.sql[5]).toContain("FROM foodbankdonationpoint");
   });
 
   // Nothing is written. That is why redelivery duplicates, and it is also why
@@ -877,8 +879,7 @@ describe("handleNotifyNeedEmail -- the subject line", () => {
 
 describe("handleNotifyNeedEmail -- the rendered bodies", () => {
   // Two subscribers whose per-recipient fields differ in every way they can:
-  // different subscription date, different time of day (one side of noon
-  // each), different unsubscribe key.
+  // different subscription date and different unsubscribe key.
   const ALICE = { id: 42, foodbankId: SALISBURY, email: "alice@example.com", confirmed: 1, created: DJANGO_NOW, unsubKey: "unsub-alice" };
   const BOB = {
     id: 43,
@@ -902,10 +903,10 @@ describe("handleNotifyNeedEmail -- the rendered bodies", () => {
     await handleNotifyNeedEmail(firstPage(), h.env);
 
     const text = h.posts[0]!.body.TextBody;
-    expect(text).toContain("We've found a new list of items requested by Salisbury Foodbank. They are...");
-    expect(text).toContain("Tinned Meat\nUHT Milk\nTea & Coffee");
+    expect(text).toContain("Salisbury Foodbank needs 3 items");
+    expect(text).toContain("- Tinned Meat\n- UHT Milk\n- Tea & Coffee");
     expect(text).not.toContain("Tea &amp; Coffee");
-    expect(text).toContain("News from Salisbury Foodbank...");
+    expect(text).toContain("NEWS FROM SALISBURY FOODBANK");
     expect(text).toContain("Harvest Appeal");
   });
 
@@ -922,60 +923,35 @@ describe("handleNotifyNeedEmail -- the rendered bodies", () => {
 
     const { TextBody, HtmlBody } = h.posts[0]!.body;
     expect(HtmlBody).toContain("<!doctype html>");
-    expect(HtmlBody).toContain("<p>Tinned Meat<br>UHT Milk<br>Tea &amp; Coffee</p>");
+    expect(HtmlBody).toMatch(/<li[^>]*>Tea &amp; Coffee<\/li>/);
     expect(TextBody).not.toContain("<!doctype html>");
     expect(HtmlBody).not.toBe(TextBody);
   });
 
   // THE ONE PARAGRAPH THAT IS PER-RECIPIENT. The module builds the base
-  // context once per page and spreads only three fields in per subscriber; if
-  // those three were folded into the base instead, every recipient of a page
+  // context once per page and spreads only two fields in per subscriber; if
+  // those two were folded into the base instead, every recipient of a page
   // would be told they subscribed on the FIRST recipient's date -- and, far
   // worse, would be handed the first recipient's unsubscribe key, so one
   // person clicking unsubscribe would remove somebody else. Nothing about
   // that failure is visible in a send log.
-  it("gives each recipient their own subscription date, time and unsubscribe key", async () => {
+  it("gives each recipient their own subscription date and unsubscribe key", async () => {
     seedSubscriber(ALICE);
     seedSubscriber(BOB);
     const h = harness();
 
     await handleNotifyNeedEmail(firstPage(), h.env);
 
-    // The double full stop after "p.m." is Django's own, preserved verbatim.
     expect(h.posts[0]!.body.TextBody).toContain(
-      "subscribed to them at www.givefood.org.uk on 5th September 2026 at 7:28 p.m.. To unsubscribe visit " +
+      "You signed up for Salisbury Foodbank updates on 5 September 2026.\nUnsubscribe:\n" +
         "https://www.givefood.org.uk/needs/at/salisbury/updates/unsubscribe/?key=unsub-alice",
     );
     expect(h.posts[1]!.body.TextBody).toContain(
-      "subscribed to them at www.givefood.org.uk on 1st January 2024 at 9:05 a.m.. To unsubscribe visit " +
+      "You signed up for Salisbury Foodbank updates on 1 January 2024.\nUnsubscribe:\n" +
         "https://www.givefood.org.uk/needs/at/salisbury/updates/unsubscribe/?key=unsub-bob",
     );
     expect(h.posts[0]!.body.TextBody).not.toContain("unsub-bob");
     expect(h.posts[1]!.body.TextBody).not.toContain("unsub-alice");
-  });
-
-  // THE TWO HOURS THE 12-HOUR CLOCK GETS WRONG, and neither was reachable
-  // from the fixtures above (7:28 p.m. and 9:05 a.m. are both comfortably
-  // inside the range). Two mutants in formatSubscribedTime survived the whole
-  // suite until this test existed (mutation run, 2026-09-08):
-  //
-  //   * `hours24 < 12` -> `hours24 <= 12`, which relabels every noon-to-1pm
-  //     subscription "a.m.";
-  //   * dropping the `% 12 === 0 ? 12` wrap, which renders midnight as
-  //     "0:07 a.m." and noon as "0:00 p.m.".
-  //
-  // Neither is visible in a send log, and both land in the one paragraph a
-  // recipient reads when they are trying to work out why they are on this
-  // list -- exactly the paragraph that has to be believable.
-  it("renders noon as 12 p.m. and midnight as 12 a.m., not 0", async () => {
-    seedSubscriber({ id: 50, foodbankId: SALISBURY, email: "midnight@example.com", confirmed: 1, created: "2026-09-05 00:07:00.000000", unsubKey: "k50" });
-    seedSubscriber({ id: 51, foodbankId: SALISBURY, email: "noon@example.com", confirmed: 1, created: "2026-09-05 12:00:00.000000", unsubKey: "k51" });
-    const h = harness();
-
-    await handleNotifyNeedEmail(firstPage(), h.env);
-
-    expect(h.posts[0]!.body.TextBody).toContain("on 5th September 2026 at 12:07 a.m.. To unsubscribe");
-    expect(h.posts[1]!.body.TextBody).toContain("on 5th September 2026 at 12:00 p.m.. To unsubscribe");
   });
 
   // The SAME claim about the RFC 8058 header, which is built separately from
@@ -1057,9 +1033,9 @@ describe("handleNotifyNeedEmail -- the rendered bodies", () => {
     await handleNotifyNeedEmail(firstPage(), h.env);
 
     expect(h.posts[0]!.body.TextBody).toContain(
-      "News from Salisbury Foodbank...\n\n" +
-        "Newer Van Appeal\nhttps://example.org/newer?ref=givefood.org.uk\n\n" +
-        "Older Harvest Appeal At The Co-op\nhttps://example.org/older?utm_source=rss&ref=givefood.org.uk\n",
+      "NEWS FROM SALISBURY FOODBANK\n" +
+        "Newer Van Appeal (2 September)\nhttps://example.org/newer?ref=givefood.org.uk\n" +
+        "Older Harvest Appeal At The Co-op (20 August)\nhttps://example.org/older?utm_source=rss&ref=givefood.org.uk\n",
     );
   });
 
@@ -1086,35 +1062,21 @@ describe("handleNotifyNeedEmail -- the rendered bodies", () => {
     await handleNotifyNeedEmail(firstPage(), h.env);
 
     const text = h.posts[0]!.body.TextBody;
-    expect(text).toContain("Broken Link Row\ngivefood.org.uk/news/no-scheme");
-    expect(text).toContain("Good Link Row\nhttps://example.org/good?ref=givefood.org.uk");
+    expect(text).toContain("Broken Link Row (1 September)\ngivefood.org.uk/news/no-scheme");
+    expect(text).toContain("Good Link Row (2 September)\nhttps://example.org/good?ref=givefood.org.uk");
     expect(h.queued).toEqual([{ type: "notify-need-email", needId: SALISBURY_NEED, afterId: 42 }]);
   });
 
-  // SUSPECT, PINNED, NOT FIXED: every notification email's HTML half ships an
-  // EMPTY article date. buildNeedEmailContext already formats published_date
-  // through djangoDate(.., "N j, Y, P") (needEmailContext.ts:99), and then
-  // need_notification.njk applies `|date("N j, Y, P")` to that same value a
-  // second time -- which cannot parse "Sept. 2, 2026, 5:45 p.m." as a
-  // timestamp, and djangoDate answers "" rather than raising
-  // (filters.ts:137-143). Django's own notification.html:17 renders
-  // `{{ article.published_date }}` bare and so shows the date.
-  //
-  // Asserted as it behaves, per this repo's standing rule, and reported in
-  // suspectedBugs. It doubles as the kill for the mutant that passes the raw
-  // stored timestamp through instead of the pre-formatted one: raw, the
-  // template's second `|date` WOULD parse it, and the span would fill in.
-  it("ships an empty article date span in the HTML half -- the double |date bug", async () => {
+  // This date was blank until December 2026: the context formatted it and the
+  // template then formatted the result again.
+  it("dates each article in the HTML half", async () => {
     seedSubscriber(ALICE);
     seedArticle({ id: 2, foodbankId: SALISBURY, publishedDate: "2026-09-02 17:45:00.000000", title: "NEWER VAN APPEAL", url: "https://example.org/newer" });
     const h = harness();
 
     await handleNotifyNeedEmail(firstPage(), h.env);
 
-    const html = h.posts[0]!.body.HtmlBody;
-    expect(html).toContain('<a href="https://example.org/newer?ref=givefood.org.uk">Newer Van Appeal</a><br><span class="articledate"></span>');
-    expect(html).not.toContain("Sept. 2, 2026");
-    expect(html).not.toContain("2026-09-02");
+    expect(h.posts[0]!.body.HtmlBody).toMatch(/<a href="https:\/\/example\.org\/newer\?ref=givefood\.org\.uk"[^>]*>Newer Van Appeal<\/a><br><span[^>]*>2 September<\/span>/);
   });
 
   // `{% if articles.length %}`, not `{% if articles %}` -- an empty JS array
@@ -1128,7 +1090,7 @@ describe("handleNotifyNeedEmail -- the rendered bodies", () => {
 
     await handleNotifyNeedEmail(firstPage(), h.env);
 
-    expect(h.posts[0]!.body.TextBody).not.toContain("News from");
+    expect(h.posts[0]!.body.TextBody).not.toContain("NEWS FROM");
   });
 
   // The excess list ("we have too much of these") is a whole paragraph that
@@ -1141,7 +1103,7 @@ describe("handleNotifyNeedEmail -- the rendered bodies", () => {
 
     await handleNotifyNeedEmail(firstPage(600), h.env);
 
-    expect(h.posts[0]!.body.TextBody).toContain("Salisbury Foodbank currently doesn't need anymore of these items: Pasta, Baked Beans.");
+    expect(h.posts[0]!.body.TextBody).toContain("Not needed right now: Pasta, Baked Beans\n");
   });
 
   it("leaves the excess paragraph out when the need has no excess text", async () => {
@@ -1150,17 +1112,12 @@ describe("handleNotifyNeedEmail -- the rendered bodies", () => {
 
     await handleNotifyNeedEmail(firstPage(), h.env);
 
-    expect(h.posts[0]!.body.TextBody).not.toContain("currently doesn't need anymore");
+    expect(h.posts[0]!.body.TextBody).not.toContain("Not needed right now");
   });
 
-  // THE "FIND DONATION POINTS" LINE, which is a whole visible line of both
-  // halves and was asserted nowhere: removing it from the template, and
-  // flipping `no_donation_points !== 0` to `=== 0`, both passed the entire
-  // suite (mutation run, 2026-09-08). Flipped, it is precisely inverted --
-  // the food banks that HAVE donation points stop being told where they are,
-  // and the ones with none get a link to an empty page.
-  //
-  it("shows the donation-points line for a food bank with open donation points, but not for one with none", async () => {
+  // Inverted, this would hide the shops from the food banks that have them and
+  // send everyone else to an empty page.
+  it("sends people to the donation points, or to the food bank itself when it has none", async () => {
     seedFoodbank({ id: 80, slug: "kings-lynn", name: "West Norfolk", donationPoints: 0 });
     seedNeed({ id: 81, foodbankId: 80 });
     seedSubscriber({ id: 82, foodbankId: 80, email: "zero@example.com", confirmed: 1 });
@@ -1170,28 +1127,20 @@ describe("handleNotifyNeedEmail -- the rendered bodies", () => {
     await handleNotifyNeedEmail(firstPage(), h.env);
     await handleNotifyNeedEmail(firstPage(81), h.env);
 
-    // Salisbury, three open donation points.
-    expect(h.posts[0]!.body.TextBody).toContain("🛒 Find donation points https://www.givefood.org.uk/needs/at/salisbury/donationpoints/");
-    expect(h.posts[0]!.body.HtmlBody).toContain(">donation points</a>");
-    // West Norfolk, none -- a count of 0 is what hides it.
-    expect(h.posts[1]!.body.TextBody).not.toContain("Find donation points");
-    expect(h.posts[1]!.body.HtmlBody).not.toContain(">donation points</a>");
+    // Salisbury, three donation points.
+    expect(h.posts[0]!.body.TextBody).toContain("Find where to donate:\nhttps://www.givefood.org.uk/needs/at/salisbury/donationpoints/");
+    expect(h.posts[0]!.body.HtmlBody).toContain("See all 3 on a map");
+    // West Norfolk, none.
+    expect(h.posts[1]!.body.TextBody).not.toContain("donationpoints/");
+    expect(h.posts[1]!.body.TextBody).toContain("We don't know of any shops collecting for West Norfolk Foodbank.");
+    expect(h.posts[1]!.body.HtmlBody).not.toContain("donationpoints/");
+    expect(h.posts[1]!.body.HtmlBody).toContain("See how to donate");
   });
 
-  // THE UTM QUERYSTRING, on every internal link of the HTML half and on none
-  // of the text half. `utm: ""` survived the whole suite (mutation run,
-  // 2026-09-08), which would silently zero this charity's own attribution for
-  // the single largest traffic source it has -- 5,855 mails' worth of clicks
-  // arriving as direct traffic, with nothing broken and nothing to notice.
-  //
-  // The literal "&" (not "&amp;") is the point of the `|safe` on every use in
-  // need_notification.njk, and it is what makes the querystring byte-identical
-  // to Django's hand-written one. The campaign is
-  // slugify(foodbank_name)-date(need.created, "Y-m-d").
-  //
-  // The text half genuinely has none: notification.txt carries no utm params
-  // in the Django original either, so its bare links are matched, not missing.
-  it("carries the utm querystring with a literal ampersand through the HTML half only", async () => {
+  // THE UTM QUERYSTRING, on the internal links of the HTML half and on none of
+  // the text half, where it would bury the address. An empty one would zero
+  // the attribution for the whole channel with nothing visibly broken.
+  it("carries the utm querystring through the HTML half only", async () => {
     seedSubscriber(ALICE);
     const h = harness();
 
@@ -1199,9 +1148,8 @@ describe("handleNotifyNeedEmail -- the rendered bodies", () => {
 
     const { HtmlBody, TextBody } = h.posts[0]!.body;
     expect(HtmlBody).toContain(
-      '<a href="https://www.givefood.org.uk/needs/at/salisbury/?utm_source=notificationemail&utm_medium=email&utm_campaign=salisbury-2026-09-05">Salisbury Foodbank</a>',
+      'href="https://www.givefood.org.uk/needs/at/salisbury/?utm_source=notificationemail&amp;utm_medium=email&amp;utm_campaign=salisbury-2026-09-05"',
     );
-    expect(HtmlBody).not.toContain("utm_medium=email&amp;utm_campaign");
     expect(TextBody).not.toContain("utm_source");
   });
 

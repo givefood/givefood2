@@ -1,20 +1,19 @@
-{# gfwfbn/templates/wfbn/emails/confirmed.html -- the "thanks, you're
-   subscribed" mail. Same story as subscribe_confirm.njk: it extends the
-   shell now rather than being assembled as a bare string. #}
-{% extends "emails/page.njk" %}
+{# The email that follows confirming a subscription. Its plain text half is
+   confirmedEmailText() in workers/site/src/routes/wfbn/updates.ts. #}
+{% extends "emails/subscriber.njk" %}
+
+{% block preheader %}We'll email you whenever {{ foodbank_full_name }} changes what it's asking for.{% endblock %}
+
+{% block header %}<h1 class="headline" style="margin: 0; font-size: 30px; line-height: 37px; color: #1F2028">You're signed up</h1>{% endblock %}
 
 {% block body %}
-
-    <p>Thanks for confirming your email address.</p>
-    <p>We'll send you a list of items being requested whenever {{ foodbank_full_name }} updates them. In the meantime, here are some useful links...</p>
-
-    <p>
-        🔗 You can find more details <a href="{{ foodbank_url }}">about the food bank</a><br>
-        {% if has_donation_points %}
-            🛒 View the food bank's <a href="{{ donationpoints_url }}">donation points</a><br>
-        {% endif %}
-        🗺️ See other <a href="{{ nearby_url }}">nearby food banks</a><br>
-        🗳️ Explain to your MP that food banks shouldn't exist by <a href="{{ write_url }}">taking political action</a>
-    </p>
-
+{% from "emails/_parts.njk" import section, link, button, shop_app_panel, alerts_app_panel %}
+{% call section() %}
+<p style="margin: 0 0 18px">Thanks for confirming your email address. We'll send you the list whenever {{ foodbank_full_name }} changes what it's asking for.</p>
+{{ button("See what they need now", foodbank_url) }}
+{% endcall %}
+{% call section() %}<p style="margin: 0">{% if has_donation_points %}{{ link("Find where to donate", donationpoints_url) }}<br>{% endif %}{{ link("Other food banks nearby", nearby_url) }}<br>{{ link("Tell your MP food banks shouldn't exist", write_url) }}</p>{% endcall %}
+{% call section() %}{% if has_donation_points %}{{ shop_app_panel() }}{% else %}{{ alerts_app_panel() }}{% endif %}{% endcall %}
 {% endblock %}
+
+{% block signup %}You signed up for {{ foodbank_full_name }} updates. <a href="{{ unsubscribe_url }}" style="color: #006FB3">Unsubscribe</a>{% endblock %}

@@ -1,9 +1,14 @@
+import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
+import { companyIconSlug } from "@givefood/db";
+import { slugify } from "@givefood/templates";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { AppEnv } from "../../types";
 import { adminApp } from "./index";
 import { adminNeedEmail } from "./needEmail";
+import { DONATION_POINT_COMPANIES } from "../../lib/adminFormFields";
 import { ACCESS_JWT_HEADER, ADMIN_ACCESS_JWT, accessEnv, signAccessJwt, strangerKeyPair } from "../../lib/adminAccess.testkit";
 
 // gfadmin/views.py:2023-2038 need_email -- GET /admin/need/<id>/email/, the
@@ -84,10 +89,13 @@ const SCHEMA = `
 CREATE TABLE foodbank (
   id INTEGER PRIMARY KEY,
   parliamentary_constituency_id INTEGER,
-  name TEXT NOT NULL, alt_name TEXT, slug TEXT NOT NULL
+  name TEXT NOT NULL, alt_name TEXT, slug TEXT NOT NULL,
+  address TEXT NOT NULL DEFAULT '1 High Street', postcode TEXT NOT NULL DEFAULT 'SP1 1AA',
+  address_is_administrative INTEGER NOT NULL DEFAULT 0, delivery_address TEXT,
+  phone_number TEXT, delivery_phone_number TEXT, contact_email TEXT NOT NULL DEFAULT 'info@example.org'
 );
 CREATE TABLE foodbanklocation (id INTEGER PRIMARY KEY, foodbank_id INTEGER NOT NULL);
-CREATE TABLE foodbankdonationpoint (id INTEGER PRIMARY KEY, foodbank_id INTEGER NOT NULL);
+CREATE TABLE foodbankdonationpoint (id INTEGER PRIMARY KEY, foodbank_id INTEGER NOT NULL, company TEXT);
 
 CREATE VIEW foodbank_full AS
   SELECT f.*,
@@ -124,6 +132,7 @@ CREATE TABLE foodbankchange (
   created TEXT NOT NULL, modified TEXT NOT NULL
 );
 CREATE UNIQUE INDEX need_need_id_uniq ON foodbankchange(need_id);
+CREATE INDEX change_foodbank_created_idx ON foodbankchange (foodbank_id, created DESC);
 CREATE TABLE foodbankarticle (
   id INTEGER PRIMARY KEY,
   foodbank_id INTEGER,
@@ -144,7 +153,7 @@ type Bindable = null | number | bigint | string | Uint8Array;
 // about the SQL ISSUED rather than only about the rows left behind: an UPDATE
 // that happened to match nothing in this fixture would leave the snapshot
 // identical and still be a mutation of production data. It is also how "the
-// preview asks for exactly three things" is asserted at all -- a fourth query
+// preview asks for exactly these things" is asserted at all -- another query
 // (a subscriber, a translation) is invisible in the rendered body until the
 // day it changes what the body says.
 function d1Session(db: DatabaseSync, log: string[]): D1DatabaseSession {
@@ -263,7 +272,7 @@ function seedFoodbank(fb: { id: number; name: string; slug: string; altName?: st
     fb.slug,
   );
   for (let i = 1; i <= (fb.donationPoints ?? 3); i++) {
-    db.prepare("INSERT INTO foodbankdonationpoint (id, foodbank_id) VALUES (?, ?)").run(fb.id * 100 + i, fb.id);
+    db.prepare("INSERT INTO foodbankdonationpoint (id, foodbank_id, company) VALUES (?, ?, 'Tesco')").run(fb.id * 100 + i, fb.id);
   }
 }
 
@@ -318,7 +327,7 @@ function daysAgo(days: number): string {
   return `${at.toISOString().slice(0, 19).replace("T", " ")}.000000`;
 }
 
-// The three statements a successful preview issues, in order, and nothing else.
+// The statements a successful preview issues, in order, and nothing else.
 // Asserted as a whole array rather than a count: it is simultaneously the proof
 // that the food bank is fetched by id (not scanned for), that the articles
 // query is the windowed one, and -- the point Django's view makes by passing
@@ -328,8 +337,13 @@ function daysAgo(days: number): string {
 // the blank the shipped page shows.
 const PREVIEW_STATEMENTS = [
   "SELECT * FROM foodbankchange_full WHERE need_id = ?",
-  "SELECT id, slug, name, alt_name, no_donation_points FROM foodbank_full WHERE id = ?",
+  "SELECT id, slug, name, alt_name, no_donation_points, address, postcode, address_is_administrative, " +
+    "delivery_address, phone_number, delivery_phone_number, contact_email FROM foodbank_full WHERE id = ?",
   "SELECT id, published_date, title, url FROM foodbankarticle WHERE foodbank_id = ?1 AND substr(published_date, 1, 10) >= ?2 ORDER BY published_date DESC",
+  "SELECT change_text, created FROM foodbankchange INDEXED BY change_foodbank_created_idx " +
+    "WHERE foodbank_id = ? AND created < ? AND published = 1 ORDER BY created DESC LIMIT 1",
+  "SELECT company, COUNT(*) AS shops FROM foodbankdonationpoint " +
+    "WHERE foodbank_id = ? AND company IS NOT NULL AND company <> '' GROUP BY company ORDER BY shops DESC, company LIMIT ?",
 ];
 
 // ===========================================================================
@@ -432,7 +446,7 @@ describe("the method the route accepts", () => {
     const res = await app.fetch(new Request(`${ORIGIN}/probe/${NEED_DASHLESS}/email/`, { method: "POST" }), buildEnv(sql), execCtx);
 
     expect(res.status).toBe(200);
-    expect(await res.text()).toContain("We've found a new list of items requested by Salisbury Foodbank");
+    expect(await res.text()).toContain("Salisbury Foodbank needs 3 items");
     expect(sql.every((statement) => statement.startsWith("SELECT"))).toBe(true);
   });
 });
@@ -468,7 +482,7 @@ describe("finding the need", () => {
     const { res, body, sql } = await request(previewUrl("11111111111111111111111111111111"));
 
     expect(res.status).toBe(404);
-    expect(body).not.toContain("We've found a new list");
+    expect(body).not.toContain("Foodbank needs");
     // The lookup ran and stopped there -- no food bank, no articles.
     expect(sql).toEqual([PREVIEW_STATEMENTS[0]]);
   });
@@ -505,8 +519,8 @@ describe("finding the need", () => {
     const { res, body } = await request(previewUrl(OTHER_NEED));
 
     expect(res.status).toBe(200);
-    expect(body).toContain("requested by West Norfolk Foodbank");
-    expect(body).toContain("Nappies\nWashing Powder");
+    expect(body).toContain("West Norfolk Foodbank needs 2 items");
+    expect(body).toContain("- Nappies\n- Washing Powder");
     expect(body).toContain("/needs/at/west-norfolk/");
     expect(body).not.toContain("Tinned Meat");
     expect(body).not.toContain("/needs/at/salisbury/");
@@ -522,7 +536,7 @@ describe("finding the need", () => {
     const { res, body } = await request(previewUrl());
 
     expect(res.status).toBe(200);
-    expect(body).toContain("We've found a new list of items requested by Salisbury Foodbank");
+    expect(body).toContain("Salisbury Foodbank needs 3 items");
   });
 });
 
@@ -614,73 +628,62 @@ describe("the text body", () => {
     seedNeed();
   });
 
-  // THE WHOLE BODY, ONCE. Everything else in this file asserts a fragment;
-  // this asserts the bytes, because they are the bytes 5,855 people receive
-  // and every blank line in them is one the Django original leaves behind
-  // too. need_notification_txt.njk's header says "do not tidy it" -- this is
-  // what makes that instruction enforceable rather than advisory, including
-  // the leading newline the two comment blocks leave, the double blank line
-  // where the empty {% if articles.length %} block was, and the trailing
-  // space at the end of the file.
-  //
-  // It is also the only assertion here that would notice the text half being
-  // rendered through the HTML template's context by mistake, or the two
-  // templates being swapped: every fragment test below would still pass on a
-  // body that had drifted anywhere it does not look.
+  // THE WHOLE BODY, ONCE. Everything else in this file asserts a fragment.
+  // This also notices the two templates being swapped, and stray blank lines
+  // from a template tag.
   it("renders the whole plain-text email, blank lines and all", async () => {
     const { body } = await request(previewUrl());
 
     expect(body).toBe(
-      "\nWe've found a new list of items requested by Salisbury Foodbank. They are...\n" +
+      "Salisbury Foodbank needs 3 items\n" +
         "\n" +
-        "Tinned Meat\nUHT Milk\nTinned Fruit\n" +
+        "- Tinned Meat\n- UHT Milk\n- Tinned Fruit\n" +
         "\n" +
+        "Find where to donate:\nhttps://www.givefood.org.uk/needs/at/salisbury/donationpoints/\n" +
         "\n" +
-        "You can find more details at https://www.givefood.org.uk/needs/at/salisbury/\n" +
+        "More about Salisbury Foodbank:\nhttps://www.givefood.org.uk/needs/at/salisbury/\n" +
         "\n" +
-        "🛒 Find donation points https://www.givefood.org.uk/needs/at/salisbury/donationpoints/\n" +
-        "🗺️ See other nearby food banks https://www.givefood.org.uk/needs/at/salisbury/nearby/\n" +
+        "Other food banks nearby:\nhttps://www.givefood.org.uk/needs/at/salisbury/nearby/\n" +
         "\n" +
-        "Download our app to get notifications when you are at a donation point https://www.givefood.org.uk/apps/\n" +
+        "Get a reminder at the shop with our free app:\n" +
+        "iPhone: https://apps.apple.com/gb/app/give-food/id6755759247\n" +
+        "Android: https://play.google.com/store/apps/details?id=uk.org.givefood.android\n" +
         "\n" +
-        "You're getting these emails because you subscribed to them at www.givefood.org.uk on  at . " +
-        "To unsubscribe visit https://www.givefood.org.uk/needs/at/salisbury/updates/unsubscribe/?key= ",
+        "----\n" +
+        "You signed up for Salisbury Foodbank updates.\n" +
+        "Unsubscribe:\nhttps://www.givefood.org.uk/needs/at/salisbury/updates/unsubscribe/?key=\n",
     );
   });
 
-  // THE PARAGRAPH THE PREVIEW DELIBERATELY GETS WRONG, and the reason this
-  // route passes subscriber = null. Django's view passes ONLY {need}
-  // (views.py:2035), so both date and time render empty and the unsubscribe
-  // key is blank -- "on  at ." with two spaces. Reproduced rather than
-  // repaired: a plausible fake subscriber would make the preview lie about the
-  // one paragraph that is per-recipient in the real mail, and a real
-  // subscriber would put a stranger's unsubscribe key on an admin page.
-  it("leaves the subscriber sentence blank, exactly as the shipped preview does", async () => {
+  // The comparison itself is covered in packages/db; this is the text half's
+  // layout of it.
+  it("separates the new items from the rest when some of the list is new", async () => {
+    seedNeed({ id: 4000, needId: OTHER_NEED, changeText: "Tinned Meat\nLong-Life Milk", created: `${new Date().getUTCFullYear()}-01-02 09:00:00.000000` });
+    db.prepare("UPDATE foodbankchange SET created = ? WHERE need_id = ?").run(`${new Date().getUTCFullYear()}-01-20 09:00:00.000000`, NEED_DASHLESS);
+
     const { body } = await request(previewUrl());
 
-    expect(body).toContain("you subscribed to them at www.givefood.org.uk on  at .");
-    expect(body).toContain("/updates/unsubscribe/?key=");
-    expect(body).not.toContain("?key=undefined");
-    expect(body).not.toContain("?key=null");
+    expect(body).toContain("needs 3 items\n\nNEW SINCE 2 JANUARY\n- Tinned Fruit\n\nSTILL NEEDED\n- Tinned Meat\n- UHT Milk\n\nFind where");
   });
 
-  // A DELIBERATE DIVERGENCE from Django, recorded 2026-09-05 in the template's
-  // own header: notification.txt:21 hardcodes http:// on the unsubscribe link,
-  // and the port sends https://. It is the link a recipient clicks to STOP
-  // receiving mail, so it should not depend on a 301, and http in bulk mail is
-  // what a link scanner flags. (Note that the template's OLDER inner comment
-  // still claims the http:// was preserved verbatim; the code, and this test,
-  // are the authority.)
-  it("sends the unsubscribe link over https, where Django hardcoded http", async () => {
+  // This route passes subscriber = null: a made-up subscriber would make the
+  // preview lie about the one paragraph that is per-recipient, and a real one
+  // would put a stranger's unsubscribe key on an admin page.
+  it("leaves out the sign-up date and the unsubscribe key", async () => {
+    const { body } = await request(previewUrl());
+
+    expect(body).toContain("You signed up for Salisbury Foodbank updates.\n");
+    expect(body).toContain("/updates/unsubscribe/?key=\n");
+  });
+
+  it("sends every link over https", async () => {
     const { body } = await request(previewUrl());
 
     expect(body).toContain("https://www.givefood.org.uk/needs/at/salisbury/updates/unsubscribe/");
-    expect(body).not.toContain("http://www.givefood.org.uk");
+    expect(body).not.toContain("http://");
   });
 
-  // change_text is the whole point of the email and goes through byte for
-  // byte: no cleaning, no trimming, no re-wrapping, and -- the assertion that
-  // matters -- NO HTML ESCAPING. The file is wrapped in {% autoescape false %}
+  // NO HTML ESCAPING. The file is wrapped in {% autoescape false %}
   // because this package's Environment sets autoescape: true globally, which
   // would otherwise put "Tea &amp; Coffee" in a plain-text email. The item
   // names really do contain ampersands ("Rice & Pasta" is a stock line).
@@ -689,69 +692,47 @@ describe("the text body", () => {
 
     const { body } = await request(previewUrl());
 
-    expect(body).toContain("Tea & Coffee\nSalt & Pepper");
+    expect(body).toContain("- Tea & Coffee\n- Salt & Pepper");
     expect(body).not.toContain("&amp;");
   });
 
-  // The excess block is `{% if has_excess %}`, and excess_list is a plain
-  // split on "\n" -- no tidying, so a list Django rendered comma-joined is
-  // comma-joined here too, full stop included.
   it("lists the excess items comma-separated when the need has any", async () => {
     db.prepare("UPDATE foodbankchange SET excess_change_text = ? WHERE need_id = ?").run("Beans\nPasta\nSoup", NEED_DASHLESS);
 
     const { body } = await request(previewUrl());
 
-    expect(body).toContain("Salisbury Foodbank currently doesn't need anymore of these items: Beans, Pasta, Soup.");
+    expect(body).toContain("\nNot needed right now: Beans, Pasta, Soup\n");
   });
 
-  // THE TWO LISTS ARE NOT INTERCHANGEABLE, and until this test nothing seeded
-  // both at once: every other test here either sets excess_change_text and
-  // asserts only the excess sentence, or leaves it null and asserts only
-  // change_text. So `change_text: need.excess_change_text ?? need.change_text`
-  // in the context builder -- one wrong-column edit, issue #34's exact shape
-  // pointed at a read -- passed all 57 tests in this file ("X1"). The email it
-  // produces is self-contradicting: the items it tells 5,855 people a food
-  // bank NEEDS are the items the next sentence says it has too many of. Every
-  // word of it is a real column out of the real row, which is why no status
-  // code, no log line and no template error would have shown it.
+  // THE TWO LISTS ARE NOT INTERCHANGEABLE. Swapping the columns gives an
+  // email that asks for what the food bank has too much of, at 200, with no
+  // error anywhere.
   it("keeps the needed list and the excess list apart when a need has both", async () => {
     db.prepare("UPDATE foodbankchange SET excess_change_text = ? WHERE need_id = ?").run("Beans\nPasta\nSoup", NEED_DASHLESS);
 
     const { body } = await request(previewUrl());
 
-    // The needed items are still change_text's, in full and in order...
-    expect(body).toContain("They are...\n\nTinned Meat\nUHT Milk\nTinned Fruit");
-    // ...and the excess sentence is still the excess column's.
-    expect(body).toContain("currently doesn't need anymore of these items: Beans, Pasta, Soup.");
-    // Neither list has borrowed the other's rows.
-    expect(body).not.toContain("They are...\n\nBeans");
-    expect(body).not.toContain("anymore of these items: Tinned Meat");
+    expect(body).toContain("needs 3 items\n\n- Tinned Meat\n- UHT Milk\n- Tinned Fruit\n\nNot needed right now: Beans, Pasta, Soup\n");
   });
 
   it("omits the excess sentence entirely when there is none", async () => {
     const { body } = await request(previewUrl());
 
-    expect(body).not.toContain("currently doesn't need anymore");
+    expect(body).not.toContain("Not needed right now");
   });
 
-  // `!= 0` in the Django original (notification.txt:16). Since 0028 the count
-  // is live from foodbank_full, so it is never NULL: donation points show
-  // the line, none hides it.
-  it("shows the donation points line for a counted food bank", async () => {
-    const { body } = await request(previewUrl());
-
-    expect(body).toContain("🛒 Find donation points https://www.givefood.org.uk/needs/at/salisbury/donationpoints/");
-  });
-
-  it("hides it for a food bank with no donation points", async () => {
+  it("gives a food bank with no donation points its contact details instead", async () => {
     db.prepare("DELETE FROM foodbankdonationpoint WHERE foodbank_id = ?").run(SALISBURY);
+    db.prepare("UPDATE foodbank SET phone_number = '01632 960001' WHERE id = ?").run(SALISBURY);
 
     const { body } = await request(previewUrl());
 
-    expect(body).not.toContain("Find donation points");
-    // The line below it is unconditional, so its presence is what proves the
-    // block was skipped rather than the whole tail of the email being lost.
-    expect(body).toContain("🗺️ See other nearby food banks");
+    expect(body).not.toContain("donationpoints/");
+    expect(body).toContain(
+      "We don't know of any shops collecting for Salisbury Foodbank. Contact them before you take anything along.\n" +
+        "1 High Street\nSP1 1AA\n01632 960001\ninfo@example.org\n",
+    );
+    expect(body).toContain("Get alerts on your phone with our free app:");
   });
 
   // Foodbank.full_name() -- the emails are English-only (no wfbn/emails/*
@@ -764,23 +745,17 @@ describe("the text body", () => {
 
     const { body } = await request(previewUrl());
 
-    expect(body).toContain("requested by Salisbury Foodbank.");
+    expect(body).toContain("Salisbury Foodbank needs 3 items");
     expect(body).not.toContain("Banc Bwyd");
   });
 
-  // THE TEXT HALF CARRIES NO UTM PARAMS AT ALL. The Django original has none
-  // (unlike the HTML one, which has eight), and the port keeps it that way --
-  // so a "harmonising" change that added them to both would be a change to
-  // every link in an email already in inboxes. The only "?" in the whole body
-  // is the unsubscribe key's, which is why that is asserted as the sole one
-  // rather than just grepping for "utm".
+  // utm params would bury the address in a plain text email.
   it("carries no tracking parameters, unlike the HTML half", async () => {
     const { body } = await request(previewUrl());
 
-    expect(body).not.toContain("utm_source");
-    expect(body.match(/\?/g)).toEqual(["?"]);
-    expect(body).toContain("unsubscribe/?key=");
+    expect(body).not.toContain("utm_");
   });
+
 });
 
 // ===========================================================================
@@ -810,7 +785,7 @@ describe("the news block", () => {
 
     const { body } = await request(previewUrl());
 
-    expect(body).not.toContain("News from");
+    expect(body).not.toContain("NEWS FROM");
   });
 
   // The title goes through FoodbankArticle.title_captialised() (articles.py:35-49)
@@ -830,43 +805,27 @@ describe("the news block", () => {
 
     const { body } = await request(previewUrl());
 
-    expect(body).toContain("News from Salisbury Foodbank...");
+    expect(body).toContain("NEWS FROM SALISBURY FOODBANK");
     expect(body).toContain("UHT Milk Appeal On BBC Radio");
     expect(body).toContain("https://salisburyfoodbank.org.uk/news/uht?ref=givefood.org.uk");
   });
 
-  // TITLE THEN URL, ADJACENT, AND EVERY STORY PRESENT. Two same-typed strings
-  // sitting next to each other in the context object and next to each other in
-  // the template, which makes swapping them a plausible one-line edit -- and
-  // one that leaves BOTH values in the body, so every toContain in this block
-  // still passes ("X2"). Today that swap is caught by exactly one test, the
-  // HTML half's pinned-empty-date one, which is the test a fix to the
-  // double-formatting defect is expected to rewrite; asserting the whole news
-  // block here means the pairing survives that fix.
-  //
-  // The block is asserted entire rather than as two fragments so it also pins
-  // what is NOT in it: a LIMIT sneaking into getArticlesForNeedEmail ("X3")
-  // would drop every story but the newest, silently, in the preview and in the
-  // send alike, and a body that still had a "News from..." heading and one
-  // article in it would look completely normal.
-  it("pairs each title with its own url and prints every article in the window", async () => {
+  // Title, date and url together: swapping any two leaves every value in the
+  // body, so only the whole block shows it.
+  it("pairs each title with its own date and url", async () => {
     seedArticle({ id: 1, foodbankId: SALISBURY, publishedDate: daysAgo(20), title: "older story", url: "https://example.org/older" });
     seedArticle({ id: 2, foodbankId: SALISBURY, publishedDate: daysAgo(2), title: "newer story", url: "https://example.org/newer" });
 
     const { body } = await request(previewUrl());
 
-    expect(body).toContain(
-      "News from Salisbury Foodbank...\n" +
-        "\nNewer Story\nhttps://example.org/newer?ref=givefood.org.uk\n" +
-        "\nOlder Story\nhttps://example.org/older?ref=givefood.org.uk\n",
+    expect(body).toMatch(
+      /NEWS FROM SALISBURY FOODBANK\nNewer Story \(\d+ \w+( \d{4})?\)\nhttps:\/\/example\.org\/newer\?ref=givefood\.org\.uk\nOlder Story \(\d+ \w+( \d{4})?\)\nhttps:\/\/example\.org\/older\?ref=givefood\.org\.uk\n/,
     );
   });
 
   // THE WINDOW. 28 days, measured from now, and the 90-day row is the one that
   // makes the test mean something: without it a query that ignored the cutoff
-  // would pass. The text half deliberately prints no date (the Django original
-  // omits it), so an article leaking in from 2019 would be indistinguishable
-  // from this week's news to the reader.
+  // would pass.
   it("includes news from inside the 28-day window and excludes news from outside it", async () => {
     seedArticle({ id: 1, foodbankId: SALISBURY, publishedDate: daysAgo(3), title: "recent appeal", url: "https://example.org/recent" });
     seedArticle({ id: 2, foodbankId: SALISBURY, publishedDate: daysAgo(90), title: "ancient appeal", url: "https://example.org/ancient" });
@@ -936,113 +895,114 @@ describe("the HTML body", () => {
     return (await request(previewUrl(NEED_DASHLESS, "html"))).body;
   }
 
-  // The HTML half extends emails/page.njk (Django's admin/emails/page.html) --
-  // the 3-level table shell every HTML email shares. The preview renders it
-  // whole, chrome and all, because that is what the recipient's client will
-  // get; a body block served without its shell would look fine in a browser
-  // and wrong in Outlook.
-  it("renders inside the shared email shell, not as a bare fragment", async () => {
+  it("renders the whole page, with the logo and the charity's details", async () => {
     const body = await html();
 
     expect(body).toContain("<!doctype html>");
     expect(body).toContain('<img src="https://www.givefood.org.uk/static/img/logo_full.png"');
-    expect(body).toContain("Give Food, 61 Bridge Street, Kington, HR5 3DJ");
+    expect(body).toContain("61 Bridge Street, Kington, HR5 3DJ");
   });
 
-  // change_text through |linebreaks: escaped, then wrapped in a <p> with the
-  // single newlines becoming <br>. The text half prints the same column raw,
-  // so this is the one place the two halves legitimately differ in more than
-  // markup.
-  it("wraps the item list in a paragraph with line breaks", async () => {
-    expect(await html()).toContain("<p>Tinned Meat<br>UHT Milk<br>Tinned Fruit</p>");
-  });
+  it("puts the headline and the list in, escaped", async () => {
+    db.prepare("UPDATE foodbankchange SET change_text = ? WHERE need_id = ?").run("Tea & Coffee\nRice", NEED_DASHLESS);
 
-  // ...and here the autoescaping is CORRECT, where in the text half it would
-  // be a defect. Same column, same request, opposite expectation -- which is
-  // exactly why the text template carries {% autoescape false %} and this one
-  // does not.
-  it("escapes an ampersand in the item list, unlike the text half", async () => {
-    db.prepare("UPDATE foodbankchange SET change_text = ? WHERE need_id = ?").run("Tea & Coffee", NEED_DASHLESS);
-
-    expect(await html()).toContain("<p>Tea &amp; Coffee</p>");
-  });
-
-  // The four utm params, rendered with |safe so the "&" stays a literal "&"
-  // rather than "&amp;" -- byte-identical to the Django original's
-  // hand-written querystrings. If |safe were dropped, every one of the eight
-  // links in this email would carry "&amp;" and the campaign would break in
-  // one go, which is why the whole querystring is asserted rather than a
-  // fragment of it. The date is the NEED's created, not today.
-  it("puts the four utm params on the food bank links, with literal ampersands", async () => {
     const body = await html();
 
-    expect(body).toContain(
-      '<a href="https://www.givefood.org.uk/needs/at/salisbury/?utm_source=notificationemail&utm_medium=email&utm_campaign=salisbury-2026-09-05">Salisbury Foodbank</a>',
+    expect(body).toContain(">Salisbury Foodbank needs 2 items</h1>");
+    expect(body).toMatch(/<li[^>]*>Tea &amp; Coffee<\/li>\s*<li[^>]*>Rice<\/li>/);
+  });
+
+  // A longer list is split into two columns, so the NEW tags have to follow
+  // the items across the split.
+  it("tags the new items, and only those, on both sides of the column split", async () => {
+    const year = new Date().getUTCFullYear();
+    seedNeed({ id: 4000, needId: OTHER_NEED, changeText: "Tea\nRice", created: `${year}-01-02 09:00:00.000000` });
+    db.prepare("UPDATE foodbankchange SET change_text = ?, created = ? WHERE need_id = ?").run(
+      "Tea\nSoap\nBeans\nRice\nCoffee\nSugar",
+      `${year}-01-20 09:00:00.000000`,
+      NEED_DASHLESS,
     );
-    expect(body).not.toContain("utm_source=notificationemail&amp;");
-  });
 
-  // The unsubscribe link is the one URL in this email that deliberately
-  // carries NO utm -- it is pointed at by the List-Unsubscribe header, and a
-  // tracking param on it would be both rude and a chance to get the key wrong.
-  // Blank here, as the preview intends.
-  it("leaves the unsubscribe link unparameterised and its key blank", async () => {
     const body = await html();
+    const items = [...body.matchAll(/<li[^>]*>(.*?)<\/li>/g)].map((match) => match[1]!.replace(/<[^>]+>/g, ""));
 
-    expect(body).toContain('<a href="https://www.givefood.org.uk/needs/at/salisbury/updates/unsubscribe/?key=">clicking here</a>');
+    expect(body).toContain("4 are new since 2 January.");
+    expect(items).toEqual(["Soap NEW", "Beans NEW", "Coffee NEW", "Sugar NEW", "Tea", "Rice"]);
   });
 
-  // SUSPECT -- PINNED AS IT BEHAVES, NOT AS IT SHOULD. need_notification.njk:31
-  // renders `{{ article.published_date|date("N j, Y, P") }}`, but
-  // packages/db/src/needEmailContext.ts:99 has ALREADY formatted that value
-  // with the identical format string. djangoDate is therefore handed
-  // "Sept. 3, 2026, 9:30 a.m." instead of a stored timestamp, cannot parse it,
-  // and -- by the deliberate design of its own NaN guard -- returns "". So the
-  // <span class="articledate"> in every HTML notification email is EMPTY, in
-  // the preview and in the send alike (workers/jobs/src/notify/needEmail.ts
-  // renders the same template from the same context).
-  //
-  // Django's original prints `{{ article.published_date }}` bare and gets the
-  // localised date, so this is a port regression, not a Django quirk. It is
-  // silent in the strictest sense: the markup is still there, the block is
-  // still there, and only the date is missing. Left alone here per TESTING.md
-  // -- the fix is one filter call to delete in the template, but the template
-  // is not this file's to change, and a failing test would tell nobody
-  // anything.
-  it("renders an EMPTY article date -- the double-formatting defect, pinned", async () => {
+  it("starts the inbox preview line with the list", async () => {
+    expect(await html()).toMatch(/mso-hide: all">Tinned Meat, UHT Milk, Tinned Fruit<\/div>/);
+  });
+
+  // The whole querystring, because a slip in it breaks the campaign on every
+  // link at once. The date is the NEED's created, not today.
+  it("puts the utm params on the food bank links", async () => {
+    const body = await html();
+    const utm = "utm_source=notificationemail&amp;utm_medium=email&amp;utm_campaign=salisbury-2026-09-05";
+
+    expect(body).toContain(`href="https://www.givefood.org.uk/needs/at/salisbury/?${utm}"`);
+    expect(body).toContain(`href="https://www.givefood.org.uk/needs/at/salisbury/donationpoints/?${utm}"`);
+    expect(body).toContain(`href="https://www.givefood.org.uk/needs/at/salisbury/nearby/?${utm}"`);
+  });
+
+  it("leaves the unsubscribe link unparameterised and its key blank", async () => {
+    expect(await html()).toMatch(/<a href="https:\/\/www\.givefood\.org\.uk\/needs\/at\/salisbury\/updates\/unsubscribe\/\?key="[^>]*>Unsubscribe<\/a>/);
+  });
+
+  // This date was blank until December 2026: the context formatted it and the
+  // template then formatted the result again.
+  it("dates each news story", async () => {
     seedArticle({ id: 1, foodbankId: SALISBURY, publishedDate: daysAgo(3), title: "harvest appeal", url: "https://example.org/harvest" });
 
-    const body = await html();
-
-    // The article itself is there...
-    expect(body).toContain(">Harvest Appeal</a>");
-    // ...and its date is not. Asserted as the whole element rather than as an
-    // absent substring: "the date is missing" is only meaningful next to the
-    // proof that the span it belongs in was rendered.
-    expect(body).toContain('<span class="articledate"></span>');
-    expect(body).not.toMatch(/<span class="articledate">[^<]/);
-    // What the context handed the template, and therefore what a reader would
-    // have seen had the template not formatted it a second time.
-    expect(body).not.toContain("2026,");
+    expect(await html()).toMatch(/>Harvest Appeal<\/a><br><span[^>]*>\d+ \w+( \d{4})?<\/span>/);
   });
 
-  // The same three guards the text half has, asserted here because the two
-  // templates carry their own independent copies of each condition and a
-  // divergence between the halves is invisible unless both are checked.
+  it("shows the companies that collect, with their icons, and the shop app panel", async () => {
+    const body = await html();
+
+    expect(body).toContain(">3 places take donations</h2>");
+    expect(body).toContain("/static/img/co/256/tesco.png");
+    expect(body).toContain("<strong>Tesco</strong><br>3 shops");
+    expect(body).toContain(">See all 3 on a map</a>");
+    expect(body).toContain("Take the list shopping");
+  });
+
+  // The two templates carry their own copies of each condition.
   it("applies the excess, donation-point and news conditions independently of the text half", async () => {
     db.prepare("UPDATE foodbankchange SET excess_change_text = ? WHERE need_id = ?").run("Beans\nPasta", NEED_DASHLESS);
     db.prepare("DELETE FROM foodbankdonationpoint WHERE foodbank_id = ?").run(SALISBURY);
+    db.prepare("UPDATE foodbank SET phone_number = '01632 960001' WHERE id = ?").run(SALISBURY);
 
     const body = await html();
 
-    expect(body).toContain("currently doesn't need anymore of these items: Beans, Pasta.");
-    // ...and the needed-items paragraph is still change_text's, not a second
-    // copy of the excess list. Same wrong-column mutant as the text half's
-    // "keeps the needed list and the excess list apart" test ("X1"), asserted
-    // again here because the two halves read the context independently.
-    expect(body).toContain("<p>Tinned Meat<br>UHT Milk<br>Tinned Fruit</p>");
-    expect(body).not.toContain("Find <a");
-    expect(body).not.toContain("<b>News from");
+    expect(body).toContain("<strong>Not needed right now:</strong> Beans, Pasta</p>");
+    expect(body).not.toContain("donationpoints/");
+    expect(body).toContain("1 High Street<br>SP1 1AA");
+    expect(body).toContain('href="tel:01632960001"');
+    expect(body).toContain('href="mailto:info@example.org"');
+    expect(body).toContain("Get alerts on your phone");
+    expect(body).not.toContain("News from");
+  });
+
+  it("links both app stores, whose images and the screenshots are all in the static files", async () => {
+    const withShops = await html();
+    db.prepare("DELETE FROM foodbankdonationpoint WHERE foodbank_id = ?").run(SALISBURY);
+    const withoutShops = await html();
+
+    expect(withShops).toContain('href="https://apps.apple.com/gb/app/give-food/id6755759247"');
+    expect(withShops).toContain('href="https://play.google.com/store/apps/details?id=uk.org.givefood.android"');
+    const images = new Set([...(withShops + withoutShops).matchAll(/src="https:\/\/www\.givefood\.org\.uk(\/static\/[^"]+)"/g)].map((match) => match[1]!));
+    expect(images.size).toBe(6);
+    for (const image of images) expect(existsSync(fileURLToPath(new URL(`../../../dist/static${image}`, import.meta.url).href)), image).toBe(true);
+  });
+
+  // An email client shows a broken image where a web page would show nothing.
+  it("has an icon for every company the admin offers, or knows it has none", () => {
+    for (const company of DONATION_POINT_COMPANIES) {
+      const slug = companyIconSlug(company);
+      const file = fileURLToPath(new URL(`../../../dist/static/static/img/co/256/${slug ?? slugify(company)}.png`, import.meta.url).href);
+      expect(existsSync(file), company).toBe(slug !== null);
+    }
   });
 });
 
@@ -1137,7 +1097,7 @@ describe("a preview never writes", () => {
   //
   // Asserted twice over: the SQL issued (which catches a write that happened to
   // match no rows in this fixture) and the rows themselves.
-  it("issues nothing but the three SELECTs, and leaves every row untouched", async () => {
+  it("issues nothing but its SELECTs, and leaves every row untouched", async () => {
     const before = snapshot();
 
     const { res, sql } = await request(previewUrl());

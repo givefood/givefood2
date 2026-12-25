@@ -1,55 +1,65 @@
-{# gfwfbn/templates/wfbn/emails/notification.html -- the HTML half of the
-   subscriber need-notification email. Rendered raw (no admin chrome) by
-   GET /admin/need/:id/email/?format=html, and by the send path when that
-   lands, from the SAME context builder
-   (workers/site/src/lib/needNotificationEmail.ts).
+{# The need notification email, HTML half. The context is NeedEmailContext in
+   packages/db/src/needEmailContext.ts, shared with need_notification_txt.njk
+   and with the admin preview at /admin/need/:id/email/?format=html. #}
+{% extends "emails/subscriber.njk" %}
 
-   Django's `{% load humanize %}` on line 2 of the original is a dead
-   import -- no humanize filter appears anywhere in the file -- so there is
-   nothing to port for it.
+{% macro item_list(items, new_count) %}<ul style="margin: 0; padding: 0 0 0 20px; line-height: 28px">
+{% for item in items %}<li style="margin: 0">{{ item }}{% if loop.index <= new_count %} <strong style="color: #A33A00; font-size: 13px">NEW</strong>{% endif %}</li>
+{% endfor %}</ul>{% endmacro %}
 
-   `utm` carries a literal "&" (not "&amp;") to stay byte-identical to the
-   Django original's hand-written querystrings, hence |safe on every use.
+{% block preheader %}{{ preheader }}{% endblock %}
 
-   `{% if articles.length %}`, not `{% if articles %}`: Django's
-   `{% if need.foodbank.articles_month %}` is false for an empty queryset,
-   but an empty JS array is TRUTHY in nunjucks. #}
-{% extends "emails/page.njk" %}
+{% block header %}
+<h1 class="headline" style="margin: 0; font-size: 30px; line-height: 37px; color: #1F2028">{{ headline }}</h1>
+{% if change_line %}<p style="margin: 8px 0 0">{{ change_line }}</p>{% endif %}
+{% endblock %}
 
 {% block body %}
+{% from "emails/_parts.njk" import section, heading, link, button, shop_app_panel, alerts_app_panel %}
+{% set foodbank_url = "https://www.givefood.org.uk/needs/at/" + foodbank_slug + "/" %}
+{% set items = new_items.concat(other_items) %}
 
-    <p>We've found a new list of items requested by <a href="https://www.givefood.org.uk/needs/at/{{ foodbank_slug }}/?{{ utm|safe }}">{{ full_name }}</a>. They are...</p>
+{% if items.length %}{% call section() %}
+{% if items.length > 5 %}
+{# Two columns, read down the first and then the second. Phones stack them. #}
+{% set half = (items.length / 2)|round(0, "ceil") %}
+<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0"><tr>
+<td class="stack" width="50%" valign="top" style="padding-right: 12px">{{ item_list(items.slice(0, half), new_items.length) }}</td>
+<td class="stack" width="50%" valign="top" style="padding-right: 12px">{{ item_list(items.slice(half), new_items.length - half) }}</td>
+</tr></table>
+{% else %}{{ item_list(items, new_items.length) }}{% endif %}
+{% endcall %}{% endif %}
 
-    {{ change_text|linebreaks }}
+{% if excess_text %}{% call section() %}<p style="margin: 0"><strong>Not needed right now:</strong> {{ excess_text }}</p>{% endcall %}{% endif %}
 
-    {% if has_excess %}
-        <p>{{ full_name }} currently doesn't need anymore of these items: {% for item in excess_list %}{{ item }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>
-    {% endif %}
+{% if donation_points %}{% call section() %}
+{{ heading("1 place takes donations" if donation_points == 1 else donation_points + " places take donations") }}
+{% if companies.length %}<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="margin-bottom: 4px">
+{% for pair in companies|batch(2) %}<tr>{% for company in pair %}<td width="50%" valign="top" style="padding: 0 8px 12px 0">
+<table role="presentation" border="0" cellpadding="0" cellspacing="0"><tr>
+{% if company.icon_slug %}<td width="48" valign="middle"><img src="https://www.givefood.org.uk/static/img/co/256/{{ company.icon_slug }}.png" width="36" height="36" alt="" style="display: block"></td>{% endif %}
+<td valign="middle" style="font-size: 16px; line-height: 22px"><strong>{{ company.name }}</strong><br>{{ company.shops }} shop{% if company.shops != 1 %}s{% endif %}</td>
+</tr></table>
+</td>{% endfor %}{% if pair.length == 1 %}<td width="50%"></td>{% endif %}</tr>
+{% endfor %}</table>{% endif %}
+{{ button("See it on a map" if donation_points == 1 else "See all " + donation_points + " on a map", foodbank_url + "donationpoints/?" + utm) }}
+{% endcall %}
+{% else %}{% call section() %}
+{{ heading("Where to donate") }}
+<p style="margin: 0 0 16px">We don't know of any shops collecting for {{ full_name }}. Contact them before you take anything along.</p>
+{% if contact.address_lines.length %}<p style="margin: 0 0 16px">{% for line in contact.address_lines %}{{ line }}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>{% endif %}
+<p style="margin: 0 0 16px">{% if contact.phone %}{{ link(contact.phone, "tel:" + contact.phone|replace(" ", "")) }}<br>{% endif %}{{ link(contact.email, "mailto:" + contact.email) }}</p>
+{{ button("See how to donate", foodbank_url + "?" + utm) }}
+{% endcall %}{% endif %}
 
-    {% if articles.length %}
-        <b>News from {{ full_name }}</b><br>
-        {% for article in articles %}
-            <a href="{{ article.url_with_ref }}">{{ article.title_captialised }}</a><br><span class="articledate">{{ article.published_date|date("N j, Y, P") }}</span>
-            <br>
-        {% endfor %}
-        <br>
-    {% endif %}
+{% if articles.length %}{% call section() %}
+{{ heading("News from " + full_name) }}
+{% for article in articles %}<p style="margin: 0{% if not loop.last %} 0 10px{% endif %}">{{ link(article.title_captialised, article.url_with_ref) }}<br><span style="font-size: 14px; color: #5F6270">{{ article.published_date }}</span></p>
+{% endfor %}{% endcall %}{% endif %}
 
-    <p>You can find more details at <a href="https://www.givefood.org.uk/needs/at/{{ foodbank_slug }}/?{{ utm|safe }}">givefood.org.uk/needs/at/{{ foodbank_slug }}</a></p>
+{% call section() %}{% if donation_points %}{{ shop_app_panel() }}{% else %}{{ alerts_app_panel() }}{% endif %}{% endcall %}
 
-    {% if show_donation_points %}
-        <p>&#128722; Find <a href="https://www.givefood.org.uk/needs/at/{{ foodbank_slug }}/donationpoints/?{{ utm|safe }}">donation points</a></p>
-    {% endif %}
-    <p>&#128506;&#65039; See other <a href="https://www.givefood.org.uk/needs/at/{{ foodbank_slug }}/nearby/?{{ utm|safe }}">nearby food banks</a></p>
-
-    <p>Download our app to get notifications when you are at a donation point <a href="https://www.givefood.org.uk/apps/?{{ utm|safe }}">givefood.org.uk/apps</a></p>
-
-    {# The missing full stop after the subscribe time, and the http:// (not
-       https://) unsubscribe link, are both in the Django original --
-       preserved verbatim rather than tidied, because this paragraph is in
-       5,855 already-delivered inboxes and the unsubscribe URL is the one
-       RFC 8058's List-Unsubscribe header points at. #}
-    <p>You're getting these emails because you subscribed to them at <a href="https://www.givefood.org.uk/?{{ utm|safe }}">givefood.org.uk</a> on {{ subscriber_created_date }} at {{ subscriber_created_time }} You can unsubscribe by <a href="https://www.givefood.org.uk/needs/at/{{ foodbank_slug }}/updates/unsubscribe/?key={{ unsub_key }}">clicking here</a>.</p>
-
-
+{% call section() %}<p style="margin: 0">{{ link("More about " + full_name, foodbank_url + "?" + utm) }}<br>{{ link("Other food banks nearby", foodbank_url + "nearby/?" + utm) }}</p>{% endcall %}
 {% endblock %}
+
+{% block signup %}You signed up for {{ full_name }} updates{% if subscriber_created_date %} on {{ subscriber_created_date }}{% endif %}. <a href="https://www.givefood.org.uk/needs/at/{{ foodbank_slug }}/updates/unsubscribe/?key={{ unsub_key }}" style="color: #006FB3">Unsubscribe</a>{% endblock %}

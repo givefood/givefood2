@@ -590,12 +590,25 @@ describe("getFoodbankForNeedEmail", () => {
   // which is the statement's column order) is what keeps a well-meaning
   // `SELECT *` from landing here unnoticed -- it would still make every test
   // below pass on values.
-  it("returns exactly the five columns the notification templates read", async () => {
+  it("returns exactly the columns the notification email reads", async () => {
     seedFoodbank({ id: SALISBURY, slug: "salisbury", name: "Salisbury Foodbank", altName: "Salisbury & District", noDonationPoints: 6 });
 
     const row = await getFoodbankForNeedEmail(session, SALISBURY);
-    expect(Object.keys(row!)).toEqual(["id", "slug", "name", "alt_name", "no_donation_points"]);
-    expect(row).toEqual({ id: SALISBURY, slug: "salisbury", name: "Salisbury Foodbank", alt_name: "Salisbury & District", no_donation_points: 6 });
+    expect(Object.keys(row!)).toEqual([
+      "id",
+      "slug",
+      "name",
+      "alt_name",
+      "no_donation_points",
+      "address",
+      "postcode",
+      "address_is_administrative",
+      "delivery_address",
+      "phone_number",
+      "delivery_phone_number",
+      "contact_email",
+    ]);
+    expect(row).toMatchObject({ id: SALISBURY, slug: "salisbury", name: "Salisbury Foodbank", alt_name: "Salisbury & District", no_donation_points: 6 });
   });
 
   // buildNeedEmailContext returns null on a missing food bank and the preview

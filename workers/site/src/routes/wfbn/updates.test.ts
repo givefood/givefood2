@@ -464,23 +464,12 @@ describe("where the handler is mounted", () => {
     ]);
   });
 
-  it("runs the whole GET handler for a HEAD, so a link checker can unsubscribe somebody", async () => {
-    // SUSPECT, PINNED AS-IS. Hono routes HEAD to the GET handler, so a HEAD of
-    // an unsubscribe link DELETES the row and answers 200 with an empty body.
-    // Mail scanners, corporate link-rewriters and preview generators all issue
-    // HEAD, and the unsub_key sits in the footer of every notification this
-    // site sends.
-    //
-    // NOT a port regression: Django's `updates` has no method decorator
-    // either, so a HEAD there runs the same view and deletes the same row --
-    // and in both, a plain GET deletes by design. It is recorded because
-    // "unsubscribed by a request nobody made" deserves to be someone's
-    // decision rather than someone's discovery.
+  it("leaves the subscription alone on a HEAD, which mail scanners and link checkers send", async () => {
     const res = await app.request(`${ORIGIN}/needs/at/salisbury/updates/unsubscribe/?key=unsubkeypat00001`, { method: "HEAD" }, env(), execCtx);
 
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("");
-    expect(subscriber(50)).toBeUndefined();
+    expect(subscriber(50)).toBeDefined();
   });
 
   it("fully constrains :action -- a suffix after subscribe/confirm 404s and runs nothing", async () => {
@@ -567,39 +556,16 @@ describe("where the handler is mounted", () => {
     }
   });
 
-  it("UNSUBSCRIBES on a slashless GET and then redirects to a URL that 404s -- suspect, pinned as-is", async () => {
-    // SUSPECT, AND THE SHARPEST THING IN THIS FILE. lib/appendSlash.ts answers
-    // "does the slashed URL resolve?" by ISSUING THAT REQUEST -- a real HEAD
-    // through the whole app -- and, as the HEAD test above establishes, a HEAD
-    // runs the GET handler. So a request for the unsubscribe link WITHOUT its
-    // trailing slash:
-    //
-    //   1. reaches app.notFound(),
-    //   2. probes /needs/at/<slug>/updates/unsubscribe/?key=... with a HEAD,
-    //      which DELETES the row,
-    //   3. sees a 200 and 301s the visitor to that URL,
-    //   4. where the key no longer matches anything, so the visitor lands on a
-    //      404 page -- while actually having been unsubscribed.
-    //
-    // Slashless copies of these links are routine: mail clients, link
-    // shorteners and anything that "tidies" a URL produce them. The visitor is
-    // told the page does not exist and the subscription is gone; the operator
-    // sees a 404 in the logs and a subscriber count that dropped.
-    //
-    // The probe is only meant to answer a routing question, which is why it
-    // uses HEAD rather than GET -- the assumption being that HEAD is safe. It
-    // is not here, and the same reasoning applies to every other mutating GET
-    // on this site.
+  it("redirects a slashless unsubscribe link to one that still works", async () => {
+    // lib/appendSlash.ts asks whether the slashed URL resolves by sending it a
+    // real HEAD. That used to delete the row, so the visitor was unsubscribed
+    // and then shown a 404.
     const redirected = await get("/needs/at/salisbury/updates/unsubscribe?key=unsubkeypat00001");
 
     expect(redirected.status).toBe(301);
-    // Absolute, and the query string survives -- a redirect that dropped ?key
-    // would land the visitor on the 403 branch instead.
     expect(redirected.headers.get("Location")).toBe(`${ORIGIN}/needs/at/salisbury/updates/unsubscribe/?key=unsubkeypat00001`);
-    // The row is ALREADY gone, before the visitor has followed anything.
-    expect(subscriber(50)).toBeUndefined();
-    // And following the redirect gives them a 404.
-    expect((await get("/needs/at/salisbury/updates/unsubscribe/?key=unsubkeypat00001")).status).toBe(404);
+    expect(subscriber(50)).toBeDefined();
+    expect((await get("/needs/at/salisbury/updates/unsubscribe/?key=unsubkeypat00001")).status).toBe(200);
   });
 
   it("404s a slashless POST rather than replaying it, so no one-click unsubscribe is re-issued as a GET", async () => {
@@ -1354,20 +1320,22 @@ describe("confirm", () => {
 });
 
 describe("the confirmation-received email", () => {
-  it("carries wfbn/emails/confirmed.txt verbatim, doubled words and all", async () => {
-    // "updates them updates them." is a real typo in the Django template
-    // (confirmed.txt; its .html sibling says it once) and is preserved. So is
-    // the DOUBLE SPACE before "In the meantime". Asserted as the whole body
-    // because a template port is exactly where wording drifts silently.
+  it("sends the whole plain text body", async () => {
     await get("/needs/at/salisbury/updates/confirm/?key=subkeypat0000001");
 
     expect(mails()[0]?.TextBody).toBe(
-      "Thanks for confirming your email address.\n\n" +
-        "We'll send you a list of items being requested whenever Salisbury Foodbank updates them updates them.  " +
-        "In the meantime, here are some useful links...\n\n" +
-        `🔗 You can find more details about the food bank ${ORIGIN}/needs/at/salisbury/\n` +
-        `🗺️ See other nearby food banks ${ORIGIN}/needs/at/salisbury/nearby/\n` +
-        `🗳️ Explain to your MP that food banks shouldn't exist by taking political action ${ORIGIN}/write/`,
+      "You're signed up\n\n" +
+        "Thanks for confirming your email address. We'll send you the list whenever Salisbury Foodbank changes what it's asking for.\n\n" +
+        `See what they need now:\n${ORIGIN}/needs/at/salisbury/\n\n` +
+        `Find where to donate:\n${ORIGIN}/needs/at/salisbury/donationpoints/\n\n` +
+        `Other food banks nearby:\n${ORIGIN}/needs/at/salisbury/nearby/\n\n` +
+        `Tell your MP food banks shouldn't exist:\n${ORIGIN}/write/\n\n` +
+        "Get a reminder at the shop with our free app:\n" +
+        "iPhone: https://apps.apple.com/gb/app/give-food/id6755759247\n" +
+        "Android: https://play.google.com/store/apps/details?id=uk.org.givefood.android\n\n" +
+        "----\n" +
+        "You signed up for Salisbury Foodbank updates.\n" +
+        `Unsubscribe:\n${ORIGIN}/needs/at/salisbury/updates/unsubscribe/?key=unsubkeypat00001\n`,
     );
   });
 
@@ -1380,7 +1348,7 @@ describe("the confirmation-received email", () => {
     await get("/needs/at/salisbury/updates/confirm/?key=subkeypat0000001");
 
     expect(mails()[0]?.Subject).toBe("Thank you for confirming your subscription to Salisbury Food Bank");
-    expect(mails()[0]?.TextBody).toContain("whenever Salisbury Foodbank updates them");
+    expect(mails()[0]?.TextBody).toContain("whenever Salisbury Foodbank changes");
     expect(mails()[0]?.To).toBe("pat@example.org");
   });
 
@@ -1389,34 +1357,37 @@ describe("the confirmation-received email", () => {
     // unprefixed, as Django's hardcoded ones are.
     await get("/cy/needs/at/caerdydd/updates/confirm/?key=subkeypatcy00001");
 
-    expect(mails()[0]?.TextBody).toContain("whenever Banc Bwyd Caerdydd updates them");
+    expect(mails()[0]?.TextBody).toContain("whenever Banc Bwyd Caerdydd changes");
     expect(mails()[0]?.Subject).toBe("Thank you for confirming your subscription to Caerdydd Food Bank");
   });
 
-  it("shows the donation-points link only when the food bank has an open donation point", async () => {
-    // Salisbury has three donation points, so the 🛒 line is in the HTML part
-    // (the TEXT part never had it -- confirmed.txt has no such line in Django
-    // either, which is why the text body above is complete without it).
+  it("shows the donation-points link and the shop app panel when the food bank has donation points", async () => {
     await get("/needs/at/salisbury/updates/confirm/?key=subkeypat0000001");
 
-    expect(mails()[0]?.HtmlBody).toContain(`<a href="${ORIGIN}/needs/at/salisbury/donationpoints/">donation points</a>`);
+    expect(mails()[0]?.HtmlBody).toContain(`<a href="${ORIGIN}/needs/at/salisbury/donationpoints/"`);
+    expect(mails()[0]?.HtmlBody).toContain("Take the list shopping");
+    expect(mails()[0]?.HtmlBody).toContain('href="https://apps.apple.com/gb/app/give-food/id6755759247"');
   });
 
-  it("hides it for a food bank with none", async () => {
+  it("hides the link and offers phone alerts for a food bank with none", async () => {
     await get("/needs/at/caerdydd/updates/confirm/?key=subkeypatcy00001");
 
-    expect(mails()[0]?.HtmlBody).not.toContain("/donationpoints/");
-    // The other three links are unconditional and must survive the branch.
-    expect(mails()[0]?.HtmlBody).toContain(`<a href="${ORIGIN}/needs/at/caerdydd/">about the food bank</a>`);
-    expect(mails()[0]?.HtmlBody).toContain(`<a href="${ORIGIN}/needs/at/caerdydd/nearby/">nearby food banks</a>`);
-    expect(mails()[0]?.HtmlBody).toContain(`<a href="${ORIGIN}/write/">taking political action</a>`);
+    for (const body of [mails()[0]?.HtmlBody, mails()[0]?.TextBody]) {
+      expect(body).not.toContain("/donationpoints/");
+      expect(body).toContain("Get alerts on your phone");
+      // The other links are unconditional and must survive the branch.
+      expect(body).toContain(`${ORIGIN}/needs/at/caerdydd/`);
+      expect(body).toContain(`${ORIGIN}/needs/at/caerdydd/nearby/`);
+      expect(body).toContain(`${ORIGIN}/write/`);
+    }
   });
 
   it("sends the HTML shell, not a copy of the text part", async () => {
     await get("/needs/at/salisbury/updates/confirm/?key=subkeypat0000001");
 
     expect(mails()[0]?.HtmlBody).toContain("<!doctype html>");
-    expect(mails()[0]?.HtmlBody).toContain("Give Food, 61 Bridge Street, Kington, HR5 3DJ");
+    expect(mails()[0]?.HtmlBody).toContain("61 Bridge Street, Kington, HR5 3DJ");
+    expect(mails()[0]?.HtmlBody).toContain(`${ORIGIN}/needs/at/salisbury/updates/unsubscribe/?key=unsubkeypat00001`);
   });
 
   it("describes the food bank in the URL, not the one the subscription belongs to", async () => {
@@ -1438,7 +1409,7 @@ describe("the confirmation-received email", () => {
     expect(subscriber(52)?.confirmed).toBe(1);
     expect(mails()[0]?.To).toBe("pat@example.org");
     expect(mails()[0]?.Subject).toBe("Thank you for confirming your subscription to Salisbury Food Bank");
-    expect(mails()[0]?.TextBody).toContain("whenever Salisbury Foodbank updates them");
+    expect(mails()[0]?.TextBody).toContain("whenever Salisbury Foodbank changes");
     expect(mails()[0]?.TextBody).toContain(`${ORIGIN}/needs/at/salisbury/nearby/`);
   });
 
@@ -1464,11 +1435,43 @@ describe("the confirmation-received email", () => {
 // ===========================================================================
 
 describe("unsubscribe", () => {
-  it("deletes the subscription and tells the visitor, on a GET", async () => {
+  // Mail scanners open every link in an email, so a GET that deleted would
+  // unsubscribe people who never clicked anything.
+  it("asks on a GET, and deletes nothing", async () => {
     const res = await get("/needs/at/salisbury/updates/unsubscribe/?key=unsubkeypat00001");
+    const html = await res.text();
 
     expect(res.status).toBe(200);
-    expect(messageOf(await res.text())).toBe("You have been unsubscribed.");
+    expect(messageOf(html)).toBe("Do you want to stop getting emails about Salisbury Foodbank?");
+    // No action, so the form posts back to this address and keeps the key.
+    expect(html).toMatch(/<form method="post" class="mt-4">\s*<input type="hidden" name="from" value="page">\s*<button type="submit"[^>]*>Unsubscribe<\/button>/);
+    expect(subscribers()).toHaveLength(3);
+    expect(sent.some((s) => s.sql.startsWith("DELETE"))).toBe(false);
+  });
+
+  it("deletes the subscription and tells the visitor when they press the button", async () => {
+    const res = await post("/needs/at/salisbury/updates/unsubscribe/?key=unsubkeypat00001", "from=page");
+    const html = await res.text();
+
+    expect(res.status).toBe(200);
+    expect(messageOf(html)).toBe("You have been unsubscribed.");
+    expect(html).not.toContain('name="from"');
+    expect(subscriber(50)).toBeUndefined();
+  });
+
+  it("only shows the button when it is asking to unsubscribe", async () => {
+    expect(await (await get("/needs/at/salisbury/updates/confirm/?key=subkeypat0000001")).text()).not.toContain('name="from"');
+  });
+
+  it("still unsubscribes a POST whose body cannot be read", async () => {
+    const res = await app.request(
+      `${ORIGIN}/needs/at/salisbury/updates/unsubscribe/?key=unsubkeypat00001`,
+      { method: "POST", body: "junk", headers: { "Content-Type": "multipart/form-data" } },
+      env(),
+      execCtx,
+    );
+
+    expect(res.status).toBe(200);
     expect(subscriber(50)).toBeUndefined();
   });
 
@@ -1477,7 +1480,7 @@ describe("unsubscribe", () => {
     // that lost its predicate would empty the subscriber table on one click of
     // one footer link, and the page would still say "You have been
     // unsubscribed."
-    await get("/needs/at/salisbury/updates/unsubscribe/?key=unsubkeypat00001");
+    await post("/needs/at/salisbury/updates/unsubscribe/?key=unsubkeypat00001", "from=page");
 
     expect(subscribers().map((r) => r.id)).toEqual([51, 52]);
     expect(sent.find((s) => s.sql.startsWith("DELETE"))).toEqual({
@@ -1557,7 +1560,7 @@ describe("unsubscribe", () => {
     // hole -- but it does mean a mistyped path in a mail footer still
     // unsubscribes the right person, and any future "verify the slug matches"
     // change would break links already in inboxes.
-    const res = await get("/needs/at/salisbury/updates/unsubscribe/?key=unsubkeypatcy001");
+    const res = await post("/needs/at/salisbury/updates/unsubscribe/?key=unsubkeypatcy001", "from=page");
 
     expect(res.status).toBe(200);
     expect(subscribers().map((r) => r.id)).toEqual([50, 51]);
@@ -1567,7 +1570,7 @@ describe("unsubscribe", () => {
     // Django sends none here either. Worth an assertion because "sorry to see
     // you go" mail to someone who just unsubscribed is both a natural addition
     // and, in several jurisdictions, exactly the thing they asked to stop.
-    await get("/needs/at/salisbury/updates/unsubscribe/?key=unsubkeypat00001");
+    await post("/needs/at/salisbury/updates/unsubscribe/?key=unsubkeypat00001", "from=page");
 
     expect(outbound).toEqual([]);
   });
@@ -1576,7 +1579,7 @@ describe("unsubscribe", () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     failOnPrefix = "DELETE FROM foodbanksubscriber";
 
-    const res = await get("/needs/at/salisbury/updates/unsubscribe/?key=unsubkeypat00001");
+    const res = await post("/needs/at/salisbury/updates/unsubscribe/?key=unsubkeypat00001", "from=page");
 
     expect(res.status).toBe(500);
     expect(errors).toHaveBeenCalled();
@@ -1584,7 +1587,7 @@ describe("unsubscribe", () => {
   });
 
   it("sends exactly the food bank batch, the key lookup and the DELETE", async () => {
-    await get("/needs/at/salisbury/updates/unsubscribe/?key=unsubkeypat00001");
+    await post("/needs/at/salisbury/updates/unsubscribe/?key=unsubkeypat00001", "from=page");
 
     expect(sent).toEqual([
       { sql: "SELECT * FROM foodbank_full WHERE slug = ?", params: ["salisbury"] },

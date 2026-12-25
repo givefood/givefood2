@@ -27,11 +27,9 @@ import { dbSession } from "../../lib/session";
 //    links are the only callers and they pass the two exact values.
 //
 //  * Django passes ONLY {need}, never {subscriber} (views.py:2035), so the
-//    preview's last paragraph renders "...you subscribed to them at
-//    www.givefood.org.uk on  at ." and the unsubscribe link as "?key=".
-//    Reproduced deliberately -- see the D9 note in
-//    lib/needNotificationEmail.ts. A fake subscriber would make the preview
-//    lie about the one paragraph that is per-recipient in the real mail.
+//    preview has no sign-up date and its unsubscribe link ends "?key=". A
+//    fake subscriber would make the preview lie about the one paragraph that
+//    is per-recipient in the real mail.
 //
 // One thing it does change: Django's view would raise (500) on a need with
 // no food bank, since every line of both templates dereferences
