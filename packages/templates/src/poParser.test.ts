@@ -250,22 +250,23 @@ describe("parsePoFile: multi-line strings from the real catalogues", () => {
     // 2248 since the repo link moved from givefood to givefood2 -- exactly
     // one character longer, which is the whole point of pinning a length
     // here rather than a shape. 2106 since the two Charity Commission links
-    // became OpenCharities ones: 63 + 79 characters shorter.
-    expect(ABOUT_US_MSGID.length).toBe(2106);
+    // became OpenCharities ones: 63 + 79 characters shorter. 2119 since
+    // "a UK charity" became "an independent UK charity".
+    expect(ABOUT_US_MSGID.length).toBe(2119);
     expect(ABOUT_US_MSGID.split("\n").length - 1).toBe(24);
-    expect(ABOUT_US_MSGID.startsWith("\n                <p>Give Food is a UK charity that uses data to highlight ")).toBe(true);
+    expect(ABOUT_US_MSGID.startsWith("\n                <p>Give Food is an independent UK charity that uses data to highlight ")).toBe(true);
     expect(ABOUT_US_MSGID.endsWith('<a href="mailto:mail@givefood.org.uk">mail@givefood.org.uk</a>\n                </p>\n\n            ')).toBe(
       true,
     );
 
     const welsh = cy[ABOUT_US_MSGID]!;
-    expect(welsh.length).toBe(1998); // 2141 before the OpenCharities links (142 shorter, as the msgid above), then 1 shorter when a stray space before a comma went
+    expect(welsh.length).toBe(2009); // 2141 before the OpenCharities links (142 shorter, as the msgid above), then 1 shorter when a stray space before a comma went, then 11 longer for "annibynnol"
     // The Welsh translator collapsed most of the source's whitespace, so the
     // msgstr has 3 newlines where the msgid has 24. Asserted because it is a
     // real difference between the two sides of one entry -- a parser that
     // reused the msgid's decoded value for the msgstr would pass a laxer test.
     expect(welsh.split("\n").length - 1).toBe(3);
-    expect(welsh.startsWith("\n                <p>Mae Give Food yn elusen yn y DU")).toBe(true);
+    expect(welsh.startsWith("\n                <p>Mae Give Food yn elusen annibynnol yn y DU")).toBe(true);
   });
 
   it.each(REAL)("%s has exactly one newline-bearing msgid", (_locale, catalogue) => {

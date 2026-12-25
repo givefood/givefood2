@@ -236,7 +236,7 @@ describe("publicAboutUs -- GET /about-us/", () => {
     expect(html).toContain(`<link rel="stylesheet" href="/static/css/gf.css?v=${VERSION}">`);
     expect(html).not.toContain("about_us.css");
     expect(html).toContain(
-      '<meta name="description" content="Give Food a UK charity uses data to highlight local and structural food insecurity then provides tools to help alleviate it.">',
+      '<meta name="description" content="Give Food, an independent UK charity, uses data to highlight local and structural food insecurity then provides tools to help alleviate it.">',
     );
   });
 
@@ -308,7 +308,7 @@ describe("publicAboutUs -- GET /about-us/", () => {
     expect(html).toContain("<title>Amdanom ni - Give Food</title>");
     expect(html).toContain("<h1>Amdanom ni</h1>");
     expect(html).toContain("<dd>Dosbarthiadau bwyd prawf cyntaf i fanciau bwyd</dd>");
-    expect(html).toContain("Mae Give Food yn elusen yn y DU");
+    expect(html).toContain("Mae Give Food yn elusen annibynnol yn y DU");
     // And the English it replaced is gone -- a catalogue merged in on top of
     // the source strings rather than instead of them would pass every
     // assertion above.
