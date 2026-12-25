@@ -925,32 +925,21 @@ describe("subscribe writes the subscriber", () => {
 // ===========================================================================
 
 describe("the confirmation email", () => {
-  it("carries the text body from wfbn/emails/confirm.txt, verbatim", async () => {
-    // Ported word for word from the Django template, including "Please link
-    // the button below" -- which reads as a typo for "click" (the .html
-    // sibling says "click") and is preserved rather than fixed, because a
-    // divergence in an email body is invisible to every test that only checks
-    // that mail was sent.
+  it("sends the whole plain text body", async () => {
     await subscribe("salisbury", { email: "new@example.org" });
-    const keys = expectedKeys(SALT);
 
     expect(mails()[0]?.TextBody).toBe(
-      "Please link the button below to confirm your email address and get updates from Salisbury food bank.\n\n" +
-        `${ORIGIN}/needs/at/salisbury/updates/confirm/?key=${keys.subKey}\n\n` +
-        "If you're not expecting this email then please ignore it.",
+      "Confirm your email address\n\n" +
+        `Open this link to get updates from Salisbury Foodbank:\n${ORIGIN}/needs/at/salisbury/updates/confirm/?key=${expectedKeys(SALT).subKey}\n\n` +
+        "If you're not expecting this email then please ignore it.\n",
     );
   });
 
-  it("uses the food bank's bare name, not its full_name", async () => {
-    // confirm.txt interpolates `{{ foodbank.name }}` -- so the sentence reads
-    // "updates from Caerdydd food bank", with the word "food bank" supplied by
-    // the template. Passing full_name here would produce "Banc Bwyd Caerdydd
-    // food bank". The confirmED email one describe block down uses full_name
-    // instead; the asymmetry is Django's, and this is the assertion that keeps
-    // the two from being "harmonised".
-    await subscribe("caerdydd", { email: "new@example.org" });
+  it("uses the Welsh trading name when the visitor subscribed from /cy/", async () => {
+    await post("/cy/needs/at/caerdydd/updates/subscribe/", { email: "new@example.org", "cf-turnstile-response": "a-valid-token" });
 
-    expect(mails()[0]?.TextBody).toContain("get updates from Caerdydd food bank.");
+    expect(mails()[0]?.TextBody).toContain("updates from Banc Bwyd Caerdydd:");
+    expect(mails()[0]?.HtmlBody).toContain("updates from Banc Bwyd Caerdydd.");
   });
 
   it("builds an absolute confirm link from SITE_DOMAIN with the new row's sub_key", async () => {
@@ -982,23 +971,18 @@ describe("the confirmation email", () => {
   });
 
   it("sends an HTML part that is a real HTML email, not a copy of the text part", async () => {
-    // THE NAMED REGRESSION. These two mails used to be assembled as bare <p>
-    // strings on the reasoning that emails/page.njk was not ported; it has
-    // been since, and a multipart mail whose HTML part is indistinguishable
-    // from its text part looks, in an inbox, exactly like a mail that sent no
-    // HTML at all -- which is how it was reported.
     await subscribe("salisbury", { email: "new@example.org" });
     const html = mails()[0]?.HtmlBody ?? "";
 
     expect(html).toContain("<!doctype html>");
-    // The shell: logo, footer, and the button table Django keeps for Outlook.
     expect(html).toContain("https://www.givefood.org.uk/static/img/logo_full.png");
-    expect(html).toContain("Give Food, 61 Bridge Street, Kington, HR5 3DJ");
-    expect(html).toContain('class="btn btn-primary"');
-    expect(html).toContain(`<a href="${ORIGIN}/needs/at/salisbury/updates/confirm/?key=${expectedKeys(SALT).subKey}" target="_blank">Confirm my email address</a>`);
-    // "click", where the text part says "link" -- both preserved as Django has
-    // them, which is why the text body is asserted verbatim above.
-    expect(html).toContain("Please click the button below");
+    expect(html).toContain("61 Bridge Street, Kington, HR5 3DJ");
+    expect(html).toContain("updates from Salisbury Foodbank.");
+    const link = `<a class="button" href="${ORIGIN}/needs/at/salisbury/updates/confirm/?key=${expectedKeys(SALT).subKey}"`;
+    expect(html).toContain(link);
+    expect(html.slice(html.indexOf(link))).toMatch(/^<a [^>]*>Confirm my email address<\/a>/);
+    // They are not a subscriber yet, so there is nothing to unsubscribe from.
+    expect(html).not.toContain("Unsubscribe");
   });
 
   it("posts to Postmark with the token, the subject, and the outbound stream", async () => {

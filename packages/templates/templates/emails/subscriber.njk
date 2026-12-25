@@ -1,6 +1,5 @@
 {# The shell for mail to a food bank's subscribers: the need notification and
-   the sign-up confirmed email. Admin mail and the "confirm your address"
-   email still use emails/page.njk.
+   the two sign-up emails. Admin mail uses emails/page.njk.
 
    Tables, bgcolor and inline styles because Outlook ignores most CSS and
    some Gmail accounts drop <style>. The media query only refines phones: the
@@ -52,7 +51,7 @@
                 <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0">
                   <tr>
                     <td style="border-top: 1px solid #DDDEE3; padding-top: 16px; font-size: 14px; line-height: 21px; color: #5F6270">
-                      <p style="margin: 0 0 8px">{% block signup %}{% endblock %}</p>
+                      {% block signup %}{% endblock %}
                       <p style="margin: 0">Give Food is a registered charity in England &amp; Wales, <a href="https://register-of-charities.charitycommission.gov.uk/en/charity-search/-/charity-details/5147019" style="color: #006FB3">1188192</a>. 61 Bridge Street, Kington, HR5 3DJ</p>
                     </td>
                   </tr>

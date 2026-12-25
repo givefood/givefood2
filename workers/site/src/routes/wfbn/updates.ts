@@ -24,19 +24,14 @@ import { generateSubUnsubKeys } from "../../lib/subscriberKeys";
 // actions via the :action route param, matching Django's single regex +
 // kwarg dispatch rather than three separate Hono routes.
 
-// wfbn/emails/confirm.txt / confirm.html, ported verbatim (copy and
-// links). It renders through emails/page.njk, the same shell its
-// Django original extends -- see emails/subscribe_confirm.njk. It used to
-// be assembled as bare <p> strings, on the reasoning that the shell was not
-// ported; it has been since, and a multipart mail whose HTML part looks
-// identical to its text part reads, in an inbox, exactly like a mail that
-// sent no HTML at all.
-function confirmEmailText(siteDomain: string, foodbankName: string, foodbankSlug: string, subKey: string): { text: string; confirmUrl: string } {
+// The plain text half of the "confirm your email address" email. The HTML
+// half, emails/subscribe_confirm.njk, is given the same link.
+function confirmEmailText(siteDomain: string, fullName: string, foodbankSlug: string, subKey: string): { text: string; confirmUrl: string } {
   const confirmUrl = `${siteDomain}${url("wfbn:updates", foodbankSlug, "confirm")}?key=${subKey}`;
   const text =
-    `Please link the button below to confirm your email address and get updates from ${foodbankName} food bank.\n\n` +
-    `${confirmUrl}\n\n` +
-    `If you're not expecting this email then please ignore it.`;
+    `Confirm your email address\n\n` +
+    `Open this link to get updates from ${fullName}:\n${confirmUrl}\n\n` +
+    `If you're not expecting this email then please ignore it.\n`;
   return { text, confirmUrl };
 }
 
@@ -163,8 +158,9 @@ export async function wfbnFoodbankUpdates(c: Context<AppEnv>): Promise<Response>
       if (!inserted) {
         message = "Sorry! That email address is already subscribed to that food bank.";
       } else {
-        const { text, confirmUrl } = confirmEmailText(c.env.SITE_DOMAIN, foodbank.name, foodbank.slug, subKey);
-        const html = await render("emails/subscribe_confirm.njk", { foodbank_name: foodbank.name, confirm_url: confirmUrl });
+        const fullName = fullNameLocaleAware(foodbank.name, foodbank.alt_name, locale);
+        const { text, confirmUrl } = confirmEmailText(c.env.SITE_DOMAIN, fullName, foodbank.slug, subKey);
+        const html = await render("emails/subscribe_confirm.njk", { foodbank_full_name: fullName, confirm_url: confirmUrl });
         await sendEmailShared(c, { to: emailRaw, subject: "Confirm your Give Food subscription", textBody: text, htmlBody: html });
 
         message =

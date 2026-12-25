@@ -60,4 +60,4 @@
 {% call section() %}<p style="margin: 0">{{ link("More about " + full_name, foodbank_url + "?" + utm) }}<br>{{ link("Other food banks nearby", foodbank_url + "nearby/?" + utm) }}</p>{% endcall %}
 {% endblock %}
 
-{% block signup %}You signed up for {{ full_name }} updates{% if subscriber_created_date %} on {{ subscriber_created_date }}{% endif %}. <a href="https://www.givefood.org.uk/needs/at/{{ foodbank_slug }}/updates/unsubscribe/?key={{ unsub_key }}" style="color: #006FB3">Unsubscribe</a>{% endblock %}
+{% block signup %}<p style="margin: 0 0 8px">You signed up for {{ full_name }} updates{% if subscriber_created_date %} on {{ subscriber_created_date }}{% endif %}. <a href="https://www.givefood.org.uk/needs/at/{{ foodbank_slug }}/updates/unsubscribe/?key={{ unsub_key }}" style="color: #006FB3">Unsubscribe</a></p>{% endblock %}

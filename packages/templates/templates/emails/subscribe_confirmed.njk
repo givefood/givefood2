@@ -16,4 +16,4 @@
 {% call section() %}{% if has_donation_points %}{{ shop_app_panel() }}{% else %}{{ alerts_app_panel() }}{% endif %}{% endcall %}
 {% endblock %}
 
-{% block signup %}You signed up for {{ foodbank_full_name }} updates. <a href="{{ unsubscribe_url }}" style="color: #006FB3">Unsubscribe</a>{% endblock %}
+{% block signup %}<p style="margin: 0 0 8px">You signed up for {{ foodbank_full_name }} updates. <a href="{{ unsubscribe_url }}" style="color: #006FB3">Unsubscribe</a></p>{% endblock %}
