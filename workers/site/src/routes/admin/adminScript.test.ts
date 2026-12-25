@@ -137,3 +137,52 @@ describe("the company auto-select, against the form's own options", () => {
     expect(options[0]).toBe("");
   });
 });
+
+// address_cleanup() runs on every address the Lookup buttons copy from
+// Google, whose formatted_address shortens street words. What it misses is
+// saved and published: 193 stored addresses had to be corrected by hand in
+// December 2026.
+describe("the shipped address clean-up", () => {
+  const document = { querySelector: () => null, querySelectorAll: () => [], createElement: () => ({}) };
+  const cleanup = new Function(
+    "document", "gmap_geocode_key", "gmap_places_key", "gmap_static_key",
+    `${ADMIN_JS}\nreturn address_cleanup;`,
+  )(document, "", "", "") as (address: string) => string;
+
+  it.each([
+    ["Blackmore Cres", "Blackmore Crescent"],
+    ["Longacres Wy.", "Longacres Way"],
+    ["22 High St", "22 High Street"],
+    ["22 High St North", "22 High Street North"],
+    ["22 N St East", "22 North Street East"],
+    ["15 Putney Rd W", "15 Putney Road West"],
+    ["51 Whitworth St W", "51 Whitworth Street West"],
+    ["Stock Way N", "Stock Way North"],
+    ["91-95 E Main St", "91-95 East Main Street"],
+    ["Great N Rd", "Great North Road"],
+    ["Wakefield Rd Unit 2a", "Wakefield Road Unit 2a"],
+    ["1 St James Sq", "1 St James Square"],
+    ["75 St Peter's Cl", "75 St Peter's Close"],
+    ["Brome Ind Est", "Brome Industrial Estate"],
+  ])("writes %s as %s", (short, full) => {
+    expect(cleanup(`${short}\nWoking GU21 5NZ\nUK`)).toBe(`${full}\nWoking GU21 5NZ\nUK`);
+  });
+
+  it.each([
+    "St Mary's Church",
+    "Port St Mary",
+    "Bury St Edmunds",
+    "Dr Gray's Hospital",
+    "E Block Offices",
+    "Unit E",
+    "Units M & N",
+    "London N1 9AG",
+    "London E Finchley N2",
+  ])("leaves %s alone", (line) => {
+    expect(cleanup(`${line}\nUK`)).toBe(`${line}\nUK`);
+  });
+
+  it("corrects every line, not only the first", () => {
+    expect(cleanup("Mill Rd\nStation Rd\nWoking GU21 5NZ\nUK")).toBe("Mill Road\nStation Road\nWoking GU21 5NZ\nUK");
+  });
+});

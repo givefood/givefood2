@@ -36,23 +36,30 @@ function slugify(str) {
     return str;
 }
 
+const STREET_WORDS = {
+    Rd: "Road", Ave: "Avenue", Ln: "Lane", Cres: "Crescent", Gdns: "Gardens",
+    Grn: "Green", Pkwy: "Parkway", Wy: "Way"
+};
+
+const LINE_END_WORDS = {
+    ...STREET_WORDS,
+    St: "Street", Cl: "Close", Ct: "Court", Dr: "Drive", Pl: "Place",
+    Sq: "Square", Ter: "Terrace", Cir: "Circle", Pk: "Park", Est: "Estate"
+};
+
+const COMPASS_WORDS = { N: "North", S: "South", E: "East", W: "West" };
+
 function address_cleanup(str) {
-    const abbreviations = {
-        "Rd\n": "Road\n",
-        "St\n": "Street\n",
-        "Ln\n": "Lane\n",
-        "Cl\n": "Close\n",
-        "Ave\n": "Avenue\n",
-        "Ct\n": "Court\n",
-        "Dr\n": "Drive\n",
-        "Pl\n": "Place\n"
-    };
+    const streets = Object.keys(STREET_WORDS).join("|");
+    const lineEnds = Object.keys(LINE_END_WORDS).join("|");
+    const fullWords = Object.values(LINE_END_WORDS).join("|");
 
-    Object.entries(abbreviations).forEach(([abbr, full]) => {
-        str = str.replace(abbr, full);
-    });
-
-    return str;
+    return str
+        .replace(/\bInd (?=Est(?:ate)?\b)/g, "Industrial ")
+        .replace(new RegExp(`(\\S )(${streets})\\b\\.?(?!['’])`, "g"), (_, before, word) => before + STREET_WORDS[word])
+        .replace(new RegExp(`(\\S )(${lineEnds})\\b\\.?(?= (?:[NSEW]|North|South|East|West)$|$)`, "gm"), (_, before, word) => before + LINE_END_WORDS[word])
+        .replace(new RegExp(`\\b(${fullWords}) ([NSEW])$`, "gm"), (_, street, point) => `${street} ${COMPASS_WORDS[point]}`)
+        .replace(/^((?:\d\S* )?(?:Great )?)([NSEW])(?= (?!Block\b)[A-Z][a-z])/gm, (_, before, point) => before + COMPASS_WORDS[point]);
 }
 
 const DOM = {
