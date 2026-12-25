@@ -1132,7 +1132,7 @@ describe("handleNotifyNeedEmail -- the rendered bodies", () => {
     expect(h.posts[0]!.body.HtmlBody).toContain("See all 3 on a map");
     // West Norfolk, none.
     expect(h.posts[1]!.body.TextBody).not.toContain("donationpoints/");
-    expect(h.posts[1]!.body.TextBody).toContain("We don't know of any shops collecting for West Norfolk Foodbank.");
+    expect(h.posts[1]!.body.TextBody).toContain("\nWhere to donate:\n");
     expect(h.posts[1]!.body.HtmlBody).not.toContain("donationpoints/");
     expect(h.posts[1]!.body.HtmlBody).toContain("See how to donate");
   });

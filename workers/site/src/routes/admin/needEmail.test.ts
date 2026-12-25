@@ -663,7 +663,7 @@ describe("the text body", () => {
 
     const { body } = await request(previewUrl());
 
-    expect(body).toContain("needs 3 items\n\nNEW SINCE 2 JANUARY\n- Tinned Fruit\n\nSTILL NEEDED\n- Tinned Meat\n- UHT Milk\n\nFind where");
+    expect(body).toContain("needs 3 items\n\nNEW\n- Tinned Fruit\n\nSTILL NEEDED\n- Tinned Meat\n- UHT Milk\n\nFind where");
   });
 
   // This route passes subscriber = null: a made-up subscriber would make the
@@ -729,7 +729,7 @@ describe("the text body", () => {
 
     expect(body).not.toContain("donationpoints/");
     expect(body).toContain(
-      "We don't know of any shops collecting for Salisbury Foodbank. Contact them before you take anything along.\n" +
+      "Where to donate:\n" +
         "1 High Street\nSP1 1AA\n01632 960001\ninfo@example.org\n",
     );
     expect(body).toContain("Get alerts on your phone with our free app:");
@@ -926,7 +926,6 @@ describe("the HTML body", () => {
     const body = await html();
     const items = [...body.matchAll(/<li[^>]*>(.*?)<\/li>/g)].map((match) => match[1]!.replace(/<[^>]+>/g, ""));
 
-    expect(body).toContain("4 are new since 2 January.");
     expect(items).toEqual(["Soap NEW", "Beans NEW", "Coffee NEW", "Sugar NEW", "Tea", "Rice"]);
   });
 

@@ -51,14 +51,10 @@ export interface NeedEmailContext {
   foodbank_slug: string;
   /** "Salisbury Foodbank needs 12 items". */
   headline: string;
-  /** "3 are new since 2 December.", or empty when there is nothing to say. */
-  change_line: string;
   /** Items to tag as new. Only filled when some of the list is new and some is not. */
   new_items: string[];
   /** Every other item, in the food bank's own order. */
   other_items: string[];
-  /** "2 December", the heading above new_items in the plain text. */
-  previous_date: string;
   /** The line inboxes show after the subject. */
   preheader: string;
   /** "Baked Beans, Pasta and 3 more", or empty. */
@@ -86,7 +82,7 @@ const MAX_ARTICLES = 3;
 const MAX_COMPANIES = 4;
 const MAX_EXCESS = 8;
 const MAX_PREHEADER_ITEMS = 6;
-// Past this the previous list is too old for "new since" to mean much.
+// Past this the previous list is too old for "new" to mean much.
 const MAX_COMPARISON_DAYS = 183;
 // Above this share of new items, tagging each one marks nearly the whole list.
 const MOSTLY_NEW = 2 / 3;
@@ -117,19 +113,15 @@ function capped(items: string[], max: number): string {
 }
 
 interface ListChange {
-  change_line: string;
   new_items: string[];
   other_items: string[];
-  previous_date: string;
   preheader: string;
 }
 
 function describeChange(items: string[], need: FoodbankChangeRow, previous: PreviousNeedRow | null): ListChange {
   const plain: ListChange = {
-    change_line: "",
     new_items: [],
     other_items: items,
-    previous_date: "",
     preheader: capped(items, MAX_PREHEADER_ITEMS),
   };
   if (!previous || previous.change_text.trim() in SENTINEL_HEADLINES) return plain;
@@ -139,15 +131,11 @@ function describeChange(items: string[], need: FoodbankChangeRow, previous: Prev
   const fresh = newItems(items, listItems(previous.change_text));
   if (fresh.length === 0) return plain;
 
-  const since = formatDay(previous.created);
   const preheader = `New: ${capped(fresh, MAX_PREHEADER_ITEMS)}`;
-  if (fresh.length === items.length) return { ...plain, preheader, change_line: `It's a whole new list since ${since}.` };
-  if (fresh.length > items.length * MOSTLY_NEW) return { ...plain, preheader, change_line: `Nearly everything is new since ${since}.` };
+  if (fresh.length > items.length * MOSTLY_NEW) return { ...plain, preheader };
   return {
-    change_line: `${fresh.length} ${fresh.length === 1 ? "is" : "are"} new since ${since}.`,
     new_items: fresh,
     other_items: items.filter((item) => !fresh.includes(item)),
-    previous_date: since,
     preheader,
   };
 }

@@ -6,9 +6,8 @@
    which would put "Tea &amp; Coffee" in a plain text body. #}{% autoescape false -%}
 {% set foodbank_url = "https://www.givefood.org.uk/needs/at/" + foodbank_slug + "/" -%}
 {{ headline }}
-{% if change_line and not new_items.length %}{{ change_line }}
-{% endif %}{% if new_items.length %}
-NEW SINCE {{ previous_date|upper }}
+{% if new_items.length %}
+NEW
 {% for item in new_items %}- {{ item }}
 {% endfor %}
 STILL NEEDED
@@ -21,7 +20,7 @@ Not needed right now: {{ excess_text }}
 Find where to donate:
 {{ foodbank_url }}donationpoints/
 {% else %}
-We don't know of any shops collecting for {{ full_name }}. Contact them before you take anything along.
+Where to donate:
 {% for line in contact.address_lines %}{{ line }}
 {% endfor %}{% if contact.phone %}{{ contact.phone }}
 {% endif %}{{ contact.email }}

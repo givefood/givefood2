@@ -548,7 +548,7 @@ describe("buildNeedEmailContext -- the list", () => {
 
     const context = await buildNeedEmailContext(session, needRow({ change_text: changeText }), null);
 
-    expect(context).toMatchObject({ headline, change_line: "", new_items: [], other_items: [], preheader: "" });
+    expect(context).toMatchObject({ headline, new_items: [], other_items: [], preheader: "" });
   });
 
   it("caps what is not needed at eight items", async () => {
@@ -572,26 +572,17 @@ describe("buildNeedEmailContext -- what is new", () => {
     seedPrevious("Tinned Fruit\nLong-Life Milk\nSoap", LAST_WEEK);
 
     expect(await buildNeedEmailContext(session, needRow(), null)).toMatchObject({
-      change_line: "1 is new since 29 August.",
       new_items: ["Tinned Meat"],
       other_items: ["UHT Milk", "Tinned Fruit"],
-      previous_date: "29 August",
       preheader: "New: Tinned Meat",
     });
   });
 
-  it("says are for more than one", async () => {
-    seedPrevious("Tinned Fruit", LAST_WEEK);
-
-    expect((await buildNeedEmailContext(session, needRow(), null))?.change_line).toBe("2 are new since 29 August.");
-  });
-
   // Tagging every item, or nearly every item, says nothing.
-  it("says so instead of separating them when the whole list is new", async () => {
+  it("does not separate them when the whole list is new", async () => {
     seedPrevious("Soap", LAST_WEEK);
 
     expect(await buildNeedEmailContext(session, needRow(), null)).toMatchObject({
-      change_line: "It's a whole new list since 29 August.",
       new_items: [],
       other_items: ["Tinned Meat", "UHT Milk", "Tinned Fruit"],
       preheader: "New: Tinned Meat, UHT Milk, Tinned Fruit",
@@ -602,49 +593,40 @@ describe("buildNeedEmailContext -- what is new", () => {
     seedPrevious("Rice", LAST_WEEK);
 
     expect(await buildNeedEmailContext(session, needRow({ change_text: "Rice\nTea\nSoap\nSugar" }), null)).toMatchObject({
-      change_line: "Nearly everything is new since 29 August.",
       new_items: [],
       other_items: ["Rice", "Tea", "Soap", "Sugar"],
+      preheader: "New: Tea, Soap, Sugar",
     });
   });
 
-  // Jason, 25 December 2026: these emails go straight from the headline to
-  // the list, with no "the same list as" line.
   it.each([
     ["the same", "Tinned Meat\nUHT Milk\nTinned Fruit"],
     ["shorter", "Tinned Meat\nUHT Milk\nTinned Fruit\nPasta Sauce"],
-  ])("says nothing when the list is %s", async (_label, previous) => {
+  ])("marks nothing as new when the list is %s", async (_label, previous) => {
     seedPrevious(previous, LAST_WEEK);
 
     expect(await buildNeedEmailContext(session, needRow(), null)).toMatchObject({
-      change_line: "",
       new_items: [],
       other_items: ["Tinned Meat", "UHT Milk", "Tinned Fruit"],
       preheader: "Tinned Meat, UHT Milk, Tinned Fruit",
     });
   });
 
-  it("says nothing when there is no list to compare with", async () => {
-    expect((await buildNeedEmailContext(session, needRow(), null))?.change_line).toBe("");
+  const preheader = async () => (await buildNeedEmailContext(session, needRow(), null))?.preheader;
+
+  it("marks nothing as new when there is no list to compare with", async () => {
+    expect(await preheader()).toBe("Tinned Meat, UHT Milk, Tinned Fruit");
 
     seedPrevious("Unknown", LAST_WEEK);
-    expect((await buildNeedEmailContext(session, needRow(), null))?.change_line).toBe("");
+    expect(await preheader()).toBe("Tinned Meat, UHT Milk, Tinned Fruit");
   });
 
-  it("says nothing when the previous list is more than six months old", async () => {
+  it("marks nothing as new when the previous list is more than six months old", async () => {
     seedPrevious("Soap", "2026-03-01 10:00:00.000000");
-    expect((await buildNeedEmailContext(session, needRow(), null))?.change_line).toBe("");
+    expect(await preheader()).toBe("Tinned Meat, UHT Milk, Tinned Fruit");
 
     seedPrevious("Soap", "2026-03-10 10:00:00.000000");
-    expect((await buildNeedEmailContext(session, needRow(), null))?.change_line).toBe("It's a whole new list since 10 March.");
-  });
-
-  it("gives the year when the previous list is from another one", async () => {
-    seedPrevious("Soap", "2025-12-20 10:00:00.000000");
-
-    const context = await buildNeedEmailContext(session, needRow({ created: "2026-01-05 10:00:00.000000" }), null);
-
-    expect(context?.change_line).toBe("It's a whole new list since 20 December 2025.");
+    expect(await preheader()).toBe("New: Tinned Meat, UHT Milk, Tinned Fruit");
   });
 
   // Each of these would give an "is new" that is wrong for this food bank.
@@ -656,7 +638,7 @@ describe("buildNeedEmailContext -- what is new", () => {
     seedPrevious("Soap", "2026-09-01 10:00:00.000000", { published: 0 });
     seedPrevious("Soap", "2026-09-02 10:00:00.000000", { foodbankId: WEST_NORFOLK });
 
-    expect(await buildNeedEmailContext(session, needRow(), null)).toMatchObject({ change_line: "1 is new since 29 August.", new_items: ["UHT Milk"] });
+    expect(await buildNeedEmailContext(session, needRow(), null)).toMatchObject({ new_items: ["UHT Milk"] });
   });
 
   it("caps the inbox preview line at six items", async () => {
@@ -754,6 +736,13 @@ describe("buildNeedEmailContext -- the articles block", () => {
         published_date: "8 August",
       },
     ]);
+  });
+
+  it("gives the year for an article from another one", async () => {
+    vi.setSystemTime(new Date("2026-01-05T10:00:00Z"));
+    seedArticle({ id: 1, foodbankId: SALISBURY, publishedDate: "2025-12-20 10:00:00.000000", title: "Carols", url: "https://example.org/carols" });
+
+    expect((await buildNeedEmailContext(session, needRow(), null))?.articles[0]?.published_date).toBe("20 December 2025");
   });
 
   // Ids are `(i * 7) % 12`, a permutation, so insertion order, id order and
