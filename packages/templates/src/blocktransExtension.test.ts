@@ -505,25 +505,25 @@ describe("real templates against the real Welsh catalogue", () => {
     // catalogues with a newline in the key, and the one most likely to stop
     // matching if msgid extraction ever grew a trim() -- at which point the
     // Welsh, Irish and Gaelic About pages would quietly revert to English.
-    const block = blocktransBlockContaining("public/about_us.njk", "Give Food is a UK charity");
+    const block = blocktransBlockContaining("public/about_us.njk", "Give Food is an independent UK charity");
     const msgid = msgidFor(block);
 
-    expect(msgid.startsWith("\n                <p>Give Food is a UK charity")).toBe(true);
+    expect(msgid.startsWith("\n                <p>Give Food is an independent UK charity")).toBe(true);
     expect(msgid.endsWith("</p>\n\n            ")).toBe(true);
     expect(Object.keys(CY)).toContain(msgid);
 
     const rendered = render(block, { _i18nCatalogue: CY });
     expect(rendered).toBe(CY[msgid]);
-    expect(rendered).toContain("Mae Give Food yn elusen yn y DU");
-    expect(rendered).not.toContain("Give Food is a UK charity");
+    expect(rendered).toContain("Mae Give Food yn elusen annibynnol yn y DU");
+    expect(rendered).not.toContain("Give Food is an independent UK charity");
   });
 
   it("falls back to the English source text when the locale has no entry", () => {
     // The three catalogues do not cover identical sets of strings, and `en`
     // has no catalogue at all, so the fallback carries most of the site. A
     // 2.2KB block that vanished on a miss would be a blank About page.
-    const block = blocktransBlockContaining("public/about_us.njk", "Give Food is a UK charity");
-    expect(render(block, { _i18nCatalogue: {} })).toContain("Give Food is a UK charity");
+    const block = blocktransBlockContaining("public/about_us.njk", "Give Food is an independent UK charity");
+    expect(render(block, { _i18nCatalogue: {} })).toContain("Give Food is an independent UK charity");
   });
 });
 
