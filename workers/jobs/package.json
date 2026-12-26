@@ -12,6 +12,7 @@
     "@cloudflare/puppeteer": "^3.0.0",
     "@givefood/ai": "workspace:*",
     "@givefood/db": "workspace:*",
+    "@givefood/geo": "workspace:*",
     "@givefood/models": "workspace:*",
     "@givefood/serialise": "workspace:*",
     "@givefood/templates": "workspace:*",
