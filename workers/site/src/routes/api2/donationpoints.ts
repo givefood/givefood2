@@ -83,8 +83,7 @@ function parseQueryLatLng(latLng: string): [number, number] {
   return [lat, lng];
 }
 
-// /donationpoints/?format=csv: the GeoJSON features' properties and their
-// point. New columns go at the end, see lib/apiCsv.ts.
+// /donationpoints/?format=csv: the same fields as its JSON. New columns go at the end, see lib/apiCsv.ts.
 export const DONATIONPOINTS_CSV_COLUMNS: CsvColumns = [
   "name",
   "slug",
@@ -105,12 +104,14 @@ export const DONATIONPOINTS_CSV_COLUMNS: CsvColumns = [
 
 // --- donationpoints (GET /donationpoints/) ---------------------------------
 // format defaults to "geojson" here (unlike every other gfapi2 endpoint,
-// which defaults to "json"). The only other one is "csv", which Django never
-// had; the rest are a bare 400 -- the view hard-fails before ApiResponse's
-// own (wider) ALLOWED_FORMATS table for this objName is ever reached.
+// which defaults to "json"), and has to stay that way for existing users. It
+// was Django's only format; the others were added in December 2026. They are
+// flat, with the GeoJSON properties' names, so that every format of this list
+// has the same fields: it also holds delivery addresses, which have no id or
+// other fields to fill /donationpoints/search/'s nested shape with.
 api2DonationpointsApp.get("/donationpoints/", async (c) => {
   const format = c.req.query("format") ?? "geojson";
-  if (format !== "geojson" && format !== "csv") {
+  if (!["geojson", "json", "xml", "yaml", "csv"].includes(format)) {
     return new Response("", { status: 400 });
   }
 
@@ -183,10 +184,12 @@ api2DonationpointsApp.get("/donationpoints/", async (c) => {
     });
   }
 
-  if (format === "csv") {
-    // `web` is false when there is no website; an empty cell says that better.
-    const rows = places.map(({ latLng, properties }) => ({ ...properties, web: properties.web || null, lat_lng: latLng }));
-    return apiCsvResponse(rows, DONATIONPOINTS_CSV_COLUMNS, "donationpoints", SECONDS_IN_WEEK);
+  if (format !== "geojson") {
+    // Without a website, `web` is null here. The GeoJSON's `false` is Django's.
+    const items = places.map(({ latLng, properties }) => ({ ...properties, web: properties.web || null, lat_lng: latLng }));
+    if (format === "csv") return apiCsvResponse(items, DONATIONPOINTS_CSV_COLUMNS, "donationpoints", SECONDS_IN_WEEK);
+    // <donationpoint>, not the <None> of frozen bug B1: no one relies on it here.
+    return apiResponse(items, "donationpoints", format, SECONDS_IN_WEEK, "donationpoint");
   }
 
   const features = places.map(({ latLng, properties }) => {

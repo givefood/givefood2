@@ -1,4 +1,4 @@
-import { formatJson, formatXml, formatYaml, type SerialisableValue } from "@givefood/serialise";
+import { formatJson, formatXml, formatYaml, xmlItemName, type SerialisableValue } from "@givefood/serialise";
 
 // Port of gfapi2/func.py's ApiResponse() + its ALLOWED_FORMATS table,
 // read verbatim from source. json/geojson both render through the same
@@ -56,6 +56,9 @@ export function apiResponse(
   objName: keyof typeof ALLOWED_FORMATS,
   format: string,
   maxAgeSeconds: number,
+  // The XML element name of each item of a top-level list, for a list whose
+  // name isn't in xml.ts's table.
+  xmlItem?: string,
 ): Response {
   const allowed = ALLOWED_FORMATS[objName] as string[]; // objName's type guarantees a hit; noUncheckedIndexedAccess doesn't know that
   if (!allowed.includes(format)) {
@@ -72,7 +75,8 @@ export function apiResponse(
     // `foodbank` detail endpoint passes an object, a list endpoint passes
     // response_list (a bare array) straight through, matching the Python
     // source exactly either way (see formatXml's own header comment).
-    body = formatXml(objName, data as SerialisableValue[] | { [key: string]: SerialisableValue });
+    const itemName = xmlItem === undefined ? undefined : (key: string) => (key === objName ? xmlItem : xmlItemName(key));
+    body = formatXml(objName, data as SerialisableValue[] | { [key: string]: SerialisableValue }, itemName);
     contentType = "text/xml";
   } else {
     body = formatYaml(data as SerialisableValue[] | { [key: string]: SerialisableValue });
