@@ -3,6 +3,7 @@ import { getNeedByUuid, getPublishedNeeds, toDashedUuid, type NeedWithFoodbankSl
 import type { SerialisableValue } from "@givefood/serialise";
 import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
+import { apiCsvResponse, type CsvColumns } from "../../lib/apiCsv";
 import { apiResponse, SECONDS_IN_DAY, SECONDS_IN_HOUR } from "../../lib/apiResponse";
 import { foodbankFullName } from "../../lib/foodbankFullName";
 
@@ -53,6 +54,21 @@ function needToResponseDict(need: NeedWithFoodbankSlugRow): SerialisableValue {
   };
 }
 
+// /needs/?format=csv. `needs` and `excess` stay one cell each, with a line
+// break between items. New columns go at the end, see lib/apiCsv.ts.
+export const NEEDS_CSV_COLUMNS: CsvColumns = [
+  "id",
+  "found",
+  "foodbank.name",
+  "foodbank.full_name",
+  "foodbank.slug",
+  "foodbank.urls.self",
+  "foodbank.urls.html",
+  "needs",
+  "excess",
+  "self",
+];
+
 // --- needs (GET /needs/) -------------------------------------------------
 // Hardcoded limit=100, no querystring override (unlike gfapi1's api_needs).
 api2NeedsApp.get("/needs/", async (c) => {
@@ -61,6 +77,7 @@ api2NeedsApp.get("/needs/", async (c) => {
 
   const needs = await getPublishedNeeds(session, 100);
   const responseList = needs.map(needToResponseDict);
+  if (format === "csv") return apiCsvResponse(responseList, NEEDS_CSV_COLUMNS, "needs", SECONDS_IN_HOUR);
 
   return apiResponse(responseList, "needs", format, SECONDS_IN_HOUR);
 });

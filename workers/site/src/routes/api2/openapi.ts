@@ -128,14 +128,18 @@ const cacheHeader = (maxAge: number): Schema => ({
 
 const XML_NOTE =
   "The same data as the JSON response, as XML. A list is wrapped in a plural element, with one singular element per item (for example <needs><need>...</need></needs>), except that donation point items are named <None>. Null values and empty strings are both empty elements. Date-times have six fractional digits, or none when the microseconds are zero.";
+const CSV_NOTE =
+  "The same data as CSV, in UTF-8, with a header row and one row per item. Nested fields are joined with an underscore, so `politics.mp_party` is the column `politics_mp_party`. `lat_lng` is split into `latitude` and `longitude`. Date-times are to the second, with a space separator (2026-11-28 15:19:16). Null values are empty cells. Cells can contain line breaks, for example in addresses and lists of needs. New columns are added at the end.";
 const YAML_NOTE =
   "The same data as the JSON response, as YAML. Keys are sorted alphabetically, and date-times use a space separator and six fractional digits, or none when the microseconds are zero (2026-11-28 15:19:16.847000).";
 
-function ok(description: string, json: Schema, maxAge: number, alsoXmlYaml = true): Schema {
+type TextFormat = "xml" | "yaml" | "csv";
+const TEXT_FORMAT_NOTES: Record<TextFormat, string> = { xml: XML_NOTE, yaml: YAML_NOTE, csv: CSV_NOTE };
+
+function ok(description: string, json: Schema, maxAge: number, textFormats: TextFormat[] = ["xml", "yaml"]): Schema {
   const content: Record<string, Schema> = { "application/json": { schema: json } };
-  if (alsoXmlYaml) {
-    content["text/xml"] = { schema: { type: "string", description: XML_NOTE } };
-    content["text/yaml"] = { schema: { type: "string", description: YAML_NOTE } };
+  for (const format of textFormats) {
+    content[`text/${format}`] = { schema: { type: "string", description: TEXT_FORMAT_NOTES[format] } };
   }
   return {
     description,
@@ -264,7 +268,7 @@ export const API2_OPENAPI = {
     description: [
       "Give Food maintains the largest public database of UK food banks and the items they are asking to have donated. This API gives read-only access to it over HTTPS.",
       "",
-      "No key or sign-up is needed. Every endpoint answers GET, and all but /donationpoints/ take a `format` query parameter of `json` (the default), `xml` or `yaml`, plus `geojson` where noted. /donationpoints/ is GeoJSON only. Paths end with a slash, as written here; without it the response is a 301 redirect to the slashed path.",
+      "No key or sign-up is needed. Every endpoint answers GET, and all but /donationpoints/ take a `format` query parameter of `json` (the default), `xml` or `yaml`, plus `geojson` and `csv` where noted. /donationpoints/ is GeoJSON (the default) or CSV only. Paths end with a slash, as written here; without it the response is a 301 redirect to the slashed path.",
       "",
       "Every path is also served without the version, under https://www.givefood.org.uk/api/ (for example /api/foodbanks/). The `self` URLs in responses, and `json` in GeoJSON, always point at the /api/2/ form, whichever prefix served the request. The `html` and `url` URLs are Give Food web pages, not API URLs.",
       "",
@@ -299,13 +303,14 @@ export const API2_OPENAPI = {
         tags: ["Food banks"],
         summary: "List all food banks",
         description:
-          "Every food bank, in no particular order. With `format=geojson`, a FeatureCollection with one Point per food bank instead.",
-        parameters: [formatParam(["json", "xml", "yaml", "geojson"], "json", FORMAT_DESCRIPTION)],
+          "Every food bank, in no particular order. With `format=geojson`, a FeatureCollection with one Point per food bank instead. With `format=csv`, one row per food bank, with nested fields as columns such as `politics_mp_party`, and `lat_lng` split into `latitude` and `longitude`.",
+        parameters: [formatParam(["json", "xml", "yaml", "geojson", "csv"], "json", FORMAT_DESCRIPTION)],
         responses: {
           "200": ok(
             "All food banks.",
             { oneOf: [arrayOf(ref("Foodbank")), ref("FoodbanksFeatureCollection")] },
             SECONDS_IN_HOUR,
+            ["xml", "yaml", "csv"],
           ),
           "400": BAD_REQUEST,
         },
@@ -380,13 +385,14 @@ export const API2_OPENAPI = {
         tags: ["Locations"],
         summary: "List all food bank locations",
         description:
-          "Every location of every food bank. Food banks' main addresses are not included: see /foodbanks/ for those. With `format=geojson`, a FeatureCollection with one Point per location instead.",
-        parameters: [formatParam(["json", "xml", "yaml", "geojson"], "json", FORMAT_DESCRIPTION)],
+          "Every location of every food bank. Food banks' main addresses are not included: see /foodbanks/ for those. With `format=geojson`, a FeatureCollection with one Point per location instead. With `format=csv`, one row per location; its `foodbank_slug` column matches `slug` in the /foodbanks/ CSV.",
+        parameters: [formatParam(["json", "xml", "yaml", "geojson", "csv"], "json", FORMAT_DESCRIPTION)],
         responses: {
           "200": ok(
             "All locations of food banks.",
             { oneOf: [arrayOf(ref("Location")), ref("LocationsFeatureCollection")] },
             SECONDS_IN_MONTH,
+            ["xml", "yaml", "csv"],
           ),
           "400": BAD_REQUEST,
         },
@@ -435,10 +441,10 @@ export const API2_OPENAPI = {
         tags: ["Donation points"],
         summary: "List all donation points",
         description:
-          "Every donation point as GeoJSON, followed by one feature for each food bank that has a separate delivery address for donations. For a delivery address only the Point is at the delivery address; the other properties are the food bank's own. Only GeoJSON is available: it is the default here, and any other `format` returns 400.",
-        parameters: [formatParam(["geojson"], "geojson", "Response format. Only `geojson` is accepted; any other value returns an empty 400.")],
+          "Every donation point as GeoJSON, followed by one feature for each food bank that has a separate delivery address for donations. For a delivery address only the Point is at the delivery address; the other properties are the food bank's own. GeoJSON is the default here. With `format=csv`, one row for each of the same features, with their properties, `latitude` and `longitude` as columns; `foodbank_slug` matches `slug` in the /foodbanks/ CSV.",
+        parameters: [formatParam(["geojson", "csv"], "geojson", FORMAT_DESCRIPTION)],
         responses: {
-          "200": ok("All donation points.", ref("DonationPointsFeatureCollection"), SECONDS_IN_WEEK, false),
+          "200": ok("All donation points.", ref("DonationPointsFeatureCollection"), SECONDS_IN_WEEK, ["csv"]),
           "400": BAD_REQUEST,
         },
       },
@@ -468,10 +474,10 @@ export const API2_OPENAPI = {
         tags: ["Needs", "Excess"],
         summary: "List the latest needs",
         description:
-          "The 100 published needs Give Food found most recently, across all food banks, ordered by `found`, newest first. Publishing does not move a need: one found days ago and published today is placed by when it was found.",
-        parameters: [formatParam(["json", "xml", "yaml"], "json", FORMAT_DESCRIPTION)],
+          "The 100 published needs Give Food found most recently, across all food banks, ordered by `found`, newest first. Publishing does not move a need: one found days ago and published today is placed by when it was found. With `format=csv`, one row per need, with the items in `needs` and `excess` on separate lines of one cell.",
+        parameters: [formatParam(["json", "xml", "yaml", "csv"], "json", FORMAT_DESCRIPTION)],
         responses: {
-          "200": ok("The latest needs, newest `found` first.", arrayOf(ref("Need")), SECONDS_IN_HOUR),
+          "200": ok("The latest needs, newest `found` first.", arrayOf(ref("Need")), SECONDS_IN_HOUR, ["xml", "yaml", "csv"]),
           "400": BAD_REQUEST,
         },
       },
@@ -498,10 +504,10 @@ export const API2_OPENAPI = {
         operationId: "listConstituencies",
         tags: ["Constituencies"],
         summary: "List all parliamentary constituencies",
-        description: "Every UK parliamentary constituency, in no particular order.",
-        parameters: [formatParam(["json", "xml", "yaml"], "json", FORMAT_DESCRIPTION)],
+        description: "Every UK parliamentary constituency, in no particular order. With `format=csv`, one row per constituency.",
+        parameters: [formatParam(["json", "xml", "yaml", "csv"], "json", FORMAT_DESCRIPTION)],
         responses: {
-          "200": ok("All parliamentary constituencies.", arrayOf(ref("ConstituencySummary")), SECONDS_IN_DAY),
+          "200": ok("All parliamentary constituencies.", arrayOf(ref("ConstituencySummary")), SECONDS_IN_DAY, ["xml", "yaml", "csv"]),
           "400": BAD_REQUEST,
         },
       },

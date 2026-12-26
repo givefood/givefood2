@@ -12,6 +12,7 @@ import { round2, type SerialisableValue } from "@givefood/serialise";
 import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
 import { geocode } from "../../lib/geocode";
+import { apiCsvResponse, type CsvColumns } from "../../lib/apiCsv";
 import { apiResponse, SECONDS_IN_DAY, SECONDS_IN_HOUR } from "../../lib/apiResponse";
 import { API_BANK_HOLIDAY_WINDOW_DAYS, upcomingBankHolidays } from "../../lib/openingHours";
 import { donationPointCompany } from "../../lib/donationPointCompany";
@@ -75,6 +76,39 @@ function charityDetailsUrl(foodbank: {
   return `${SITE_DOMAIN}/needs/at/${foodbank.slug}/charity/`;
 }
 
+// /foodbanks/?format=csv. `closed` is left out: it is deprecated and always
+// false. New columns go at the end, see lib/apiCsv.ts.
+export const FOODBANKS_CSV_COLUMNS: CsvColumns = [
+  "id",
+  "name",
+  "full_name",
+  "alt_name",
+  "slug",
+  "phone",
+  "secondary_phone",
+  "email",
+  "address",
+  "postcode",
+  "country",
+  "lat_lng",
+  "network",
+  "created",
+  "urls.self",
+  "urls.html",
+  "urls.homepage",
+  "urls.shopping_list",
+  "charity.registration_id",
+  "charity.register_url",
+  "politics.parliamentary_constituency",
+  "politics.mp",
+  "politics.mp_party",
+  "politics.mp_parl_id",
+  "politics.ward",
+  "politics.district",
+  "politics.urls.self",
+  "politics.urls.html",
+];
+
 // --- foodbanks (GET /foodbanks/) ------------------------------------------
 api2FoodbanksApp.get("/foodbanks/", async (c) => {
   const format = c.req.query("format") ?? "json";
@@ -127,6 +161,7 @@ api2FoodbanksApp.get("/foodbanks/", async (c) => {
         },
       },
     }));
+    if (format === "csv") return apiCsvResponse(responseData, FOODBANKS_CSV_COLUMNS, "foodbanks", SECONDS_IN_HOUR);
   } else {
     const features = foodbanks.map((foodbank) => {
       const [lat, lng] = parseLatLng(foodbank.lat_lng);

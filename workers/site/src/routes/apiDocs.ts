@@ -81,7 +81,7 @@ export const DOC_DEFAULT_METHOD = "foodbank";
 
 const HIDDEN_PARAMS = new Set(["item"]);
 
-const FORMAT_LABELS: Record<string, string> = { json: "JSON", xml: "XML", yaml: "YAML", geojson: "GeoJSON" };
+const FORMAT_LABELS: Record<string, string> = { json: "JSON", xml: "XML", yaml: "YAML", geojson: "GeoJSON", csv: "CSV" };
 
 const CACHE_LABELS: Record<number, string> = { 3600: "an hour", 86400: "a day", 604800: "a week" };
 

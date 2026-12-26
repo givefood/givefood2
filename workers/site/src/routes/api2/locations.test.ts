@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { MIGRATIONS_SQL as SCHEMA } from "@givefood/db/src/schema.testkit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../../index";
+import { csvRecords, expectedColumns, parseCsv } from "../../lib/apiCsv.testkit";
 import type { AppEnv } from "../../types";
 
 // routes/api2/locations.ts's list endpoint -- GET /api/2/locations/, ported
@@ -589,5 +590,67 @@ describe("api2 locations -- GET /api/2/locations/search/?item=", () => {
     const res = await get("/api/2/locations/search/?item=Pasta");
     expect(res.status).toBe(400);
     expect(await res.text()).toBe("");
+  });
+});
+
+// GET /api/2/locations/?format=csv -- lib/apiCsv.ts. The header is pinned in full because
+// its ORDER is the contract: a column may only ever be added at the end.
+describe("api2 locations -- GET /api/2/locations/?format=csv", () => {
+  it("pins the columns and their order", async () => {
+    expect(parseCsv(await (await get("/api/2/locations/?format=csv")).text())[0]).toEqual([
+      "id",
+      "name",
+      "slug",
+      "phone",
+      "email",
+      "address",
+      "postcode",
+      "latitude",
+      "longitude",
+      "urls_html",
+      "foodbank_name",
+      "foodbank_full_name",
+      "foodbank_slug",
+      "foodbank_network",
+      "foodbank_urls_self",
+      "foodbank_urls_html",
+      "politics_parliamentary_constituency",
+      "politics_mp",
+      "politics_mp_party",
+      "politics_mp_parl_id",
+      "politics_ward",
+      "politics_district",
+      "politics_urls_self",
+      "politics_urls_html",
+    ]);
+  });
+
+  it("has a column for every JSON field", async () => {
+    const [item] = (await (await get("/api/2/locations/")).json()) as Record<string, unknown>[];
+    const header = parseCsv(await (await get("/api/2/locations/?format=csv")).text())[0]!;
+
+    expect([...header].sort()).toEqual(expectedColumns(item!));
+  });
+
+  it("has one row per location, joined to its food bank by foodbank_slug", async () => {
+    const res = await get("/api/2/locations/?format=csv");
+    const records = csvRecords(await res.text());
+
+    expect(res.headers.get("Content-Disposition")).toBe('attachment; filename="locations.csv"');
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=2419200");
+    expect(records.map((r) => r.slug)).toEqual(["amesbury", "st-johns"]);
+    expect(records[0]).toMatchObject({
+      phone: "01722 411900",
+      address: "2 Low Street\r\nSP2 2BB",
+      latitude: "51.08",
+      longitude: "-1.80",
+      foodbank_slug: "salisbury",
+      politics_mp: "John Glen",
+      politics_mp_parl_id: "4051",
+    });
+  });
+
+  it("400s csv on the search", async () => {
+    expect((await get("/api/2/locations/search/?lat_lng=51.07,-1.79&format=csv")).status).toBe(400);
   });
 });
