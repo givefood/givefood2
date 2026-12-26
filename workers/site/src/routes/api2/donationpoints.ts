@@ -166,7 +166,10 @@ api2DonationpointsApp.get("/donationpoints/", async (c) => {
         // properties the same shape.
         company: null,
         company_slug: null,
-        address: fullAddressUnconditional(fb.address, fb.postcode),
+        // The delivery address itself, which is stored with its postcode in
+        // it. Django put the food bank's main address here, beside the
+        // delivery address's point.
+        address: fb.delivery_address,
         url: `${SITE_DOMAIN}/needs/at/${fb.slug}/`,
         network: fb.network,
         telephone: fb.phone_number,
