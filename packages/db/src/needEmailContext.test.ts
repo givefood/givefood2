@@ -962,17 +962,34 @@ describe("buildNeedEmailContext -- where to donate", () => {
     seedFoodbank({ id: 70, slug: "bath", name: "Bath", noDonationPoints: 12 });
     setCompanies(70, ["Tesco", "Sainsbury's", "Tesco", "Marks & Spencer", "Sainsbury's", "Tesco", "Aldi", "Waitrose", "McColl's", "McColl's", null, ""]);
     setCompanies(SALISBURY, ["Lidl", "Lidl", "Lidl"]);
+    db.prepare("UPDATE foodbankdonationpoint SET address = ? WHERE foodbank_id = 70 AND slug = 'shop-7'").run("Station Road\r\nBath");
 
     const context = await buildNeedEmailContext(session, needRow({ foodbank_id: 70 }), null);
 
     expect(context?.donation_points).toBe(12);
     expect(context?.companies).toEqual([
-      { name: "Tesco", icon_slug: "tesco", shops: 3 },
+      { name: "Tesco", icon_slug: "tesco", where: "3 shops" },
       // No icon file, so no icon.
-      { name: "McColl's", icon_slug: null, shops: 2 },
-      { name: "Sainsbury's", icon_slug: "sainsburys", shops: 2 },
-      { name: "Aldi", icon_slug: "aldi", shops: 1 },
+      { name: "McColl's", icon_slug: null, where: "2 shops" },
+      { name: "Sainsbury's", icon_slug: "sainsburys", where: "2 shops" },
+      { name: "Aldi", icon_slug: "aldi", where: "Station Road" },
     ]);
+  });
+
+  it.each([
+    ["Unit 3\nRiverside Retail Park\nSalisbury", "Riverside Retail Park"],
+    ["Unit 3 & 4\nHarbour Retail Park\nSalisbury", "Harbour Retail Park"],
+    ["Unit A\nHarlington Way\nSalisbury", "Harlington Way"],
+    ["13\nPeachcroft Road\nSalisbury", "Peachcroft Road"],
+    ["Tesco Stores Ltd\nLochend Street\nSalisbury", "Lochend Street"],
+    ["Unit 1 Savile Way\nSalisbury", "Unit 1 Savile Way"],
+    ["Tesco", "Tesco"],
+    ["", "1 shop"],
+  ])("places a company's only shop by its address: %j", async (address, where) => {
+    setCompanies(SALISBURY, ["Tesco"]);
+    db.prepare("UPDATE foodbankdonationpoint SET address = ? WHERE foodbank_id = ?").run(address, SALISBURY);
+
+    expect((await buildNeedEmailContext(session, needRow(), null))?.companies).toEqual([{ name: "Tesco", icon_slug: "tesco", where }]);
   });
 
   it("has no companies when the donation points name none", async () => {
