@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { MIGRATIONS_SQL as SCHEMA } from "@givefood/db/src/schema.testkit";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import app from "../../index";
+import { csvRecords, expectedColumns, parseCsv } from "../../lib/apiCsv.testkit";
 import type { AppEnv } from "../../types";
 
 // routes/api2/needs.ts -- gfapi2's two need endpoints, GET /needs/ and
@@ -889,9 +890,11 @@ describe("the ?format= parameter", () => {
   // /api/2/locations/ endpoint DOES serve geojson from the same helper, so
   // "the API supports geojson" is not a rule that could be relied on to keep
   // this correct.
+  // The list alone also has csv, tested at the end of this file.
   it("400s every format outside json/xml/yaml, on both endpoints", async () => {
+    expect((await get(`/api/2/need/${NEED_SALISBURY.dashed}/?format=csv`)).status).toBe(400);
     for (const path of ["/api/2/needs/", `/api/2/need/${NEED_SALISBURY.dashed}/`]) {
-      for (const format of ["geojson", "csv", "rss", "opml", "JSON", "Yaml", "", "json%20"]) {
+      for (const format of ["geojson", "rss", "opml", "JSON", "Yaml", "", "json%20"]) {
         const res = await get(`${path}?format=${format}`);
         expect(res.status).toBe(400);
         expect(await res.text()).toBe(""); // HttpResponseBadRequest() -- empty body
@@ -1104,3 +1107,50 @@ describe("the endpoints as mounted", () => {
 // packages/* mutant silently does nothing. rsync -a of the whole tree
 // (node_modules included, symlinks preserved) is what the numbers above were
 // produced with.
+
+// GET /api/2/needs/?format=csv -- lib/apiCsv.ts. The header is pinned in full because
+// its ORDER is the contract: a column may only ever be added at the end.
+describe("GET /api/2/needs/?format=csv", () => {
+  it("pins the columns and their order", async () => {
+    expect(parseCsv(await (await get("/api/2/needs/?format=csv")).text())[0]).toEqual([
+      "id",
+      "found",
+      "foodbank_name",
+      "foodbank_full_name",
+      "foodbank_slug",
+      "foodbank_urls_self",
+      "foodbank_urls_html",
+      "needs",
+      "excess",
+      "self",
+    ]);
+  });
+
+  it("has a column for every JSON field", async () => {
+    const [item] = (await json("/api/2/needs/")) as Record<string, unknown>[];
+    const header = parseCsv(await (await get("/api/2/needs/?format=csv")).text())[0]!;
+
+    expect([...header].sort()).toEqual(expectedColumns(item!));
+  });
+
+  it("has one row per need, newest first, with each list of items in one cell", async () => {
+    const res = await get("/api/2/needs/?format=csv");
+    const records = csvRecords(await res.text());
+
+    expect(res.headers.get("Content-Disposition")).toBe('attachment; filename="needs.csv"');
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=3600");
+    expect(records.map((r) => r.id)).toEqual(((await json("/api/2/needs/")) as { id: string }[]).map((need) => need.id));
+    expect(records.find((r) => r.id === NEED_SALISBURY.dashed)).toEqual({
+      id: NEED_SALISBURY.dashed,
+      found: "2020-01-24 16:30:23",
+      foodbank_name: "Trussell Trust, Salisbury",
+      foodbank_full_name: "Trussell Trust, Salisbury Foodbank",
+      foodbank_slug: "salisbury",
+      foodbank_urls_self: `${ORIGIN}/api/2/foodbank/salisbury/`,
+      foodbank_urls_html: `${ORIGIN}/needs/at/salisbury/`,
+      needs: "Tinned tomatoes\r\nUHT milk\nCoffee",
+      excess: "Baked beans\r\nPasta",
+      self: `${ORIGIN}/api/2/need/${NEED_SALISBURY.dashed}/`,
+    });
+  });
+});

@@ -17,6 +17,7 @@ import { dbSession } from "../../lib/session";
 import { geocode } from "../../lib/geocode";
 import { rankLocationsByCategory } from "../../lib/findLocationsByCategory";
 import { ITEM_CATEGORIES } from "../../lib/itemCategories";
+import { apiCsvResponse, type CsvColumns } from "../../lib/apiCsv";
 import { apiResponse, SECONDS_IN_DAY, SECONDS_IN_MONTH } from "../../lib/apiResponse";
 import { foodbankFullName } from "../../lib/foodbankFullName";
 import {
@@ -74,6 +75,34 @@ function parseQueryLatLng(latLng: string): [number, number] {
   return [lat, lng];
 }
 
+// /locations/?format=csv. `foodbank_slug` joins it to the food banks CSV's
+// `slug`. New columns go at the end, see lib/apiCsv.ts.
+export const LOCATIONS_CSV_COLUMNS: CsvColumns = [
+  "id",
+  "name",
+  "slug",
+  "phone",
+  "email",
+  "address",
+  "postcode",
+  "lat_lng",
+  "urls.html",
+  "foodbank.name",
+  "foodbank.full_name",
+  "foodbank.slug",
+  "foodbank.network",
+  "foodbank.urls.self",
+  "foodbank.urls.html",
+  "politics.parliamentary_constituency",
+  "politics.mp",
+  "politics.mp_party",
+  "politics.mp_parl_id",
+  "politics.ward",
+  "politics.district",
+  "politics.urls.self",
+  "politics.urls.html",
+];
+
 // --- locations (GET /locations/) ------------------------------------------
 api2LocationsApp.get("/locations/", async (c) => {
   const format = c.req.query("format") ?? "json";
@@ -128,6 +157,7 @@ api2LocationsApp.get("/locations/", async (c) => {
         },
       },
     }));
+    if (format === "csv") return apiCsvResponse(responseData, LOCATIONS_CSV_COLUMNS, "locations", SECONDS_IN_MONTH);
   } else {
     const features = locations.map((location) => {
       const [lat, lng] = parseLatLng(location.lat_lng);

@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { MIGRATIONS_SQL as SCHEMA } from "@givefood/db/src/schema.testkit";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import app from "../../index";
+import { csvRecords, expectedColumns, parseCsv } from "../../lib/apiCsv.testkit";
 import type { AppEnv } from "../../types";
 
 // routes/api2/constituencies.ts -- the two constituency endpoints of gfapi2,
@@ -526,7 +527,7 @@ describe("api2 constituencies -- GET /api/2/constituencies/", () => {
   // PLAN.md §7.7.2 records as a real asymmetry to reproduce rather than fix: a
   // browser client sees an opaque CORS failure, not a clean 400.
   it("answers a bad format with an empty, uncached, CORS-less 400", async () => {
-    for (const format of ["geojson", "csv", "JSON", "", "html"]) {
+    for (const format of ["geojson", "CSV", "JSON", "", "html"]) {
       const res = await get(`/api/2/constituencies/?format=${format}`);
 
       expect(res.status, format).toBe(400);
@@ -1222,5 +1223,34 @@ describe("api2 constituencies -- the format parameter", () => {
   it("ignores unknown query parameters", async () => {
     expect(await body("/api/2/constituencies/?cb=12345")).toBe(await body("/api/2/constituencies/"));
     expect(await body("/api/2/constituency/salisbury/?slug=aldershot")).toBe(await body("/api/2/constituency/salisbury/"));
+  });
+});
+
+// GET /api/2/constituencies/?format=csv -- lib/apiCsv.ts. The header is pinned in full because
+// its ORDER is the contract: a column may only ever be added at the end.
+describe("GET /api/2/constituencies/?format=csv", () => {
+  it("pins the columns and their order, one for every JSON field", async () => {
+    const [item] = (await json("/api/2/constituencies/")) as Record<string, unknown>[];
+    const header = parseCsv(await body("/api/2/constituencies/?format=csv"))[0]!;
+
+    expect(header).toEqual(["name", "slug", "country", "urls_self", "urls_html"]);
+    expect([...header].sort()).toEqual(expectedColumns(item!));
+  });
+
+  it("has the JSON's constituencies, in its order", async () => {
+    const res = await get("/api/2/constituencies/?format=csv");
+    const items = (await json("/api/2/constituencies/")) as { slug: string }[];
+    const records = csvRecords(await res.text());
+
+    expect(res.headers.get("Content-Disposition")).toBe('attachment; filename="constituencies.csv"');
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=86400");
+    expect(records.map((r) => r.slug)).toEqual(items.map((item) => item.slug));
+    expect(records.find((r) => r.slug === "ynys-mon")).toEqual({
+      name: "Ynys Môn",
+      slug: "ynys-mon",
+      country: "",
+      urls_self: `${ORIGIN}/api/2/constituency/ynys-mon/`,
+      urls_html: `${ORIGIN}/needs/in/constituency/ynys-mon/`,
+    });
   });
 });

@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { MIGRATIONS_SQL as SCHEMA } from "@givefood/db/src/schema.testkit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../../index";
+import { csvRecords, expectedColumns, parseCsv } from "../../lib/apiCsv.testkit";
 import type { AppEnv } from "../../types";
 
 // routes/api2/foodbanks.ts's detail endpoint -- GET /api/2/foodbank/<slug>/,
@@ -1563,5 +1564,79 @@ describe("GET /api/2/foodbanks/search/ -- coordinates the isdigit guard lets thr
     const body = (await res.json()) as Array<{ slug: string; distance_m: number }>;
     expect(body[0]!.slug).toBe("salisbury");
     expect(typeof body[0]!.distance_m).toBe("number");
+  });
+});
+
+// GET /api/2/foodbanks/?format=csv -- lib/apiCsv.ts. The header is pinned in full because
+// its ORDER is the contract: a column may only ever be added at the end.
+describe("api2 foodbanks -- GET /api/2/foodbanks/?format=csv", () => {
+  it("pins the columns and their order", async () => {
+    expect(parseCsv(await (await get("/api/2/foodbanks/?format=csv")).text())[0]).toEqual([
+      "id",
+      "name",
+      "full_name",
+      "alt_name",
+      "slug",
+      "phone",
+      "secondary_phone",
+      "email",
+      "address",
+      "postcode",
+      "country",
+      "latitude",
+      "longitude",
+      "network",
+      "created",
+      "urls_self",
+      "urls_html",
+      "urls_homepage",
+      "urls_shopping_list",
+      "charity_registration_id",
+      "charity_register_url",
+      "politics_parliamentary_constituency",
+      "politics_mp",
+      "politics_mp_party",
+      "politics_mp_parl_id",
+      "politics_ward",
+      "politics_district",
+      "politics_urls_self",
+      "politics_urls_html",
+    ]);
+  });
+
+  it("has a column for every JSON field but the deprecated `closed`", async () => {
+    const [item] = (await (await get("/api/2/foodbanks/")).json()) as Record<string, unknown>[];
+    const header = parseCsv(await (await get("/api/2/foodbanks/?format=csv")).text())[0]!;
+
+    expect([...header, "closed"].sort()).toEqual(expectedColumns(item!));
+  });
+
+  it("has the JSON's food banks, in its order, with nested values and a two-line address", async () => {
+    const res = await get("/api/2/foodbanks/?format=csv");
+    const items = (await (await get("/api/2/foodbanks/")).json()) as Record<string, any>[];
+    const records = csvRecords(await res.text());
+
+    expect(res.headers.get("Content-Disposition")).toBe('attachment; filename="foodbanks.csv"');
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=3600");
+    expect(items.length).toBeGreaterThan(1);
+    expect(records.map((r) => r.slug)).toEqual(items.map((item) => item.slug));
+    const salisbury = items.find((item) => item.slug === "salisbury")!;
+    expect(records.find((r) => r.slug === "salisbury")).toMatchObject({
+      name: "Salisbury Foodbank",
+      address: "1 High Street\r\nSP1 1AA",
+      latitude: String(SALISBURY_LAT),
+      longitude: String(SALISBURY_LNG),
+      created: "2020-01-24 16:30:23",
+      charity_registration_id: "1130136",
+      politics_mp_party: salisbury.politics.mp_party,
+      politics_urls_self: salisbury.politics.urls.self,
+    });
+  });
+
+  // The search shares /foodbanks/'s formats table, and a single food bank
+  // holds several lists, which don't fit in one row.
+  it("400s csv on the search and the single food bank", async () => {
+    expect((await get("/api/2/foodbanks/search/?lat_lng=51.07,-1.79&format=csv")).status).toBe(400);
+    expect((await get("/api/2/foodbank/salisbury/?format=csv")).status).toBe(400);
   });
 });

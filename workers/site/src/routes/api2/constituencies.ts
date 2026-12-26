@@ -11,6 +11,7 @@ import type { SerialisableValue } from "@givefood/serialise";
 import type { AppEnv } from "../../types";
 import { url } from "@givefood/urls";
 import { dbSession } from "../../lib/session";
+import { apiCsvResponse, type CsvColumns } from "../../lib/apiCsv";
 import { apiResponse, SECONDS_IN_DAY, SECONDS_IN_WEEK } from "../../lib/apiResponse";
 import { emailOrFoodbankEmail, phoneOrFoodbankPhone } from "@givefood/models";
 
@@ -113,6 +114,9 @@ function parseBoundaryGeojson(raw: string): SerialisableValue {
   return JSON.parse(cleaned) as SerialisableValue;
 }
 
+// /constituencies/?format=csv. New columns go at the end, see lib/apiCsv.ts.
+export const CONSTITUENCIES_CSV_COLUMNS: CsvColumns = ["name", "slug", "country", "urls.self", "urls.html"];
+
 // --- constituencies (GET /constituencies/) --------------------------------
 api2ConstituenciesApp.get("/constituencies/", async (c) => {
   const format = c.req.query("format") ?? "json";
@@ -132,6 +136,7 @@ api2ConstituenciesApp.get("/constituencies/", async (c) => {
     },
   }));
 
+  if (format === "csv") return apiCsvResponse(responseList, CONSTITUENCIES_CSV_COLUMNS, "constituencies", SECONDS_IN_DAY);
   return apiResponse(responseList, "constituencies", format, SECONDS_IN_DAY);
 });
 

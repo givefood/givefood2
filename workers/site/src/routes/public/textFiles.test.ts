@@ -364,7 +364,7 @@ Access any language via: ${domain}/{language-code}/
 - [Search Locations](${domain}/api/2/locations/search/?address={location}): Find distribution points near an address
 
 ### Donation Points
-- [List All Donation Points](${domain}/api/2/donationpoints/): All donation collection points (GeoJSON)
+- [List All Donation Points](${domain}/api/2/donationpoints/): All donation collection points (GeoJSON or CSV)
 
 ### Needs & Requests
 - [List Recent Needs](${domain}/api/2/needs/): Latest 100 food bank need updates
@@ -382,7 +382,7 @@ Access any language via: ${domain}/{language-code}/
 
 ### Response Formats
 API endpoints support multiple formats via \`?format=\` parameter:
-- \`json\` (default), \`xml\`, \`yaml\`, \`geojson\`
+- \`json\` (default), \`xml\`, \`yaml\`, \`geojson\`, and \`csv\` on the lists of food banks, locations, donation points, needs and constituencies
 
 ## Data Resources
 

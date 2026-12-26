@@ -236,3 +236,20 @@ describe("full_name (github #96)", () => {
     expect(props("Need", "foodbank", "name").type).toEqual(["string", "null"]);
   });
 });
+
+// `csv` is on the five full lists and nothing else: the search endpoints and
+// the single food bank and constituency don't have it (lib/apiCsv.ts).
+describe("format=csv", () => {
+  type Op = { operationId: string; parameters: { name?: string; schema?: { enum?: string[] } }[]; responses: Record<string, { content?: Record<string, unknown> }> };
+
+  it("is offered, and described as a response, on exactly the five lists", () => {
+    const ops = Object.values(paths).flatMap((item) => Object.values(item)) as unknown as Op[];
+    const offered = ops.filter((op) => op.parameters.find((p) => p.name === "format")?.schema?.enum?.includes("csv"));
+    const described = ops.filter((op) => op.responses["200"]?.content?.["text/csv"]);
+
+    expect(offered.map((op) => op.operationId).sort()).toEqual(
+      ["listConstituencies", "listDonationPoints", "listFoodbanks", "listLocations", "listNeeds"],
+    );
+    expect(described).toEqual(offered);
+  });
+});

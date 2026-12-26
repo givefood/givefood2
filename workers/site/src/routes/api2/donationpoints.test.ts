@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import { MIGRATIONS_SQL as SCHEMA } from "@givefood/db/src/schema.testkit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../../index";
+import { csvRecords, expectedColumns, parseCsv } from "../../lib/apiCsv.testkit";
 import type { AppEnv } from "../../types";
 
 // routes/api2/donationpoints.ts's list endpoint -- GET /api/2/donationpoints/,
@@ -694,5 +695,56 @@ describe("api2 donationpoints -- full_name (github #96)", () => {
     expect(bySlug.get("citadel-spar")).toMatchObject({ name: "Salvation Army", full_name: "Salvation Army" });
     expect(bySlug.get("tesco-extra")).toMatchObject({ name: "Salisbury", full_name: "Salisbury Foodbank" });
     expect(bySlug.get("aldi")).toMatchObject({ name: "Westbury", full_name: "Westbury Foodbank" });
+  });
+});
+
+// GET /api/2/donationpoints/?format=csv -- lib/apiCsv.ts. The header is pinned in full because
+// its ORDER is the contract: a column may only ever be added at the end.
+describe("api2 donationpoints -- GET /api/2/donationpoints/?format=csv", () => {
+  it("pins the columns and their order", async () => {
+    expect(parseCsv(await (await get("/api/2/donationpoints/?format=csv")).text())[0]).toEqual([
+      "name",
+      "slug",
+      "company",
+      "company_slug",
+      "address",
+      "latitude",
+      "longitude",
+      "url",
+      "network",
+      "telephone",
+      "web",
+      "foodbank",
+      "foodbank_full_name",
+      "foodbank_slug",
+      "foodbank_url",
+      "parliamentary_constituency",
+    ]);
+  });
+
+  it("has a column for every GeoJSON property, plus the point", async () => {
+    const geo = (await (await get("/api/2/donationpoints/")).json()) as { features: { properties: Record<string, unknown> }[] };
+    const header = parseCsv(await (await get("/api/2/donationpoints/?format=csv")).text())[0]!;
+
+    expect([...header].sort()).toEqual(expectedColumns({ ...geo.features[0]!.properties, lat_lng: "" }));
+  });
+
+  it("has the GeoJSON's features in its order, with an empty cell for no website", async () => {
+    const res = await get("/api/2/donationpoints/?format=csv");
+    const records = csvRecords(await res.text());
+
+    expect(res.headers.get("Content-Disposition")).toBe('attachment; filename="donationpoints.csv"');
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=604800");
+    expect(records.map((r) => r.name)).toEqual(["Tesco Extra", "Aldi Westbury", "Westbury delivery address"]);
+    expect(records[0]).toMatchObject({ latitude: "51.03", longitude: "-1.79", company_slug: "tesco", foodbank_slug: "salisbury" });
+    expect(records[1]).toMatchObject({ company: "", telephone: "", web: "", foodbank_slug: "westbury" });
+    expect(records[2]).toMatchObject({ latitude: "51.26", longitude: "-2.19" });
+  });
+
+  it("still 400s the other formats, and csv on the search", async () => {
+    for (const format of ["json", "xml", "yaml", "CSV", ""]) {
+      expect((await get(`/api/2/donationpoints/?format=${format}`)).status, format).toBe(400);
+    }
+    expect((await get("/api/2/donationpoints/search/?lat_lng=51.07,-1.79&format=csv")).status).toBe(400);
   });
 });

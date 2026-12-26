@@ -20,6 +20,7 @@ import type { AppEnv } from "../../types";
 import { dbSession } from "../../lib/session";
 import { geocode } from "../../lib/geocode";
 import { donationPointCompany } from "../../lib/donationPointCompany";
+import { apiCsvResponse, type CsvColumns } from "../../lib/apiCsv";
 import { apiResponse, SECONDS_IN_DAY, SECONDS_IN_WEEK } from "../../lib/apiResponse";
 import { foodbankFullName } from "../../lib/foodbankFullName";
 import { API_BANK_HOLIDAY_WINDOW_DAYS, upcomingBankHolidays } from "../../lib/openingHours";
@@ -82,14 +83,34 @@ function parseQueryLatLng(latLng: string): [number, number] {
   return [lat, lng];
 }
 
+// /donationpoints/?format=csv: the GeoJSON features' properties and their
+// point. New columns go at the end, see lib/apiCsv.ts.
+export const DONATIONPOINTS_CSV_COLUMNS: CsvColumns = [
+  "name",
+  "slug",
+  "company",
+  "company_slug",
+  "address",
+  "lat_lng",
+  "url",
+  "network",
+  "telephone",
+  "web",
+  "foodbank",
+  "foodbank_full_name",
+  "foodbank_slug",
+  "foodbank_url",
+  "parliamentary_constituency",
+];
+
 // --- donationpoints (GET /donationpoints/) ---------------------------------
 // format defaults to "geojson" here (unlike every other gfapi2 endpoint,
-// which defaults to "json"), and any other format is a bare 400 -- the
-// view hard-fails before ApiResponse's own (wider) ALLOWED_FORMATS table
-// for this objName is ever reached, so format is effectively fixed.
+// which defaults to "json"). The only other one is "csv", which Django never
+// had; the rest are a bare 400 -- the view hard-fails before ApiResponse's
+// own (wider) ALLOWED_FORMATS table for this objName is ever reached.
 api2DonationpointsApp.get("/donationpoints/", async (c) => {
   const format = c.req.query("format") ?? "geojson";
-  if (format !== "geojson") {
+  if (format !== "geojson" && format !== "csv") {
     return new Response("", { status: 400 });
   }
 
@@ -99,13 +120,11 @@ api2DonationpointsApp.get("/donationpoints/", async (c) => {
     getOpenFoodbanksWithDeliveryAddress(session),
   ]);
 
-  const features: SerialisableValue[] = [];
+  const places: { latLng: string; properties: Record<string, SerialisableValue> }[] = [];
 
   for (const dp of donationPoints) {
-    const [lat, lng] = parseLatLng(dp.lat_lng);
-    features.push({
-      type: "Feature",
-      geometry: { type: "Point", coordinates: [lng, lat] },
+    places.push({
+      latLng: dp.lat_lng,
       properties: {
         name: dp.name,
         slug: dp.slug,
@@ -137,10 +156,8 @@ api2DonationpointsApp.get("/donationpoints/", async (c) => {
     // and the whole endpoint 500'd. A row without a point is skipped now:
     // one missing feature, not a dead API.
     if (!fb.delivery_lat_lng) continue;
-    const [lat, lng] = parseLatLng(fb.delivery_lat_lng);
-    features.push({
-      type: "Feature",
-      geometry: { type: "Point", coordinates: [lng, lat] },
+    places.push({
+      latLng: fb.delivery_lat_lng,
       properties: {
         name: `${fb.name} delivery address`,
         slug: fb.slug,
@@ -166,6 +183,16 @@ api2DonationpointsApp.get("/donationpoints/", async (c) => {
     });
   }
 
+  if (format === "csv") {
+    // `web` is false when there is no website; an empty cell says that better.
+    const rows = places.map(({ latLng, properties }) => ({ ...properties, web: properties.web || null, lat_lng: latLng }));
+    return apiCsvResponse(rows, DONATIONPOINTS_CSV_COLUMNS, "donationpoints", SECONDS_IN_WEEK);
+  }
+
+  const features = places.map(({ latLng, properties }) => {
+    const [lat, lng] = parseLatLng(latLng);
+    return { type: "Feature", geometry: { type: "Point", coordinates: [lng, lat] }, properties };
+  });
   const responseData: SerialisableValue = { type: "FeatureCollection", features };
   return apiResponse(responseData, "donationpoints", format, SECONDS_IN_WEEK);
 });

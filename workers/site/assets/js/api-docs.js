@@ -158,7 +158,8 @@ function update_url(pane) {
 }
 
 // The code sample for the current URL in the chosen language. JSON and
-// GeoJSON responses are parsed in the sample; other formats read as text.
+// GeoJSON responses are parsed in the sample, and CSV in R; the rest read as
+// text.
 function update_code(pane) {
     const url = pane.querySelector(".method_url").value
     const format = pane.querySelector(".api_format").value
@@ -171,6 +172,8 @@ function update_code(pane) {
         code = "import requests\n\nresponse = requests.get(\n    \"" + url + "\"\n)\ndata = response." + (json ? "json()" : "text")
     } else if (lang == "php") {
         code = (json ? "$response" : "$data") + " = file_get_contents(\n    \"" + url + "\"\n);" + (json ? "\n$data = json_decode($response, true);" : "")
+    } else if (lang == "r" && format == "csv") {
+        code = "data <- read.csv(\n  \"" + url + "\"\n)"
     } else if (lang == "r") {
         code = json ? "library(jsonlite)\n\ndata <- fromJSON(\n  \"" + url + "\"\n)" : "data <- paste(\n  readLines(\"" + url + "\", warn = FALSE),\n  collapse = \"\\n\"\n)"
     } else {
@@ -220,7 +223,8 @@ async function run(pane) {
         status.textContent = response.status + " " + (status_names[response.status] || response.statusText) + " · " + size_text(new Blob([text]).size) + " · " + took + " ms"
         if (text) {
             const language = format == "geojson" || !response.ok ? "json" : format
-            code.className = "language-" + language
+            // highlight.pack.js does not know CSV, so that is left plain.
+            code.className = language == "csv" ? "nohighlight" : "language-" + language
             code.textContent = preview_text(text, language)
             // highlight.js skips an element it has already highlighted.
             delete code.dataset.highlighted

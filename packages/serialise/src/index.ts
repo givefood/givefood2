@@ -1,4 +1,4 @@
-export type { SerialisableValue } from "./types";
+export { isDatetimeValue, isPlainObject, type SerialisableValue } from "./types";
 export { formatFloat, pyRound, round2 } from "./float";
 export { formatJson } from "./json";
 export { formatXml, xmlItemName } from "./xml";
