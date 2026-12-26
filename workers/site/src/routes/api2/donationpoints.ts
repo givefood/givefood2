@@ -182,7 +182,9 @@ api2DonationpointsApp.get("/donationpoints/", async (c) => {
         foodbank_full_name: foodbankFullName(fb.name),
         foodbank_slug: fb.slug,
         foodbank_url: `${SITE_DOMAIN}/needs/at/${fb.slug}/`,
-        parliamentary_constituency: fb.parliamentary_constituency_name,
+        // Give Food only knows the main address's constituency, and the
+        // delivery address is often in another one.
+        parliamentary_constituency: null,
       },
     });
   }

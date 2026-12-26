@@ -286,7 +286,7 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/", () => {
             foodbank_full_name: "Westbury Foodbank", // github #96
             foodbank_slug: "westbury",
             foodbank_url: `${ORIGIN}/needs/at/westbury/`,
-            parliamentary_constituency: "Salisbury",
+            parliamentary_constituency: null, // not the main address's
           },
         },
       ],
@@ -728,7 +728,7 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/?format=csv", () => {
     expect(records.map((r) => r.name)).toEqual(["Tesco Extra", "Aldi Westbury", "Westbury delivery address"]);
     expect(records[0]).toMatchObject({ latitude: "51.03", longitude: "-1.79", company_slug: "tesco", foodbank_slug: "salisbury" });
     expect(records[1]).toMatchObject({ company: "", telephone: "", web: "", foodbank_slug: "westbury" });
-    expect(records[2]).toMatchObject({ address: "Depot Road\r\nBA13 3AA", latitude: "51.26", longitude: "-2.19" });
+    expect(records[2]).toMatchObject({ address: "Depot Road\r\nBA13 3AA", latitude: "51.26", longitude: "-2.19", parliamentary_constituency: "" });
   });
 
   it("still 400s unknown formats, and csv on the search", async () => {
