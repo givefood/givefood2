@@ -245,7 +245,7 @@ const donationPointListProperties = (web: Schema): Record<string, Schema> => ({
   name: str('Name of the donation point. For a delivery address, the food bank\'s name followed by " delivery address".'),
   slug: ref("Slug"),
   ...companyFields("when the donation point isn't at a chain, and always null for a delivery address."),
-  address: str(`${FULL_ADDRESS} For a delivery address, this is the food bank's main address: only the coordinates are the delivery address's.`),
+  address: str(`${FULL_ADDRESS} For a delivery address, this is the address as Give Food holds it, which may have no postcode.`),
   url: url("Give Food page for the donation point, or for the food bank in the case of a delivery address."),
   network: nullable("string", "Network of the food bank collected for."),
   telephone: nullable("string", "Phone number. For a delivery address, the food bank's main phone number."),
@@ -462,7 +462,7 @@ export const API2_OPENAPI = {
         tags: ["Donation points"],
         summary: "List all donation points",
         description:
-          "Every donation point, followed by one entry for each food bank that has a separate delivery address for donations. For a delivery address only the coordinates are the delivery address's; everything else is the food bank's own. The default format here is GeoJSON, a FeatureCollection with one Point per entry; use `format=json` for a plain list of the same fields with `lat_lng`. With `format=csv`, one row per entry; its `foodbank_slug` column matches `slug` in the /foodbanks/ CSV.",
+          "Every donation point, followed by one entry for each food bank that has a separate delivery address for donations. For a delivery address, `address` and the coordinates are the delivery address's; everything else is the food bank's own. The default format here is GeoJSON, a FeatureCollection with one Point per entry; use `format=json` for a plain list of the same fields with `lat_lng`. With `format=csv`, one row per entry; its `foodbank_slug` column matches `slug` in the /foodbanks/ CSV.",
         parameters: [formatParam(["geojson", "json", "xml", "yaml", "csv"], "geojson", FORMAT_DESCRIPTION)],
         responses: {
           "200": ok(
