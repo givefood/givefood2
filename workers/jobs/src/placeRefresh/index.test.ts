@@ -37,6 +37,8 @@ let purged: unknown[];
 let sent: unknown[];
 let fetches: { url: string; mask: string | null }[];
 let details: Map<string, { status: number; body: unknown }>;
+let searches: Record<string, unknown>[];
+let found: { status: number; places: unknown[] };
 let photoBytes: Uint8Array;
 let env: Env;
 
@@ -82,6 +84,8 @@ beforeEach(() => {
   sent = [];
   fetches = [];
   details = new Map();
+  searches = [];
+  found = { status: 200, places: [] };
   photoBytes = new Uint8Array([0xff, 0xd8, 0xff, 1]);
 
   vi.stubGlobal("fetch", async (input: unknown, init?: RequestInit) => {
@@ -89,6 +93,10 @@ beforeEach(() => {
     const headers = new Headers(init?.headers);
     fetches.push({ url, mask: headers.get("X-Goog-FieldMask") });
     if (url.includes("/media?")) return new Response(photoBytes, { status: 200 });
+    if (url.endsWith("/places:searchText")) {
+      searches.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return new Response(JSON.stringify({ places: found.places }), { status: found.status });
+    }
     const id = decodeURIComponent(new URL(url).pathname.replace("/v1/places/", ""));
     const reply = details.get(id);
     if (!reply) throw new Error(`unmodelled fetch ${url}`);
@@ -196,7 +204,7 @@ describe("handlePlaceRefresh", () => {
     });
     await handlePlaceRefresh({ type: "place-refresh", table: "foodbankdonationpoint", id: 1 }, env);
 
-    expect(fetches[0]!.mask).toBe("id,photos,businessStatus,regularOpeningHours");
+    expect(fetches[0]!.mask).toBe("id,displayName,photos,businessStatus,regularOpeningHours");
     expect(fetches[0]!.url).not.toContain("test-key");
     expect(fetches[1]!.url).toContain("places/P-dp/photos/abc/media?maxWidthPx=1080");
     expect(media.get("media/needs/at/salisbury/donationpoint/tesco/photo.jpg")!.body).toEqual(photoBytes);
@@ -224,7 +232,7 @@ describe("handlePlaceRefresh", () => {
     media.set("media/needs/at/salisbury/photo.jpg", { etag: etagFor(photoBytes), body: photoBytes });
     details.set("P-fb", { status: 200, body: { id: "P-fb", photos: [{ name: "places/P-fb/photos/1" }] } });
     await handlePlaceRefresh({ type: "place-refresh", table: "foodbank", id: 1 }, env);
-    expect(fetches[0]!.mask).toBe("id,photos,businessStatus");
+    expect(fetches[0]!.mask).toBe("id,displayName,photos,businessStatus");
     expect(purged).toEqual([]);
   });
 
@@ -273,6 +281,84 @@ describe("handlePlaceRefresh", () => {
     await handlePlaceRefresh({ type: "place-refresh", table: "foodbanklocation", id: 1 }, env);
     expect(discrepancies()).toHaveLength(1);
     expect(refreshed("foodbanklocation", 1)).not.toBeNull();
+  });
+
+  it("names the listing that closed when it is not the place itself, and takes nothing from it", async () => {
+    details.set("P-fb", {
+      status: 200,
+      body: { id: "P-fb", displayName: { text: "Henderson Skatepark" }, businessStatus: "CLOSED_PERMANENTLY", photos: [{ name: "places/P-fb/photos/1" }] },
+    });
+    await handlePlaceRefresh({ type: "place-refresh", table: "foodbank", id: 1 }, env);
+    expect(discrepancies().map((d) => d.discrepancy_text)).toEqual([
+      'Google Maps says "Henderson Skatepark" has closed permanently. That is the listing salisbury Foodbank is linked to, so either its venue has closed or it is linked to the wrong place.',
+    ]);
+    expect(media.size).toBe(0);
+    expect(row("foodbank", 1).place_id).toBe("P-fb");
+    expect(refreshed("foodbank", 1)).not.toBeNull();
+  });
+
+  it.each([
+    ["closed", { status: 200, body: { id: "P-fb", displayName: { text: "Henderson Skatepark" }, businessStatus: "CLOSED_PERMANENTLY" } }],
+    ["unknown to Google", { status: 404, body: { error: { status: "NOT_FOUND" } } }],
+  ])("switches to the food bank's own open listing instead of warning when the linked one is %s", async (_, linked) => {
+    details.set("P-fb", linked);
+    details.set("P-right", {
+      status: 200,
+      body: { id: "P-right", displayName: { text: "Salisbury Foodbank" }, businessStatus: "OPERATIONAL", photos: [{ name: "places/P-right/photos/1" }] },
+    });
+    found.places = [{ id: "P-right", displayName: { text: "Salisbury Foodbank" }, businessStatus: "OPERATIONAL", location: { latitude: 51.0005, longitude: -1 } }];
+    await handlePlaceRefresh({ type: "place-refresh", table: "foodbank", id: 1 }, env);
+    expect(searches).toEqual([
+      {
+        textQuery: "salisbury Foodbank, SP1 1AA",
+        languageCode: "en",
+        regionCode: "GB",
+        pageSize: 10,
+        locationBias: { circle: { center: { latitude: 51, longitude: -1 }, radius: 200 } },
+      },
+    ]);
+    expect(discrepancies()).toEqual([]);
+    const after = row("foodbank", 1);
+    expect(after.place_id).toBe("P-right");
+    expect(after.lat_lng).toBe("51,-1");
+    expect(media.has("media/needs/at/salisbury/photo.jpg")).toBe(true);
+    expect(db.prepare("SELECT place_id FROM placephoto").all()).toEqual([{ place_id: "P-right" }]);
+    expect(purged).toEqual([{ tags: ["fb-salisbury", "media-salisbury"] }]);
+  });
+
+  it("warns when the listing the search found turns out not to be open", async () => {
+    details.set("P-fb", { status: 404, body: "{}" });
+    details.set("P-right", { status: 200, body: { id: "P-right", businessStatus: "CLOSED_TEMPORARILY" } });
+    found.places = [{ id: "P-right", displayName: { text: "Salisbury Foodbank" }, businessStatus: "OPERATIONAL", location: { latitude: 51, longitude: -1 } }];
+    await handlePlaceRefresh({ type: "place-refresh", table: "foodbank", id: 1 }, env);
+    expect(row("foodbank", 1).place_id).toBe("P-fb");
+    expect(discrepancies()).toHaveLength(1);
+  });
+
+  it("does not repeat a warning that was already raised for the same listing, even one marked Invalid", async () => {
+    details.set("P-dp", { status: 200, body: { id: "P-dp", businessStatus: "CLOSED_PERMANENTLY" } });
+    await handlePlaceRefresh({ type: "place-refresh", table: "foodbankdonationpoint", id: 1 }, env);
+    db.prepare("UPDATE foodbankdiscrepancy SET status = 'Invalid'").run();
+    await handlePlaceRefresh({ type: "place-refresh", table: "foodbankdonationpoint", id: 1 }, env);
+    expect(discrepancies()).toHaveLength(1);
+    // A different place on the same listing still gets its own.
+    db.prepare("UPDATE foodbankdonationpoint SET place_id = 'P-dp' WHERE id = 3").run();
+    await handlePlaceRefresh({ type: "place-refresh", table: "foodbankdonationpoint", id: 3 }, env);
+    expect(discrepancies()).toHaveLength(2);
+  });
+
+  it("throws rather than warns when the search fails", async () => {
+    details.set("P-fb", { status: 404, body: "{}" });
+    found.status = 503;
+    await expect(handlePlaceRefresh({ type: "place-refresh", table: "foodbank", id: 1 }, env)).rejects.toThrow(/search HTTP 503/);
+    expect(discrepancies()).toEqual([]);
+    expect(refreshed("foodbank", 1)).toBeNull();
+  });
+
+  it("does not search for a place whose listing is fine", async () => {
+    details.set("P-fb", { status: 200, body: { id: "P-fb", businessStatus: "OPERATIONAL" } });
+    await handlePlaceRefresh({ type: "place-refresh", table: "foodbank", id: 1 }, env);
+    expect(searches).toEqual([]);
   });
 
   it("throws (so the queue retries) on an outage or a rejected key, and stamps nothing", async () => {

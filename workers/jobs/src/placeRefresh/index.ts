@@ -1,9 +1,11 @@
 import {
   getPlaceForRefresh,
   getPlacesDueForRefresh,
+  hasPlaceDiscrepancy,
   insertFoodbankDiscrepancy,
   isPlaceOwnerTable,
   markPlaceRefreshed,
+  replacePlaceId,
   setDonationPointOpeningHours,
   setPlaceHasPhoto,
   upsertPlacePhoto,
@@ -14,6 +16,7 @@ import { pyNow } from "@givefood/models";
 import { foodbankTag, mediaTag } from "@givefood/urls";
 import type { Env } from "../../worker-configuration";
 import { isImage } from "../mediaBackfill/placePhoto";
+import { clearMatch, matchRadiusMetres, nameWords, namesMatch, type PlaceCandidate } from "./matchPlace";
 
 // Keeps the Google Places data we hold from going stale: each place's photo,
 // a donation point's opening hours, and whether Google says the place has
@@ -29,6 +32,9 @@ import { isImage } from "../mediaBackfill/placePhoto";
 // billed at the highest SKU of any field in its mask, so food banks and
 // locations ask for photos + status (Pro) and only donation points pay for
 // hours. The photo bytes are "Place Details Photos" (1,000, $7).
+// `displayName` is Pro as well, so it adds nothing to either mask. A place
+// whose listing has closed or gone costs one Text Search Pro (5,000, $32)
+// more, and one more details call if that finds it.
 //
 // So the spend is set by one number, PLACE_REFRESH_BATCH: how many places the
 // daily cron queues. 100 a day goes round all ~8,600 places with a place_id
@@ -36,6 +42,8 @@ import { isImage } from "../mediaBackfill/placePhoto";
 // do a one-off full refresh, then put it back.
 
 const DETAILS_BASE = "https://places.googleapis.com/v1/places/";
+const SEARCH_URL = "https://places.googleapis.com/v1/places:searchText";
+const SEARCH_FIELD_MASK = "places.id,places.displayName,places.location,places.businessStatus";
 const PHOTO_BASE = "https://places.googleapis.com/v1/";
 const PHOTO_MAX_WIDTH = 1080; // same as mediaBackfill/placePhoto.ts
 const CACHE_CONTROL_WEEK = "public, max-age=604800";
@@ -78,13 +86,14 @@ export function refreshBatchSize(value: string | undefined): number {
 
 interface PlaceDetails {
   id?: string;
+  displayName?: { text?: string };
   businessStatus?: string;
   photos?: Array<{ name?: string; authorAttributions?: Array<{ displayName?: string; uri?: string }> }>;
   regularOpeningHours?: { weekdayDescriptions?: string[] };
 }
 
 export function fieldMask(table: PlaceOwnerTable): string {
-  return table === "foodbankdonationpoint" ? "id,photos,businessStatus,regularOpeningHours" : "id,photos,businessStatus";
+  return table === "foodbankdonationpoint" ? "id,displayName,photos,businessStatus,regularOpeningHours" : "id,displayName,photos,businessStatus";
 }
 
 // null means Google no longer knows this place_id: a real answer, not an
@@ -109,6 +118,46 @@ async function fetchDetails(env: Env, placeId: string, table: PlaceOwnerTable): 
   }
   if (!res.ok) throw new Error(`Places details HTTP ${res.status} for ${placeId}`);
   return (await res.json()) as PlaceDetails;
+}
+
+// What to ask Google for. The postcode keeps the search to the right town;
+// clearMatch does the real checking.
+export function searchText(place: Pick<PlaceForRefresh, "table" | "name" | "postcode">): string {
+  const words = nameWords(place.name);
+  const isFoodBank = place.table === "foodbank" && !words.includes("foodbank") && !words.includes("bank");
+  return [`${place.name}${isFoodBank ? " food bank" : ""}`, place.postcode].filter(Boolean).join(", ");
+}
+
+// The place's right listing, when the one we are linked to has closed or
+// gone. A failed search throws like a failed details call: raising the
+// warning because Google was down is how a false one gets made.
+async function findCurrentListing(env: Env, place: PlaceForRefresh, linkedPlaceId: string): Promise<string | null> {
+  const [latitude, longitude] = (place.latLng ?? "").split(",").map(Number);
+  // No pin, nothing to check a listing against.
+  if (!latitude || longitude === undefined || Number.isNaN(longitude)) return null;
+  const res = await fetch(SEARCH_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Goog-Api-Key": env.GMAP_PLACES_KEY, "X-Goog-FieldMask": SEARCH_FIELD_MASK },
+    body: JSON.stringify({
+      textQuery: searchText(place),
+      languageCode: "en",
+      regionCode: "GB",
+      pageSize: 10,
+      locationBias: { circle: { center: { latitude, longitude }, radius: matchRadiusMetres(place.table) } },
+    }),
+  });
+  if (!res.ok) throw new Error(`Places search HTTP ${res.status} for ${place.table} ${place.id}`);
+  const body = (await res.json()) as { places?: PlaceCandidate[] };
+  return clearMatch(place, linkedPlaceId, body.places ?? []);
+}
+
+function warningText(place: PlaceForRefresh, details: PlaceDetails | null): string {
+  if (!details) {
+    return `Google Maps no longer has the listing for ${place.name}, and a search found no clear match at the same spot. It may have closed, or its place ID may need looking up again in the admin.`;
+  }
+  const listing = details.displayName?.text;
+  if (!listing || namesMatch(place, listing)) return `Google Maps says ${place.name} has closed permanently.`;
+  return `Google Maps says "${listing}" has closed permanently. That is the listing ${place.name} is linked to, so either its venue has closed or it is linked to the wrong place.`;
 }
 
 async function fetchPhoto(env: Env, photoName: string): Promise<ArrayBuffer> {
@@ -171,60 +220,71 @@ export async function handlePlaceRefresh(message: PlaceRefreshMessage, env: Env)
     return;
   }
 
-  const details = await fetchDetails(env, place.placeId, place.table);
+  const linkedPlaceId = place.placeId;
+  let placeId = linkedPlaceId;
+  let details = await fetchDetails(env, placeId, place.table);
   const tags = new Set<string>();
 
-  if (!details) {
-    await insertFoodbankDiscrepancy(session, {
-      foodbankId: place.foodbankId,
-      url: `https://www.google.com/maps/place/?q=place_id:${place.placeId}`,
-      discrepancyType: "place",
-      discrepancyText: `Google Maps no longer recognises the place ID for ${place.name}. It may have closed or merged with another listing. Look it up again in the admin.`,
+  if (!details || details.businessStatus === "CLOSED_PERMANENTLY") {
+    const found = await findCurrentListing(env, place, linkedPlaceId);
+    const current = found ? await fetchDetails(env, found, place.table) : null;
+    if (!found || current?.businessStatus !== "OPERATIONAL") {
+      const url = `https://www.google.com/maps/place/?q=place_id:${linkedPlaceId}`;
+      if (!(await hasPlaceDiscrepancy(session, place.foodbankId, url, place.name))) {
+        await insertFoodbankDiscrepancy(session, {
+          foodbankId: place.foodbankId,
+          url,
+          discrepancyType: "place",
+          discrepancyText: warningText(place, details),
+        });
+      }
+      console.log(`place-refresh: ${linkedPlaceId} is ${details ? "closed permanently" : "not found"} (${place.table} ${place.id})`);
+      // Nothing more is taken from a closed listing: it may not be this
+      // place at all, and then its photo is of somewhere else.
+      await markPlaceRefreshed(session, place.table, place.id, pyNow());
+      return;
+    }
+    if (!(await replacePlaceId(session, place.table, place.id, linkedPlaceId, found, pyNow()))) {
+      console.log(`place-refresh: ${place.table} ${place.id} was edited meanwhile, left alone`);
+      return;
+    }
+    console.log(`place-refresh: ${place.table} ${place.id} moved from ${linkedPlaceId} to ${found} ("${current.displayName?.text}")`);
+    placeId = found;
+    details = current;
+    tags.add(foodbankTag(place.foodbankSlug));
+  }
+
+  // place_has_photo = 0 is the admin's Delete button: never bring that
+  // photo back. A place Google has no photo for keeps the one we have.
+  const photo = details.photos?.[0];
+  if (place.hasPhoto !== false && photo?.name) {
+    const key = photoKey(place);
+    const before = await env.MEDIA.head(key);
+    const bytes = await fetchPhoto(env, photo.name);
+    const put = await env.MEDIA.put(key, bytes, {
+      httpMetadata: { contentType: "image/jpeg", cacheControl: CACHE_CONTROL_WEEK },
     });
-    console.log(`place-refresh: ${place.placeId} not found (${place.table} ${place.id})`);
-  } else {
-    if (details.businessStatus === "CLOSED_PERMANENTLY") {
-      await insertFoodbankDiscrepancy(session, {
-        foodbankId: place.foodbankId,
-        url: `https://www.google.com/maps/place/?q=place_id:${place.placeId}`,
-        discrepancyType: "place",
-        discrepancyText: `Google Maps says ${place.name} has closed permanently.`,
-      });
-      console.log(`place-refresh: ${place.placeId} is closed permanently (${place.table} ${place.id})`);
+    await upsertPlacePhoto(session, {
+      placeId,
+      photoRef: photo.name,
+      htmlAttributions: attributionsHtml(photo.authorAttributions),
+      r2Key: key,
+      bytes: bytes.byteLength,
+      md5: put.etag,
+    });
+    if (before?.etag !== put.etag) tags.add(mediaTag(place.foodbankSlug));
+    if (place.hasPhoto === null) {
+      await setPlaceHasPhoto(session, place.table, place.id);
+      tags.add(foodbankTag(place.foodbankSlug));
     }
+  }
 
-    // place_has_photo = 0 is the admin's Delete button: never bring that
-    // photo back. A place Google has no photo for keeps the one we have.
-    const photo = details.photos?.[0];
-    if (place.hasPhoto !== false && photo?.name) {
-      const key = photoKey(place);
-      const before = await env.MEDIA.head(key);
-      const bytes = await fetchPhoto(env, photo.name);
-      const put = await env.MEDIA.put(key, bytes, {
-        httpMetadata: { contentType: "image/jpeg", cacheControl: CACHE_CONTROL_WEEK },
-      });
-      await upsertPlacePhoto(session, {
-        placeId: place.placeId,
-        photoRef: photo.name,
-        htmlAttributions: attributionsHtml(photo.authorAttributions),
-        r2Key: key,
-        bytes: bytes.byteLength,
-        md5: put.etag,
-      });
-      if (before?.etag !== put.etag) tags.add(mediaTag(place.foodbankSlug));
-      if (place.hasPhoto === null) {
-        await setPlaceHasPhoto(session, place.table, place.id);
-        tags.add(foodbankTag(place.foodbankSlug));
-      }
-    }
-
-    if (place.table === "foodbankdonationpoint") {
-      const hours = openingHoursText(details.regularOpeningHours?.weekdayDescriptions);
-      if (hours && !sameHours(place.openingHours, hours)) {
-        await setDonationPointOpeningHours(session, place.id, hours, pyNow());
-        tags.add(foodbankTag(place.foodbankSlug));
-        console.log(`place-refresh: new opening hours for donation point ${place.id}`);
-      }
+  if (place.table === "foodbankdonationpoint") {
+    const hours = openingHoursText(details.regularOpeningHours?.weekdayDescriptions);
+    if (hours && !sameHours(place.openingHours, hours)) {
+      await setDonationPointOpeningHours(session, place.id, hours, pyNow());
+      tags.add(foodbankTag(place.foodbankSlug));
+      console.log(`place-refresh: new opening hours for donation point ${place.id}`);
     }
   }
 

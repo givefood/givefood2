@@ -306,6 +306,9 @@ importers:
       '@givefood/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@givefood/geo':
+        specifier: workspace:*
+        version: link:../../packages/geo
       '@givefood/models':
         specifier: workspace:*
         version: link:../../packages/models
