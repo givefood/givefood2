@@ -639,7 +639,9 @@ describe("the text body", () => {
         "\n" +
         "- Tinned Meat\n- UHT Milk\n- Tinned Fruit\n" +
         "\n" +
-        "Find where to donate:\nhttps://www.givefood.org.uk/needs/at/salisbury/donationpoints/\n" +
+        "See how to donate:\nhttps://www.givefood.org.uk/needs/at/salisbury/\n" +
+        "\n" +
+        "See all 3 donation points:\nhttps://www.givefood.org.uk/needs/at/salisbury/donationpoints/\n" +
         "\n" +
         "More about Salisbury Foodbank:\nhttps://www.givefood.org.uk/needs/at/salisbury/\n" +
         "\n" +
@@ -663,7 +665,7 @@ describe("the text body", () => {
 
     const { body } = await request(previewUrl());
 
-    expect(body).toContain("needs 3 items\n\nNEW\n- Tinned Fruit\n\nSTILL NEEDED\n- Tinned Meat\n- UHT Milk\n\nFind where");
+    expect(body).toContain("needs 3 items\n\nNEW\n- Tinned Fruit\n\nSTILL NEEDED\n- Tinned Meat\n- UHT Milk\n\nSee how to donate:");
   });
 
   // This route passes subscriber = null: a made-up subscriber would make the
@@ -962,7 +964,10 @@ describe("the HTML body", () => {
     expect(body).toContain(">3 places take donations</h2>");
     expect(body).toContain("/static/img/co/256/tesco.png");
     expect(body).toContain("<strong>Tesco</strong><br>3 shops");
-    expect(body).toContain(">See all 3 on a map</a>");
+    expect(body).toContain(">See all 3 donation points</a>");
+    // The general button comes first, straight after the list.
+    expect(body.split(">See how to donate</a>")).toHaveLength(2);
+    expect(body.indexOf(">See how to donate</a>")).toBeLessThan(body.indexOf(">3 places take donations</h2>"));
     expect(body).toContain("Take the list shopping");
   });
 

@@ -14,7 +14,7 @@
 {% endblock %}
 
 {% block body %}
-{% from "emails/_parts.njk" import section, heading, link, button, shop_app_panel, alerts_app_panel %}
+{% from "emails/_parts.njk" import section, heading, link, button, second_button, shop_app_panel, alerts_app_panel %}
 {% set foodbank_url = "https://www.givefood.org.uk/needs/at/" + foodbank_slug + "/" %}
 {% set items = new_items.concat(other_items) %}
 
@@ -31,6 +31,8 @@
 
 {% if excess_text %}{% call section() %}<p style="margin: 0"><strong>Not needed right now:</strong> {{ excess_text }}</p>{% endcall %}{% endif %}
 
+{% call section() %}{{ button("See how to donate", foodbank_url + "?" + utm) }}{% endcall %}
+
 {% if donation_points %}{% call section() %}
 {{ heading("1 place takes donations" if donation_points == 1 else donation_points + " places take donations") }}
 {% if companies.length %}<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="margin-bottom: 4px">
@@ -41,13 +43,12 @@
 </tr></table>
 </td>{% endfor %}{% if pair.length == 1 %}<td width="50%"></td>{% endif %}</tr>
 {% endfor %}</table>{% endif %}
-{{ button("See it on a map" if donation_points == 1 else "See all " + donation_points + " on a map", foodbank_url + "donationpoints/?" + utm) }}
+{{ second_button("See the donation point" if donation_points == 1 else "See all " + donation_points + " donation points", foodbank_url + "donationpoints/?" + utm) }}
 {% endcall %}
 {% else %}{% call section() %}
 {{ heading("Where to donate") }}
 {% if contact.address_lines.length %}<p style="margin: 0 0 16px">{% for line in contact.address_lines %}{{ line }}{% if not loop.last %}<br>{% endif %}{% endfor %}</p>{% endif %}
-<p style="margin: 0 0 16px">{% if contact.phone %}{{ link(contact.phone, "tel:" + contact.phone|replace(" ", "")) }}<br>{% endif %}{{ link(contact.email, "mailto:" + contact.email) }}</p>
-{{ button("See how to donate", foodbank_url + "?" + utm) }}
+<p style="margin: 0">{% if contact.phone %}{{ link(contact.phone, "tel:" + contact.phone|replace(" ", "")) }}<br>{% endif %}{{ link(contact.email, "mailto:" + contact.email) }}</p>
 {% endcall %}{% endif %}
 
 {% if articles.length %}{% call section() %}
