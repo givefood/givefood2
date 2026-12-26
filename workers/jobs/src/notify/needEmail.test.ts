@@ -1128,8 +1128,8 @@ describe("handleNotifyNeedEmail -- the rendered bodies", () => {
     await handleNotifyNeedEmail(firstPage(81), h.env);
 
     // Salisbury, three donation points.
-    expect(h.posts[0]!.body.TextBody).toContain("Find where to donate:\nhttps://www.givefood.org.uk/needs/at/salisbury/donationpoints/");
-    expect(h.posts[0]!.body.HtmlBody).toContain("See all 3 on a map");
+    expect(h.posts[0]!.body.TextBody).toContain("See all 3 donation points:\nhttps://www.givefood.org.uk/needs/at/salisbury/donationpoints/");
+    expect(h.posts[0]!.body.HtmlBody).toContain("See all 3 donation points");
     // West Norfolk, none.
     expect(h.posts[1]!.body.TextBody).not.toContain("donationpoints/");
     expect(h.posts[1]!.body.TextBody).toContain("\nWhere to donate:\n");

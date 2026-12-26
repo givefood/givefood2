@@ -16,8 +16,11 @@ STILL NEEDED
 {% for item in other_items %}- {{ item }}
 {% endfor %}{% endif %}{% if excess_text %}
 Not needed right now: {{ excess_text }}
-{% endif %}{% if donation_points %}
-Find where to donate:
+{% endif %}
+See how to donate:
+{{ foodbank_url }}
+{% if donation_points %}
+{% if donation_points == 1 %}See the donation point{% else %}See all {{ donation_points }} donation points{% endif %}:
 {{ foodbank_url }}donationpoints/
 {% else %}
 Where to donate:
