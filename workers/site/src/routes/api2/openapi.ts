@@ -256,7 +256,7 @@ const donationPointListProperties = (web: Schema): Record<string, Schema> => ({
   foodbank_url: url("Give Food page for the food bank collected for."),
   parliamentary_constituency: nullable(
     "string",
-    "Name of the parliamentary constituency. For a delivery address, the food bank's main address's constituency.",
+    "Name of the parliamentary constituency. Always null for a delivery address.",
   ),
 });
 
@@ -462,7 +462,7 @@ export const API2_OPENAPI = {
         tags: ["Donation points"],
         summary: "List all donation points",
         description:
-          "Every donation point, followed by one entry for each food bank that has a separate delivery address for donations. For a delivery address, `address` and the coordinates are the delivery address's; everything else is the food bank's own. The default format here is GeoJSON, a FeatureCollection with one Point per entry; use `format=json` for a plain list of the same fields with `lat_lng`. With `format=csv`, one row per entry; its `foodbank_slug` column matches `slug` in the /foodbanks/ CSV.",
+          "Every donation point, followed by one entry for each food bank that has a separate delivery address for donations. For a delivery address, `address` and the coordinates are the delivery address's, and `parliamentary_constituency` is null; everything else is the food bank's own. The default format here is GeoJSON, a FeatureCollection with one Point per entry; use `format=json` for a plain list of the same fields with `lat_lng`. With `format=csv`, one row per entry; its `foodbank_slug` column matches `slug` in the /foodbanks/ CSV.",
         parameters: [formatParam(["geojson", "json", "xml", "yaml", "csv"], "geojson", FORMAT_DESCRIPTION)],
         responses: {
           "200": ok(
