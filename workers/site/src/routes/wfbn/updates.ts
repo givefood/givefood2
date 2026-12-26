@@ -24,45 +24,47 @@ import { generateSubUnsubKeys } from "../../lib/subscriberKeys";
 // actions via the :action route param, matching Django's single regex +
 // kwarg dispatch rather than three separate Hono routes.
 
-// wfbn/emails/confirm.txt / confirm.html, ported verbatim (copy and
-// links). Both now render through emails/page.njk, the same shell their
-// Django originals extend -- see emails/subscribe_confirm.njk. They used to
-// be assembled as bare <p> strings, on the reasoning that the shell was not
-// ported; it has been since, and a multipart mail whose HTML part looks
-// identical to its text part reads, in an inbox, exactly like a mail that
-// sent no HTML at all.
-function confirmEmailText(siteDomain: string, foodbankName: string, foodbankSlug: string, subKey: string): { text: string; confirmUrl: string } {
+// The plain text half of the "confirm your email address" email. The HTML
+// half, emails/subscribe_confirm.njk, is given the same link.
+function confirmEmailText(siteDomain: string, fullName: string, foodbankSlug: string, subKey: string): { text: string; confirmUrl: string } {
   const confirmUrl = `${siteDomain}${url("wfbn:updates", foodbankSlug, "confirm")}?key=${subKey}`;
   const text =
-    `Please link the button below to confirm your email address and get updates from ${foodbankName} food bank.\n\n` +
-    `${confirmUrl}\n\n` +
-    `If you're not expecting this email then please ignore it.`;
+    `Confirm your email address\n\n` +
+    `Open this link to get updates from ${fullName}:\n${confirmUrl}\n\n` +
+    `If you're not expecting this email then please ignore it.\n`;
   return { text, confirmUrl };
 }
 
-// wfbn/emails/confirmed.txt / confirmed.html, ported verbatim -- the
-// "updates them updates them." double-up in confirm.txt's source is a
-// real typo in the Django template, preserved rather than "fixed" (the
-// .html sibling only says it once, also preserved as-is).
+// The plain text half of the "you're signed up" email. The HTML half,
+// emails/subscribe_confirmed.njk, is given the same links.
 function confirmedEmailText(
   siteDomain: string,
   fullName: string,
   foodbankSlug: string,
   hasDonationPoints: boolean,
-): { text: string; foodbankUrl: string; donationPointsUrl: string; nearbyUrl: string; writeUrl: string } {
+  unsubKey: string,
+): { text: string; foodbankUrl: string; donationPointsUrl: string; nearbyUrl: string; writeUrl: string; unsubscribeUrl: string } {
   const foodbankUrl = `${siteDomain}${url("wfbn:foodbank", foodbankSlug)}`;
   const donationPointsUrl = `${siteDomain}${url("wfbn:foodbank_donationpoints", foodbankSlug)}`;
   const nearbyUrl = `${siteDomain}${url("wfbn:foodbank_nearby", foodbankSlug)}`;
   const writeUrl = `${siteDomain}${url("write:index")}`;
+  const unsubscribeUrl = `${siteDomain}${url("wfbn:updates", foodbankSlug, "unsubscribe")}?key=${unsubKey}`;
 
   const text =
-    `Thanks for confirming your email address.\n\n` +
-    `We'll send you a list of items being requested whenever ${fullName} updates them updates them.  In the meantime, here are some useful links...\n\n` +
-    `🔗 You can find more details about the food bank ${foodbankUrl}\n` +
-    `🗺️ See other nearby food banks ${nearbyUrl}\n` +
-    `🗳️ Explain to your MP that food banks shouldn't exist by taking political action ${writeUrl}`;
+    `You're signed up\n\n` +
+    `Thanks for confirming your email address. We'll send you the list whenever ${fullName} changes what it's asking for.\n\n` +
+    `See what they need now:\n${foodbankUrl}\n\n` +
+    (hasDonationPoints ? `Find where to donate:\n${donationPointsUrl}\n\n` : "") +
+    `Other food banks nearby:\n${nearbyUrl}\n\n` +
+    `Tell your MP food banks shouldn't exist:\n${writeUrl}\n\n` +
+    `${hasDonationPoints ? "Get a reminder at the shop" : "Get alerts on your phone"} with our free app:\n` +
+    `iPhone: https://apps.apple.com/gb/app/give-food/id6755759247\n` +
+    `Android: https://play.google.com/store/apps/details?id=uk.org.givefood.android\n\n` +
+    `----\n` +
+    `You signed up for ${fullName} updates.\n` +
+    `Unsubscribe:\n${unsubscribeUrl}\n`;
 
-  return { text, foodbankUrl, donationPointsUrl, nearbyUrl, writeUrl };
+  return { text, foodbankUrl, donationPointsUrl, nearbyUrl, writeUrl, unsubscribeUrl };
 }
 
 export async function wfbnFoodbankUpdates(c: Context<AppEnv>): Promise<Response> {
@@ -75,6 +77,7 @@ export async function wfbnFoodbankUpdates(c: Context<AppEnv>): Promise<Response>
   if (!foodbank) return c.notFound();
 
   let message = "";
+  let confirmUnsubscribe = false;
 
   if (action === "subscribe") {
     // Django reads these off request.POST regardless of method (a GET
@@ -155,8 +158,9 @@ export async function wfbnFoodbankUpdates(c: Context<AppEnv>): Promise<Response>
       if (!inserted) {
         message = "Sorry! That email address is already subscribed to that food bank.";
       } else {
-        const { text, confirmUrl } = confirmEmailText(c.env.SITE_DOMAIN, foodbank.name, foodbank.slug, subKey);
-        const html = await render("emails/subscribe_confirm.njk", { foodbank_name: foodbank.name, confirm_url: confirmUrl });
+        const fullName = fullNameLocaleAware(foodbank.name, foodbank.alt_name, locale);
+        const { text, confirmUrl } = confirmEmailText(c.env.SITE_DOMAIN, fullName, foodbank.slug, subKey);
+        const html = await render("emails/subscribe_confirm.njk", { foodbank_full_name: fullName, confirm_url: confirmUrl });
         await sendEmailShared(c, { to: emailRaw, subject: "Confirm your Give Food subscription", textBody: text, htmlBody: html });
 
         message =
@@ -176,7 +180,7 @@ export async function wfbnFoodbankUpdates(c: Context<AppEnv>): Promise<Response>
 
       const fullName = fullNameLocaleAware(foodbank.name, foodbank.alt_name, locale);
       const hasDonationPoints = foodbank.no_donation_points !== 0;
-      const links = confirmedEmailText(c.env.SITE_DOMAIN, fullName, foodbank.slug, hasDonationPoints);
+      const links = confirmedEmailText(c.env.SITE_DOMAIN, fullName, foodbank.slug, hasDonationPoints, sub.unsub_key);
       const text = links.text;
       const html = await render("emails/subscribe_confirmed.njk", {
         foodbank_full_name: fullName,
@@ -184,6 +188,7 @@ export async function wfbnFoodbankUpdates(c: Context<AppEnv>): Promise<Response>
         donationpoints_url: links.donationPointsUrl,
         nearby_url: links.nearbyUrl,
         write_url: links.writeUrl,
+        unsubscribe_url: links.unsubscribeUrl,
         has_donation_points: hasDonationPoints,
       });
       await sendEmailShared(c, {
@@ -204,17 +209,23 @@ export async function wfbnFoodbankUpdates(c: Context<AppEnv>): Promise<Response>
     const sub = await getSubscriberByUnsubKey(session, key);
     if (!sub) return c.notFound();
 
-    await deleteSubscriberById(session, sub.id);
+    // A GET only asks. Mail scanners open every link in an email, so a GET
+    // that deleted would unsubscribe people who never clicked anything.
+    if (c.req.method !== "POST") {
+      confirmUnsubscribe = true;
+      message = `Do you want to stop getting emails about ${fullNameLocaleAware(foodbank.name, foodbank.alt_name, locale)}?`;
+    } else {
+      // An unreadable body must not stop somebody unsubscribing.
+      const body: Record<string, unknown> = await c.req.parseBody().catch(() => ({}));
+      await deleteSubscriberById(session, sub.id);
 
-    // RFC 8058 one-click unsubscribe: email clients POST here with body
-    // "List-Unsubscribe=One-Click". Bare 200, empty body, no template
-    // render at all -- this exact shape is a named WP 3.7 acceptance
-    // criterion.
-    if (c.req.method === "POST") {
-      return new Response(null, { status: 200 });
+      // RFC 8058 one-click unsubscribe: email clients POST here with body
+      // "List-Unsubscribe=One-Click" and want a bare 200 with an empty body.
+      // Anything but our own button gets that answer.
+      if (body.from !== "page") return new Response(null, { status: 200 });
+
+      message = "You have been unsubscribed.";
     }
-
-    message = "You have been unsubscribed.";
   }
 
   const fullName = fullNameLocaleAware(foodbank.name, foodbank.alt_name, locale);
@@ -237,6 +248,7 @@ export async function wfbnFoodbankUpdates(c: Context<AppEnv>): Promise<Response>
       full_name: fullName,
       has_charity_details: CHARITY_DETAIL_COUNTRIES.has(foodbank.country),
       message,
+      confirm_unsubscribe: confirmUnsubscribe,
       latt: Number(latStr),
       long: Number(lngStr),
       prefix: null,

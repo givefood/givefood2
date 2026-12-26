@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MIGRATIONS_SQL as SCHEMA } from "./schema.testkit";
-import { djangoDate } from "@givefood/templates";
-import { buildNeedEmailContext, formatSubscribedDate, formatSubscribedTime } from "./needEmailContext";
+import { buildNeedEmailContext, formatSubscribedDate } from "./needEmailContext";
 import type { FoodbankChangeRow } from "./needs";
 import type { Session } from "./types";
 
@@ -347,22 +346,22 @@ describe("buildNeedEmailContext -- the guards", () => {
     const context = await buildNeedEmailContext(session, needRow({ foodbank_id: 0, foodbank_name: "Zero Id" }), null);
 
     expect(context?.foodbank_slug).toBe("zero-id");
-    expect(calls).toHaveLength(2);
   });
 
-  // Two queries, and only two: the food bank and its articles. Pinned as a
-  // count because the things that must NOT happen here are invisible in the
-  // returned object -- no translation lookup (the emails are English-only, no
-  // wfbn/emails/* template loads {% i18n %}, and localising mail 5,855 people
-  // already receive would be a visible change), no per-article second query,
-  // and no `SELECT *` on foodbank to feed a full row nobody reads.
-  it("issues exactly two queries: the food bank, then its articles", async () => {
+  // Pinned as a list because what must NOT happen here is invisible in the
+  // returned object: no subscriber or translation lookup, and no per-article
+  // or per-company second query.
+  it("issues exactly four queries: the food bank, then its articles, previous list and companies", async () => {
     await buildNeedEmailContext(session, needRow(), null);
 
-    expect(calls).toHaveLength(2);
-    expect(calls[0]!.params).toEqual([SALISBURY]);
-    expect(calls[1]!.params).toEqual([SALISBURY, CUTOFF]);
+    expect(calls.map((call) => [/FROM (\w+)/.exec(call.sql)![1], call.params])).toEqual([
+      ["foodbank_full", [SALISBURY]],
+      ["foodbankarticle", [SALISBURY, CUTOFF]],
+      ["foodbankchange", [SALISBURY, DJANGO_NOW]],
+      ["foodbankdonationpoint", [SALISBURY, 4]],
+    ]);
   });
+
 });
 
 // ===========================================================================
@@ -517,76 +516,135 @@ describe("buildNeedEmailContext -- the utm campaign", () => {
 });
 
 // ===========================================================================
-// change_text and the excess list
+// The list, and what is new on it
 // ===========================================================================
 
-describe("buildNeedEmailContext -- change text and the excess list", () => {
-  // The body of the email, passed through byte for byte: no cleaning, no
-  // translation, no line filtering, and no trim. notification.txt prints it
-  // raw and notification.html runs it through |linebreaks, so the newlines
-  // ARE the formatting and anything that normalised them would reflow the
-  // mail -- a .trim() here is invisible in every fixture whose text happens
-  // to be tidy, and rewrites the spacing of every scraped need whose text is
-  // not. Django applies no filter to this variable at all.
-  it("passes change_text through byte for byte, whitespace included", async () => {
-    const context = await buildNeedEmailContext(session, needRow(), null);
-    const untidy = await buildNeedEmailContext(session, needRow({ change_text: "\nTinned Meat\nUHT Milk\n\n" }), null);
+function seedPrevious(changeText: string, created: string, overrides: { foodbankId?: number; published?: number } = {}): void {
+  db.prepare(
+    "INSERT INTO foodbankchange (need_id, foodbank_id, change_text, published, input_method, created, modified) VALUES (?, ?, ?, ?, 'scrape', ?, ?)",
+  ).run(`previous-${created}-${overrides.foodbankId ?? ""}`, overrides.foodbankId ?? SALISBURY, changeText, overrides.published ?? 1, created, created);
+}
 
-    expect(context?.change_text).toBe("Tinned Meat\nUHT Milk\nTinned Fruit");
-    expect(untidy?.change_text).toBe("\nTinned Meat\nUHT Milk\n\n");
+const LAST_WEEK = "2026-08-29 10:00:00.000000";
+
+describe("buildNeedEmailContext -- the list", () => {
+  it("counts the items in the headline, ignoring blank lines and stray spaces", async () => {
+    const context = await buildNeedEmailContext(session, needRow({ change_text: "\nTinned Meat \r\nUHT Milk\n\n" }), null);
+
+    expect(context).toMatchObject({ headline: "Salisbury Foodbank needs 2 items", new_items: [], other_items: ["Tinned Meat", "UHT Milk"] });
   });
 
-  // FoodbankChange.excess_list() -- needs.py:137-141, `self
-  // .excess_change_text.split("\n")` when set, `[]` when not. Both templates
-  // join the list with ", ", so an element boundary is a comma a recipient
-  // reads.
-  it("splits the excess list on newlines, the way excess_list() does", async () => {
-    const context = await buildNeedEmailContext(session, needRow({ excess_change_text: "Beans\nPasta\nSoup" }), null);
-
-    expect(context?.excess_list).toEqual(["Beans", "Pasta", "Soup"]);
-    expect(context?.has_excess).toBe(true);
+  it("says item for one", async () => {
+    expect((await buildNeedEmailContext(session, needRow({ change_text: "Rice" }), null))?.headline).toBe("Salisbury Foodbank needs 1 item");
   });
 
-  // NULL and "" are both "no excess". has_excess is what gates the whole
-  // paragraph (`{% if has_excess %}`, mirroring Django's `{% if
-  // need.excess_change_text %}`), and an empty string that slipped through as
-  // truthy would print "...doesn't need anymore of these items: ." -- the
-  // exact sentence a subscriber would report as a bug.
-  it("treats NULL and an empty string alike as no excess at all", async () => {
-    for (const excess of [null, ""]) {
-      const context = await buildNeedEmailContext(session, needRow({ excess_change_text: excess }), null);
+  // Not items, so listing or counting them would be nonsense.
+  it.each([
+    ["Nothing", "Salisbury Foodbank doesn't need anything right now"],
+    ["Unknown", "We don't know what Salisbury Foodbank needs right now"],
+    ["Facebook", "Salisbury Foodbank posts what it needs on Facebook"],
+  ])("has a headline and no list for %s", async (changeText, headline) => {
+    seedPrevious("Rice", LAST_WEEK);
 
-      expect(context?.excess_list).toEqual([]);
-      expect(context?.has_excess).toBe(false);
+    const context = await buildNeedEmailContext(session, needRow({ change_text: changeText }), null);
+
+    expect(context).toMatchObject({ headline, new_items: [], other_items: [], preheader: "" });
+  });
+
+  it("caps what is not needed at eight items", async () => {
+    const excess = (count: number) => Array.from({ length: count }, (_, i) => `Item ${i + 1}`).join("\n");
+    const eight = await buildNeedEmailContext(session, needRow({ excess_change_text: excess(8) }), null);
+    const ten = await buildNeedEmailContext(session, needRow({ excess_change_text: excess(10) }), null);
+
+    expect(eight?.excess_text).toBe("Item 1, Item 2, Item 3, Item 4, Item 5, Item 6, Item 7, Item 8");
+    expect(ten?.excess_text).toBe("Item 1, Item 2, Item 3, Item 4, Item 5, Item 6, Item 7, Item 8 and 2 more");
+  });
+
+  it("has no excess text for NULL, an empty string or blank lines", async () => {
+    for (const excess of [null, "", "\n"]) {
+      expect((await buildNeedEmailContext(session, needRow({ excess_change_text: excess }), null))?.excess_text).toBe("");
     }
   });
+});
 
-  // A single item is one element, not a split that swallowed it.
-  it("keeps a single-line excess list as one item", async () => {
-    const context = await buildNeedEmailContext(session, needRow({ excess_change_text: "Baked Beans" }), null);
+describe("buildNeedEmailContext -- what is new", () => {
+  it("separates the new items when some of the list is new", async () => {
+    seedPrevious("Tinned Fruit\nLong-Life Milk\nSoap", LAST_WEEK);
 
-    expect(context?.excess_list).toEqual(["Baked Beans"]);
+    expect(await buildNeedEmailContext(session, needRow(), null)).toMatchObject({
+      new_items: ["Tinned Meat"],
+      other_items: ["UHT Milk", "Tinned Fruit"],
+      preheader: "New: Tinned Meat",
+    });
   });
 
-  // PYTHON PARITY, executed under the original venv rather than reasoned
-  // about: `"Tea\n".split("\n")` is `['Tea', '']` in CPython too, so the
-  // trailing empty element -- and the "Tea, ." it renders as -- is Django's
-  // behaviour, not a porting bug. Anyone tempted to filter empties here
-  // should know they would be changing the mail, not fixing it, and that the
-  // cleaner place is whatever wrote a trailing newline into the column.
-  it("keeps the empty trailing element a trailing newline produces, as CPython does", async () => {
-    const context = await buildNeedEmailContext(session, needRow({ excess_change_text: "Tea\n" }), null);
+  // Tagging every item, or nearly every item, says nothing.
+  it("does not separate them when the whole list is new", async () => {
+    seedPrevious("Soap", LAST_WEEK);
 
-    expect(context?.excess_list).toEqual(["Tea", ""]);
+    expect(await buildNeedEmailContext(session, needRow(), null)).toMatchObject({
+      new_items: [],
+      other_items: ["Tinned Meat", "UHT Milk", "Tinned Fruit"],
+      preheader: "New: Tinned Meat, UHT Milk, Tinned Fruit",
+    });
   });
 
-  // Same source, same check: CPython's split("\n") leaves the CR attached
-  // ("a\r\nb" -> ['a\r', 'b']), so a Windows-edited textarea produces items
-  // with a trailing carriage return in Django exactly as it does here.
-  it("leaves the carriage return attached under CRLF, as CPython does", async () => {
-    const context = await buildNeedEmailContext(session, needRow({ excess_change_text: "Beans\r\nPasta" }), null);
+  it("does the same when more than two thirds of it is", async () => {
+    seedPrevious("Rice", LAST_WEEK);
 
-    expect(context?.excess_list).toEqual(["Beans\r", "Pasta"]);
+    expect(await buildNeedEmailContext(session, needRow({ change_text: "Rice\nTea\nSoap\nSugar" }), null)).toMatchObject({
+      new_items: [],
+      other_items: ["Rice", "Tea", "Soap", "Sugar"],
+      preheader: "New: Tea, Soap, Sugar",
+    });
+  });
+
+  it.each([
+    ["the same", "Tinned Meat\nUHT Milk\nTinned Fruit"],
+    ["shorter", "Tinned Meat\nUHT Milk\nTinned Fruit\nPasta Sauce"],
+  ])("marks nothing as new when the list is %s", async (_label, previous) => {
+    seedPrevious(previous, LAST_WEEK);
+
+    expect(await buildNeedEmailContext(session, needRow(), null)).toMatchObject({
+      new_items: [],
+      other_items: ["Tinned Meat", "UHT Milk", "Tinned Fruit"],
+      preheader: "Tinned Meat, UHT Milk, Tinned Fruit",
+    });
+  });
+
+  const preheader = async () => (await buildNeedEmailContext(session, needRow(), null))?.preheader;
+
+  it("marks nothing as new when there is no list to compare with", async () => {
+    expect(await preheader()).toBe("Tinned Meat, UHT Milk, Tinned Fruit");
+
+    seedPrevious("Unknown", LAST_WEEK);
+    expect(await preheader()).toBe("Tinned Meat, UHT Milk, Tinned Fruit");
+  });
+
+  it("marks nothing as new when the previous list is more than six months old", async () => {
+    seedPrevious("Soap", "2026-03-01 10:00:00.000000");
+    expect(await preheader()).toBe("Tinned Meat, UHT Milk, Tinned Fruit");
+
+    seedPrevious("Soap", "2026-03-10 10:00:00.000000");
+    expect(await preheader()).toBe("New: Tinned Meat, UHT Milk, Tinned Fruit");
+  });
+
+  // Each of these would give an "is new" that is wrong for this food bank.
+  it("compares with this food bank's latest earlier published list, and no other", async () => {
+    seedFoodbank({ id: WEST_NORFOLK, slug: "west-norfolk", name: "West Norfolk" });
+    seedPrevious("Tinned Meat\nTinned Fruit", LAST_WEEK);
+    seedPrevious("Soap", "2026-08-20 10:00:00.000000"); // older
+    seedPrevious("Soap", "2026-09-06 10:00:00.000000"); // later than the need
+    seedPrevious("Soap", "2026-09-01 10:00:00.000000", { published: 0 });
+    seedPrevious("Soap", "2026-09-02 10:00:00.000000", { foodbankId: WEST_NORFOLK });
+
+    expect(await buildNeedEmailContext(session, needRow(), null)).toMatchObject({ new_items: ["UHT Milk"] });
+  });
+
+  it("caps the inbox preview line at six items", async () => {
+    const context = await buildNeedEmailContext(session, needRow({ change_text: "Tea\nRice\nSoap\nSugar\nJam\nPasta\nBeans\nOil" }), null);
+
+    expect(context?.preheader).toBe("Tea, Rice, Soap, Sugar, Jam, Pasta and 2 more");
   });
 });
 
@@ -655,9 +713,7 @@ describe("buildNeedEmailContext -- the articles block", () => {
   // The expected strings are Django's own output, taken from the original
   // site's venv: capwords + the acronym pass turns "HARVEST festival
   // collections across the UK." into "Harvest Festival Collections Across The
-  // UK", and `date:"N j, Y, P"` -- the en DATETIME_FORMAT that a bare
-  // `{{ article.published_date }}` localises through -- spells September
-  // "Sept." and midnight "midnight".
+  // UK".
   it("returns this food bank's recent articles, newest first, rendered the way the templates need", async () => {
     seedTheNewsroom();
 
@@ -667,44 +723,32 @@ describe("buildNeedEmailContext -- the articles block", () => {
       {
         title_captialised: "Harvest Festival Collections Across The UK",
         url_with_ref: `${HARVEST}?ref=givefood.org.uk`,
-        published_date: "Sept. 4, 2026, 9:30 a.m.",
+        published_date: "4 September",
       },
       {
         title_captialised: "Our New Van Is Here",
         url_with_ref: `${VAN}?ref=givefood.org.uk`,
-        published_date: "Aug. 20, 2026, 3:45 p.m.",
+        published_date: "20 August",
       },
       {
         title_captialised: "Thank You To The NHS Staff",
         url_with_ref: `${NHS}?ref=givefood.org.uk`,
-        published_date: "Aug. 8, 2026, midnight",
+        published_date: "8 August",
       },
     ]);
   });
 
-  // KILLS `... ORDER BY published_date DESC LIMIT 10` -- a LIMIT bolted onto
-  // the articles query, which is the SQL mutant this file's first pass
-  // missed. Nothing in it seeded more than four qualifying articles, and
-  // every LIMIT anyone would carelessly reach for is a round number above
-  // four, so the whole section agreed with a query that silently truncated.
-  // needAdminExtras.ts:122-125 states the property in words -- "Unbounded in
-  // Django and unbounded here ... a LIMIT would silently change what 5,855
-  // subscribers see in the News from... block" -- and words are not a test.
-  // Fifteen rows kill every LIMIT below fifteen, which covers 5 and 10; a
-  // LIMIT of 20 would still survive, and saying so is more use than implying
-  // the bound is absolute.
-  //
-  // The long list does a second job the three-row block above cannot. Ids are
-  // `(i * 7) % 12`, a permutation, so insertion order, id order and date order
-  // are three genuinely different orders across fifteen rows: ORDER BY
-  // published_date DESC has to be doing the entire sort, where a three-row
-  // fixture can be accidentally right. The newsroom's excluded rows are still
-  // seeded underneath, so the foodbank_id and cutoff filters are re-checked at
-  // this size too -- a filter that works on three rows and not on fifteen is
-  // exactly the shape a LIMIT-plus-filter mistake takes.
-  it("returns every article in the window with no upper bound, sorted across the whole list", async () => {
-    seedTheNewsroom();
+  it("gives the year for an article from another one", async () => {
+    vi.setSystemTime(new Date("2026-01-05T10:00:00Z"));
+    seedArticle({ id: 1, foodbankId: SALISBURY, publishedDate: "2025-12-20 10:00:00.000000", title: "Carols", url: "https://example.org/carols" });
 
+    expect((await buildNeedEmailContext(session, needRow(), null))?.articles[0]?.published_date).toBe("20 December 2025");
+  });
+
+  // Ids are `(i * 7) % 12`, a permutation, so insertion order, id order and
+  // date order all differ and ORDER BY has to be doing the sorting.
+  it("keeps only the three newest articles", async () => {
+    seedTheNewsroom();
     const days = [11, 24, 15, 30, 12, 28, 19, 22, 14, 26, 17, 13];
     days.forEach((day, i) =>
       seedArticle({
@@ -718,23 +762,7 @@ describe("buildNeedEmailContext -- the articles block", () => {
 
     const titles = (await buildNeedEmailContext(session, needRow(), null))?.articles.map((article) => article.title_captialised);
 
-    expect(titles).toEqual([
-      "Harvest Festival Collections Across The UK", // 2026-09-04
-      "Bulletin 30",
-      "Bulletin 28",
-      "Bulletin 26",
-      "Bulletin 24",
-      "Bulletin 22",
-      "Our New Van Is Here", // 2026-08-20
-      "Bulletin 19",
-      "Bulletin 17",
-      "Bulletin 15",
-      "Bulletin 14",
-      "Bulletin 13",
-      "Bulletin 12",
-      "Bulletin 11",
-      "Thank You To The NHS Staff", // 2026-08-08, the cutoff day
-    ]);
+    expect(titles).toEqual(["Harvest Festival Collections Across The UK", "Bulletin 30", "Bulletin 28"]);
   });
 
   // DELIBERATE DIVERGENCE FROM DJANGO, and the reason the cutoff is a DATE.
@@ -811,7 +839,6 @@ describe("buildNeedEmailContext -- the articles block", () => {
     const context = await buildNeedEmailContext(session, needRow(), null);
 
     expect(context?.articles[0]?.title_captialised).toBe("Christmas Appeal");
-    expect(context?.articles).toHaveLength(4);
   });
 
   // Both templates gate the block on `{% if articles.length %}`, not `{% if
@@ -850,7 +877,7 @@ describe("buildNeedEmailContext -- the articles block", () => {
     const context = await buildNeedEmailContext(session, needRow(), null);
 
     expect(context?.articles).toEqual([
-      { title_captialised: "Malformed Link", url_with_ref: "salisbury.foodbank.org.uk/news/no-scheme", published_date: "Sept. 1, 2026, noon" },
+      { title_captialised: "Malformed Link", url_with_ref: "salisbury.foodbank.org.uk/news/no-scheme", published_date: "1 September" },
     ]);
   });
 
@@ -918,46 +945,69 @@ describe("buildNeedEmailContext -- the articles block", () => {
     expect(context?.articles).toHaveLength(2);
   });
 
-  // SUSPECT, PINNED AS-IS -- and the reason this test imports the template
-  // layer's own filter rather than describing what it would do. This module
-  // formats published_date for display, then need_notification.njk:33 applies
-  // `|date("N j, Y, P")` to the already-formatted string. djangoDate cannot
-  // parse "Sept. 4, 2026, 9:30 a.m." and returns "" for anything unparseable
-  // (filters.ts:152-155), so `<span class="articledate">` renders EMPTY in
-  // the HTML half of the email. The plain-text half prints no date at all, so
-  // nothing anywhere shows an article's date today.
-  //
-  // Only the HTML template is affected and only cosmetically, which is
-  // exactly why it went unnoticed. Fixing it is a one-line choice -- drop the
-  // filter in the template, or pass the raw column here -- but it changes
-  // rendered mail, so it is reported rather than taken.
-  it("pre-formats published_date, which the HTML template's second |date filter then blanks", async () => {
-    seedTheNewsroom();
-
-    const first = (await buildNeedEmailContext(session, needRow(), null))?.articles[0]!;
-
-    expect(first.published_date).toBe("Sept. 4, 2026, 9:30 a.m.");
-    expect(djangoDate(first.published_date, "N j, Y, P")).toBe("");
-  });
 });
 
 // ===========================================================================
-// The donation points line
+// Where to donate
 // ===========================================================================
 
-describe("buildNeedEmailContext -- the donation points line", () => {
-  it("shows the line for a food bank with donation points", async () => {
-    seedFoodbank({ id: 70, slug: "bath", name: "Bath", noDonationPoints: 12 });
+describe("buildNeedEmailContext -- where to donate", () => {
+  function setCompanies(foodbankId: number, companies: (string | null)[]): void {
+    companies.forEach((company, i) =>
+      db.prepare("UPDATE foodbankdonationpoint SET company = ? WHERE foodbank_id = ? AND slug = ?").run(company, foodbankId, `shop-${i + 1}`),
+    );
+  }
 
-    expect(await buildNeedEmailContext(session, needRow({ foodbank_id: 70 }), null)).toMatchObject({ show_donation_points: true });
+  it("counts the donation points and names the four biggest companies", async () => {
+    seedFoodbank({ id: 70, slug: "bath", name: "Bath", noDonationPoints: 12 });
+    setCompanies(70, ["Tesco", "Sainsbury's", "Tesco", "Marks & Spencer", "Sainsbury's", "Tesco", "Aldi", "Waitrose", "McColl's", "McColl's", null, ""]);
+    setCompanies(SALISBURY, ["Lidl", "Lidl", "Lidl"]);
+
+    const context = await buildNeedEmailContext(session, needRow({ foodbank_id: 70 }), null);
+
+    expect(context?.donation_points).toBe(12);
+    expect(context?.companies).toEqual([
+      { name: "Tesco", icon_slug: "tesco", shops: 3 },
+      // No icon file, so no icon.
+      { name: "McColl's", icon_slug: null, shops: 2 },
+      { name: "Sainsbury's", icon_slug: "sainsburys", shops: 2 },
+      { name: "Aldi", icon_slug: "aldi", shops: 1 },
+    ]);
   });
 
-  // The only value that hides it. A food bank with zero donation points has
-  // nothing behind /donationpoints/, so the link would be a dead end.
-  it("hides the line only for an explicit zero", async () => {
-    seedFoodbank({ id: 72, slug: "gosport", name: "Gosport", noDonationPoints: 0 });
+  it("has no companies when the donation points name none", async () => {
+    expect(await buildNeedEmailContext(session, needRow(), null)).toMatchObject({ donation_points: 3, companies: [] });
+  });
 
-    expect(await buildNeedEmailContext(session, needRow({ foodbank_id: 72 }), null)).toMatchObject({ show_donation_points: false });
+  it("gives the food bank's own address, phone and email", async () => {
+    db.prepare("UPDATE foodbank SET address = ?, phone_number = '01632 960001', delivery_phone_number = '01632 960002' WHERE id = ?").run(
+      "1 High Street\r\nSalisbury",
+      SALISBURY,
+    );
+
+    expect((await buildNeedEmailContext(session, needRow(), null))?.contact).toEqual({
+      address_lines: ["1 High Street", "Salisbury", "SP1 1AA"],
+      phone: "01632 960001",
+      email: "info@example.org",
+    });
+  });
+
+  it("prefers the delivery address and its phone number", async () => {
+    db.prepare(
+      "UPDATE foodbank SET delivery_address = ?, phone_number = '01632 960001', delivery_phone_number = '01632 960002', address_is_administrative = 1 WHERE id = ?",
+    ).run("Unit 2\r\nSP2 2BB", SALISBURY);
+
+    expect((await buildNeedEmailContext(session, needRow(), null))?.contact).toMatchObject({
+      address_lines: ["Unit 2", "SP2 2BB"],
+      phone: "01632 960002",
+    });
+  });
+
+  // An administrative address is an office, not somewhere to take food.
+  it("leaves out an administrative address", async () => {
+    db.prepare("UPDATE foodbank SET address_is_administrative = 1 WHERE id = ?").run(SALISBURY);
+
+    expect((await buildNeedEmailContext(session, needRow(), null))?.contact).toMatchObject({ address_lines: [], phone: null });
   });
 });
 
@@ -966,180 +1016,47 @@ describe("buildNeedEmailContext -- the donation points line", () => {
 // ===========================================================================
 
 describe("buildNeedEmailContext -- the subscriber paragraph", () => {
-  // gfadmin/views.py:2035 passes ONLY {need}, never {subscriber}, so the
-  // shipped preview really does render "...you subscribed to them at
-  // www.givefood.org.uk on  at ." with "?key=" on the unsubscribe link.
-  // Reproduced, not "fixed": inventing a plausible-looking fake subscriber
-  // would make the preview lie about the one paragraph that is per-recipient,
-  // which is the paragraph most likely to be wrong in the real mail.
-  it("renders the preview's blank subscriber paragraph when there is no subscriber", async () => {
-    const context = await buildNeedEmailContext(session, needRow(), null);
-
-    expect(context).toMatchObject({ subscriber_created_date: "", subscriber_created_time: "", unsub_key: "" });
+  // The preview has no subscriber: inventing one would make it lie about the
+  // one paragraph that is per-recipient.
+  it("leaves the subscriber fields empty when there is no subscriber", async () => {
+    expect(await buildNeedEmailContext(session, needRow(), null)).toMatchObject({ subscriber_created_date: "", unsub_key: "" });
   });
 
-  // The send path's half (notify/needEmail.ts:98-103 overrides these same
-  // three keys per recipient, so this is also the shape that must not drift
-  // from what that loop writes). unsub_key is passed through untouched: it is
-  // the key in the RFC 8058 List-Unsubscribe header as well as the link, and
-  // any transformation here would break one-click unsubscribe for everyone.
-  it("fills the paragraph from the subscriber the send path passes", async () => {
+  // unsub_key is passed through untouched: it is the key in the RFC 8058
+  // List-Unsubscribe header as well as the link.
+  it("fills them from the subscriber", async () => {
     const context = await buildNeedEmailContext(session, needRow(), {
       created: "2026-03-01 07:05:00.000000",
       unsub_key: "9f2b6c1d4e8a4f0b9c3d5e7a1b2c3d4e",
     });
 
-    expect(context).toMatchObject({
-      subscriber_created_date: "1st March 2026",
-      subscriber_created_time: "7:05 a.m.",
-      unsub_key: "9f2b6c1d4e8a4f0b9c3d5e7a1b2c3d4e",
-    });
+    expect(context).toMatchObject({ subscriber_created_date: "1 March 2026", unsub_key: "9f2b6c1d4e8a4f0b9c3d5e7a1b2c3d4e" });
   });
 });
 
-// ===========================================================================
-// formatSubscribedDate -- `{{ subscriber.created|date:"jS F Y" }}`
-// ===========================================================================
-
-// Both formatters are hand-rolled rather than routed through
-// @givefood/templates' djangoDate, because its token table has no F, g or a
-// (filters.ts:99-117). Every expectation below is Django's own output for the
-// same instant, produced by running django.template.defaultfilters.date under
-// the original site's venv -- not by reading the token docs.
 describe("formatSubscribedDate", () => {
-  it("matches Django's jS F Y on a stored Django-format timestamp", () => {
-    expect(formatSubscribedDate("2026-09-05 19:28:08.853000")).toBe("5th September 2026");
-  });
+  // Every month, because an off-by-one in the month table is invisible for
+  // most of any single-month test.
+  it("names all twelve months in full", () => {
+    const months = Array.from({ length: 12 }, (_, i) => formatSubscribedDate(`2026-${String(i + 1).padStart(2, "0")}-05 12:00:00.000000`));
 
-  // Django's S token has the 11th/12th/13th exception, and getting it wrong
-  // produces "11st" -- the kind of thing a recipient notices and nobody
-  // tests. All four suffixes plus the three exceptions, in one pass.
-  it("gets every ordinal suffix right, including the 11th-to-13th exception", () => {
-    const suffixes = [1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 30, 31].map((day) =>
-      formatSubscribedDate(`2026-01-${String(day).padStart(2, "0")} 09:00:00.000000`),
+    expect(months).toEqual(
+      ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"].map(
+        (month) => `5 ${month} 2026`,
+      ),
     );
-
-    expect(suffixes).toEqual([
-      "1st January 2026",
-      "2nd January 2026",
-      "3rd January 2026",
-      "4th January 2026",
-      "11th January 2026",
-      "12th January 2026",
-      "13th January 2026",
-      "21st January 2026",
-      "22nd January 2026",
-      "23rd January 2026",
-      "30th January 2026",
-      "31st January 2026",
-    ]);
   });
 
-  // F is the month's full name, which is NOT what djangoDate's N token gives
-  // ("Sept.", AP style) -- that is the whole reason this function exists
-  // instead of a djangoDate call. Asserted against the N-token output of the
-  // same instant so a future "just use djangoDate" change fails here rather
-  // than shipping "5th Sept. 2026" to 5,855 inboxes.
-  it("spells the month in full, unlike djangoDate's AP-style N token", () => {
-    expect(formatSubscribedDate("2026-09-05 19:28:08.853000")).toContain("September");
-    expect(djangoDate("2026-09-05 19:28:08.853000", "N")).toBe("Sept.");
+  // The two spellings this column has held, and a bare date, all read as UTC.
+  it("reads every stored spelling as the same UTC day", () => {
+    expect(formatSubscribedDate("2026-07-01T23:30:00.000Z")).toBe("1 July 2026");
+    expect(formatSubscribedDate("2026-07-01 23:30:00.000000")).toBe("1 July 2026");
+    expect(formatSubscribedDate("2026-07-01")).toBe("1 July 2026");
   });
 
-  // Every month, because MONTHS_FULL is an index-into-array and an off-by-one
-  // in it is invisible for eleven twelfths of any single-month test.
-  it("names all twelve months", () => {
-    const months = Array.from({ length: 12 }, (_, i) => formatSubscribedDate(`2026-${String(i + 1).padStart(2, "0")}-15 12:00:00.000000`));
-
-    expect(months).toEqual([
-      "15th January 2026",
-      "15th February 2026",
-      "15th March 2026",
-      "15th April 2026",
-      "15th May 2026",
-      "15th June 2026",
-      "15th July 2026",
-      "15th August 2026",
-      "15th September 2026",
-      "15th October 2026",
-      "15th November 2026",
-      "15th December 2026",
-    ]);
-  });
-
-  // The two spellings this column has held, and one it should not have but
-  // might: a bare date. All three are read as UTC, which is what the frozen
-  // TZ=UTC in vitest.config.mts and the Workers runtime both guarantee -- a
-  // developer in BST reading "2026-07-01 23:30" as local time would print
-  // the 2nd of July.
-  it("reads the ISO spelling and a bare date as the same UTC instant", () => {
-    expect(formatSubscribedDate("2026-07-01T23:30:00.000Z")).toBe("1st July 2026");
-    expect(formatSubscribedDate("2026-07-01 23:30:00.000000")).toBe("1st July 2026");
-    expect(formatSubscribedDate("2026-07-01")).toBe("1st July 2026");
-  });
-
-  // SUSPECT, PINNED AS-IS. djangoDate guards its parse (`Number.isNaN(date
-  // .getTime())` -> ""), these two do not -- so an unparseable or empty
-  // `created` renders literal "NaNth undefined NaN" into the email body
-  // instead of the blank the preview deliberately shows. Unreachable today:
-  // foodbanksubscriber.created is TEXT NOT NULL and every writer goes through
-  // pyNow(). It is asserted because the failure is loud in the worst possible
-  // place -- a bulk send, already in flight -- and because the fix, if anyone
-  // takes it, must be a decision about what an email should say rather than a
-  // silent copy of djangoDate's guard.
-  it("renders NaN garbage for an unparseable created, where djangoDate would render nothing", () => {
-    expect(formatSubscribedDate("")).toBe("NaNth undefined NaN");
-    expect(formatSubscribedDate("not a timestamp")).toBe("NaNth undefined NaN");
-    expect(djangoDate("", "jS F Y")).toBe("");
-  });
-});
-
-// ===========================================================================
-// formatSubscribedTime -- `{{ subscriber.created|date:"g:i a" }}`
-// ===========================================================================
-
-describe("formatSubscribedTime", () => {
-  // Django's `a` is "a.m."/"p.m." WITH the full stops -- and the .txt
-  // template's own trailing full stop after it is what makes the shipped mail
-  // say "at 7:28 p.m.." Both halves are deliberate; see the njk header.
-  it("matches Django's g:i a across the twelve-hour boundary", () => {
-    expect(formatSubscribedTime("2026-09-05 19:28:08.853000")).toBe("7:28 p.m.");
-    expect(formatSubscribedTime("2026-09-05 09:05:00.000000")).toBe("9:05 a.m.");
-    expect(formatSubscribedTime("2026-09-05 13:00:00.000000")).toBe("1:00 p.m.");
-    expect(formatSubscribedTime("2026-09-05 23:59:00.000000")).toBe("11:59 p.m.");
-  });
-
-  // g:i ALWAYS prints minutes; the P token used for article dates drops ":00"
-  // and says "midnight"/"noon" instead. Two formats, two behaviours, one
-  // email -- asserted side by side so that "unifying" them is a failing test
-  // rather than a quiet change to the subscriber paragraph.
-  it("keeps :00 minutes and the numeric hour, unlike the P token used for article dates", () => {
-    expect(formatSubscribedTime("2026-09-05 00:00:00.000000")).toBe("12:00 a.m.");
-    expect(formatSubscribedTime("2026-09-05 12:00:00.000000")).toBe("12:00 p.m.");
-    expect(djangoDate("2026-09-05 00:00:00.000000", "P")).toBe("midnight");
-    expect(djangoDate("2026-09-05 12:00:00.000000", "P")).toBe("noon");
-  });
-
-  // 12:30 a.m. and 12:30 p.m. are the two the modulo gets wrong if it is
-  // written `hours % 12` without the zero case -- "0:30 a.m." is not a time
-  // anyone writes.
-  it("calls the hour after midnight and the hour after noon 12, not 0", () => {
-    expect(formatSubscribedTime("2026-09-05 00:30:00.000000")).toBe("12:30 a.m.");
-    expect(formatSubscribedTime("2026-09-05 12:30:00.000000")).toBe("12:30 p.m.");
-  });
-
-  // Minutes are zero-padded, hours are not -- `g:i`, not `G:i` or `h:i`.
-  it("zero-pads the minutes but never the hour", () => {
-    expect(formatSubscribedTime("2026-09-05 08:07:00.000000")).toBe("8:07 a.m.");
-  });
-
-  // A bare date is midnight, matching the same value's date rendering above.
-  it("reads a bare date as midnight UTC", () => {
-    expect(formatSubscribedTime("2026-07-01")).toBe("12:00 a.m.");
-  });
-
-  // The other half of the missing guard -- see formatSubscribedDate's note.
-  it("renders NaN garbage for an unparseable created, where djangoDate would render nothing", () => {
-    expect(formatSubscribedTime("")).toBe("NaN:NaN p.m.");
-    expect(djangoDate("", "g:i a")).toBe("");
+  // Both templates leave the date out when it is empty.
+  it("is empty for a timestamp that will not parse", () => {
+    expect(formatSubscribedDate("")).toBe("");
+    expect(formatSubscribedDate("not a timestamp")).toBe("");
   });
 });

@@ -1,49 +1,46 @@
-{# The unsubscribe link is https here, not the http:// Django uses
-   (notification.txt:21 and notification.html:32 both hardcode it). A
-   deliberate divergence, 2026-09-05: this is the link a recipient clicks to
-   STOP receiving mail, so it should not depend on a 301 to get there, and
-   http in bulk mail is exactly what a link scanner flags. Everything else
-   in these two templates is verbatim, including the double full stop after
-   "p.m." -- that one is Django's and is left alone. #}
-{# gfwfbn/templates/wfbn/emails/notification.txt -- the plain-text half of
-   the subscriber need-notification email, served by
-   GET /admin/need/:id/email/ (any format other than the exact string
-   "html"), and by the send path when that lands.
+{# The need notification email, plain text half: the same content and order as
+   need_notification.njk, from the same context. Its links carry no utm
+   params, which would bury the address in a text email.
 
-   WRAPPED IN {% autoescape false %}. This package's Environment sets
-   autoescape: true globally (src/env.ts:45), which would ship "Tea &amp;
-   Coffee" into a plain-text body. Django escapes here too, which is why
-   the original writes |safe on full_name; switching the whole file off is
-   the equivalent, and covers change_text and the item loop as well.
-
-   Byte-faithful to the original, INCLUDING:
-     * the blank lines the {% if %}/{% for %} tags leave behind (Django
-       does not trim block newlines and neither does nunjucks by default),
-     * "http://" -- not https -- on the unsubscribe link (line 21),
-     * NO utm params anywhere (the TXT original has none, unlike the HTML),
-     * NO article published_date (the TXT original omits it),
-     * the single trailing space and absent final newline at end of file.
-   This body is in 5,855 already-delivered inboxes; do not tidy it.
-
-   `{% if articles.length %}`, not `{% if articles %}`: an empty JS array
-   is truthy in nunjucks, an empty Django queryset is not. #}{% autoescape false %}We've found a new list of items requested by {{ full_name }}. They are...
-
-{{ change_text }}{% if has_excess %}
-
-{{ full_name }} currently doesn't need anymore of these items: {% for item in excess_list %}{{ item }}{% if not loop.last %}, {% endif %}{% endfor %}.{% endif %}
-
-{% if articles.length %}
-News from {{ full_name }}...
-{% for article in articles %}
-{{ article.title_captialised }}
-{{ article.url_with_ref }}
+   WRAPPED IN {% autoescape false %}: the Environment escapes by default,
+   which would put "Tea &amp; Coffee" in a plain text body. #}{% autoescape false -%}
+{% set foodbank_url = "https://www.givefood.org.uk/needs/at/" + foodbank_slug + "/" -%}
+{{ headline }}
+{% if new_items.length %}
+NEW
+{% for item in new_items %}- {{ item }}
 {% endfor %}
-{% endif %}
-You can find more details at https://www.givefood.org.uk/needs/at/{{ foodbank_slug }}/
+STILL NEEDED
+{% for item in other_items %}- {{ item }}
+{% endfor %}{% elif other_items.length %}
+{% for item in other_items %}- {{ item }}
+{% endfor %}{% endif %}{% if excess_text %}
+Not needed right now: {{ excess_text }}
+{% endif %}{% if donation_points %}
+Find where to donate:
+{{ foodbank_url }}donationpoints/
+{% else %}
+Where to donate:
+{% for line in contact.address_lines %}{{ line }}
+{% endfor %}{% if contact.phone %}{{ contact.phone }}
+{% endif %}{{ contact.email }}
+{% endif %}{% if articles.length %}
+NEWS FROM {{ full_name|upper }}
+{% for article in articles %}{{ article.title_captialised }} ({{ article.published_date }})
+{{ article.url_with_ref }}
+{% endfor %}{% endif %}
+More about {{ full_name }}:
+{{ foodbank_url }}
 
-{% if show_donation_points %}🛒 Find donation points https://www.givefood.org.uk/needs/at/{{ foodbank_slug }}/donationpoints/{% endif %}
-🗺️ See other nearby food banks https://www.givefood.org.uk/needs/at/{{ foodbank_slug }}/nearby/
+Other food banks nearby:
+{{ foodbank_url }}nearby/
 
-Download our app to get notifications when you are at a donation point https://www.givefood.org.uk/apps/
+{% if donation_points %}Get a reminder at the shop with our free app:{% else %}Get alerts on your phone with our free app:{% endif %}
+iPhone: https://apps.apple.com/gb/app/give-food/id6755759247
+Android: https://play.google.com/store/apps/details?id=uk.org.givefood.android
 
-You're getting these emails because you subscribed to them at www.givefood.org.uk on {{ subscriber_created_date }} at {{ subscriber_created_time }}. To unsubscribe visit https://www.givefood.org.uk/needs/at/{{ foodbank_slug }}/updates/unsubscribe/?key={{ unsub_key }} {% endautoescape %}
+----
+You signed up for {{ full_name }} updates{% if subscriber_created_date %} on {{ subscriber_created_date }}{% endif %}.
+Unsubscribe:
+{{ foodbank_url }}updates/unsubscribe/?key={{ unsub_key }}
+{%- endautoescape %}

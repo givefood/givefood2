@@ -163,14 +163,14 @@ describe("the precompiled loader", () => {
     expect(xml.trimEnd().endsWith("</rss>")).toBe(true);
   });
 
-  it("holds all 144 templates the build script emitted, so a real name is never a typo away from missing", async () => {
+  it("holds all 146 templates the build script emitted, so a real name is never a typo away from missing", async () => {
     // Guards the assumption every other test in this file makes. If
     // precompile.ts ever stopped walking a subdirectory, the tests below
     // that render by name would fail with "template not found" and the ones
     // that inject would keep passing -- so this states the real count once,
     // where it is obvious what changed.
     const realNames = Object.keys(precompiledTemplates).filter((name) => !name.startsWith(INJECTED_PREFIX));
-    expect(realNames).toHaveLength(144);
+    expect(realNames).toHaveLength(146);
     expect(realNames).toContain("wfbn/rss.njk");
     expect(realNames).toContain("emails/need_notification_txt.njk");
     // Nested include paths are keyed by their path relative to templates/,
@@ -671,8 +671,7 @@ describe("the blocktrans and autoescape extensions", () => {
     // emails/need_notification_txt.njk is a PLAIN TEXT email body wrapped
     // entirely in {% autoescape false %}, and its own header explains why:
     // without it the Environment's global autoescape ships "Tea &amp;
-    // Coffee" into a plain-text body -- one whose exact bytes that header
-    // says are already in 5,855 delivered inboxes.
+    // Coffee" into a plain-text body.
     //
     // The second half is the one that could go wrong quietly. The extension
     // flips `context.env.opts.autoescape` on the SHARED, ISOLATE-LIFETIME
@@ -684,20 +683,20 @@ describe("the blocktrans and autoescape extensions", () => {
     const before = await render("wfbn/rss.njk", escapingContext);
     const email = await render("emails/need_notification_txt.njk", {
       full_name: "Tea & Coffee Foodbank",
-      change_text: "Beans <b>now</b>",
-      has_excess: false,
+      headline: "Tea & Coffee Foodbank needs 1 item",
+      new_items: [],
+      other_items: ["Beans <b>now</b>"],
       articles: [],
+      contact: { address_lines: [], phone: null, email: "info@example.org" },
       foodbank_slug: "salisbury",
-      show_donation_points: false,
-      subscriber_created_date: "1 January 2026",
-      subscriber_created_time: "9 a.m.",
+      donation_points: 0,
       unsub_key: "abc&123",
     });
     const after = await render("wfbn/rss.njk", escapingContext);
 
     // Inside the {% autoescape false %} block: nothing escaped, including
     // the ampersand in the unsubscribe key's query string.
-    expect(email).toContain("requested by Tea & Coffee Foodbank");
+    expect(email).toContain("Tea & Coffee Foodbank needs 1 item");
     expect(email).toContain("Beans <b>now</b>");
     expect(email).toContain("unsubscribe/?key=abc&123");
     expect(email).not.toContain("&amp;");

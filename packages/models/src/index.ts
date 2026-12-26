@@ -322,3 +322,5 @@ export * from "./pyDatetime";
 // HTML without running its scripts (the admin check page, the admin MCP's
 // fetch_page).
 export { decodeCloudflareEmails, decodeCfEmail } from "./cfEmail";
+
+export { isSameItem, newItems } from "./needCompare";

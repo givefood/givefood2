@@ -1,7 +1,6 @@
 import {
   buildNeedEmailContext,
   formatSubscribedDate,
-  formatSubscribedTime,
   getConfirmedSubscribersPage,
   getNeedById,
   type Session,
@@ -97,12 +96,11 @@ export async function handleNotifyNeedEmail(msg: NotifyNeedEmailMessage, env: En
   let lastId = msg.afterId;
   for (const subscriber of subscribers) {
     // The base context is built once per page -- food bank, item list and
-    // articles do not vary by recipient. Only these three do, and they are
-    // the paragraph the preview deliberately renders blank.
+    // articles do not vary by recipient. Only these two do, and they are
+    // the ones the preview leaves out.
     const context = {
       ...base,
       subscriber_created_date: formatSubscribedDate(subscriber.created),
-      subscriber_created_time: formatSubscribedTime(subscriber.created),
       unsub_key: subscriber.unsub_key,
     };
     const emoji = SUBJECT_EMOJI[Math.floor(Math.random() * SUBJECT_EMOJI.length)]!;

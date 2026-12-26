@@ -1,55 +1,72 @@
-import { djangoDate } from "@givefood/templates";
-import { getArticlesForNeedEmail, getFoodbankForNeedEmail } from "./needAdminExtras";
+import { djangoDate, slugify as djangoSlugify } from "@givefood/templates";
+import {
+  getArticlesForNeedEmail,
+  getFoodbankForNeedEmail,
+  getPreviousPublishedNeed,
+  getTopDonationPointCompanies,
+  type NeedEmailFoodbankRow,
+  type PreviousNeedRow,
+} from "./needAdminExtras";
 import type { FoodbankChangeRow } from "./needs";
 import type { Session } from "./types";
-import { fullNameLocaleAware, slugify, titleCapitalised, urlWithRefFoodbank } from "@givefood/models";
+import { fullNameLocaleAware, newItems, nonEmptyLines, slugify, titleCapitalised, urlWithRefFoodbank } from "@givefood/models";
 
-// The precomputed context behind gfwfbn/templates/wfbn/emails/notification.txt
-// and .html -- ported here as packages/templates/templates/emails/
-// need_notification_txt.njk and need_notification.njk.
+// The precomputed context behind the need notification email:
+// packages/templates/templates/emails/need_notification.njk (HTML) and
+// need_notification_txt.njk (plain text).
 //
-// Django's templates call model METHODS the template layer invokes for
-// free: need.foodbank.full_name(), need.excess_list(),
-// need.foodbank_name_slug(), need.foodbank.articles_month(), and per
-// article title_captialised()/url_with_ref(). nunjucks cannot call a
-// method on a plain D1 row, so every one of them is resolved here instead.
+// ONE shared builder with two callers: the admin preview (workers/site) and
+// the actual send (workers/jobs). That is why it lives in packages/db rather
+// than in either Worker -- the send MUST render the same body the preview
+// shows, and two independently-assembled contexts would drift.
 //
-// ONE shared builder, and now with two real callers: the admin preview
-// (workers/site) and the actual send (workers/jobs). That is why it lives
-// in packages/db rather than in either Worker -- the send MUST render the
-// same body the preview shows, and two independently-assembled contexts
-// would drift. The whole point of gfadmin/views.py:2023-2038's preview is
-// that the maintainer can trust it.
+// Everything a reader sees is decided here, so the HTML and plain text
+// halves cannot disagree about it and the templates hold only layout.
 
 export interface NeedEmailArticleContext {
   /** FoodbankArticle.title_captialised() -- articles.py:35-49. */
   title_captialised: string;
   /** FoodbankArticle.url_with_ref() -- articles.py:29-33. */
   url_with_ref: string;
-  /**
-   * Django renders `{{ article.published_date }}` bare in notification.html.
-   * With USE_L10N=True / LANGUAGE_CODE="en" / USE_TZ=False
-   * (givefood/settings.py:209-213) that localises through the en
-   * DATETIME_FORMAT, i.e. "N j, Y, P" -- this codebase's standing
-   * bare-datetime convention. Formatted here rather than in the template so
-   * a malformed legacy timestamp can never 500 the preview page.
-   */
+  /** "22 December", ready to print. */
   published_date: string;
+}
+
+export interface NeedEmailCompanyContext {
+  name: string;
+  /** Names the icon, static/img/co/256/<slug>.png. Null for a company with no icon. */
+  icon_slug: string | null;
+  shops: number;
+}
+
+export interface NeedEmailContactContext {
+  /** Empty when the only address we hold is an office, which takes no food. */
+  address_lines: string[];
+  phone: string | null;
+  email: string;
 }
 
 export interface NeedEmailContext {
   full_name: string;
   foodbank_slug: string;
-  change_text: string;
-  /** FoodbankChange.excess_list() -- needs.py:137-141. */
-  excess_list: string[];
-  has_excess: boolean;
-  /** The four utm params every internal link in notification.html carries. Rendered with |safe so the "&" stays a literal "&", as in the Django original. */
+  /** "Salisbury Foodbank needs 12 items". */
+  headline: string;
+  /** Items to tag as new. Only filled when some of the list is new and some is not. */
+  new_items: string[];
+  /** Every other item, in the food bank's own order. */
+  other_items: string[];
+  /** The line inboxes show after the subject. */
+  preheader: string;
+  /** "Baked Beans, Pasta and 3 more", or empty. */
+  excess_text: string;
+  /** The utm params every givefood.org.uk link in the HTML carries. */
   utm: string;
   articles: NeedEmailArticleContext[];
-  show_donation_points: boolean;
+  donation_points: number;
+  companies: NeedEmailCompanyContext[];
+  contact: NeedEmailContactContext;
+  /** Empty in the preview, see buildNeedEmailContext. */
   subscriber_created_date: string;
-  subscriber_created_time: string;
   unsub_key: string;
 }
 
@@ -59,7 +76,69 @@ export interface NeedEmailSubscriber {
   unsub_key: string;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
 const ARTICLES_MONTH_DAYS = 28; // Foodbank.articles_month() -- foodbank.py:573-575
+const MAX_ARTICLES = 3;
+const MAX_COMPANIES = 4;
+const MAX_EXCESS = 8;
+const MAX_PREHEADER_ITEMS = 6;
+// Past this the previous list is too old for "new" to mean much.
+const MAX_COMPARISON_DAYS = 183;
+// Above this share of new items, tagging each one marks nearly the whole list.
+const MOSTLY_NEW = 2 / 3;
+
+// change_text values that stand for "no list" rather than naming an item.
+const SENTINEL_HEADLINES: Record<string, (fullName: string) => string> = {
+  Nothing: (fullName) => `${fullName} doesn't need anything right now`,
+  Unknown: (fullName) => `We don't know what ${fullName} needs right now`,
+  Facebook: (fullName) => `${fullName} posts what it needs on Facebook`,
+};
+
+// Companies offered in the admin that static/img/co/256 has no icon for. An
+// email client shows a broken image where a web page would show nothing.
+const COMPANIES_WITHOUT_ICON = new Set(["farmfoods", "mccolls"]);
+
+export function companyIconSlug(company: string): string | null {
+  const slug = djangoSlugify(company);
+  return COMPANIES_WITHOUT_ICON.has(slug) ? null : slug;
+}
+
+function listItems(text: string | null): string[] {
+  return nonEmptyLines(text ?? "").map((line) => line.trim());
+}
+
+function capped(items: string[], max: number): string {
+  const shown = items.slice(0, max).join(", ");
+  return items.length > max ? `${shown} and ${items.length - max} more` : shown;
+}
+
+interface ListChange {
+  new_items: string[];
+  other_items: string[];
+  preheader: string;
+}
+
+function describeChange(items: string[], need: FoodbankChangeRow, previous: PreviousNeedRow | null): ListChange {
+  const plain: ListChange = {
+    new_items: [],
+    other_items: items,
+    preheader: capped(items, MAX_PREHEADER_ITEMS),
+  };
+  if (!previous || previous.change_text.trim() in SENTINEL_HEADLINES) return plain;
+  const age = parseStoredUtc(need.created).getTime() - parseStoredUtc(previous.created).getTime();
+  if (age > MAX_COMPARISON_DAYS * DAY_MS) return plain;
+
+  const fresh = newItems(items, listItems(previous.change_text));
+  if (fresh.length === 0) return plain;
+
+  const preheader = `New: ${capped(fresh, MAX_PREHEADER_ITEMS)}`;
+  if (fresh.length > items.length * MOSTLY_NEW) return { ...plain, preheader };
+  return {
+    new_items: fresh,
+    other_items: items.filter((item) => !fresh.includes(item)),
+    preheader,
+  };
+}
 
 export async function buildNeedEmailContext(
   session: Session,
@@ -70,14 +149,20 @@ export async function buildNeedEmailContext(
   const foodbank = await getFoodbankForNeedEmail(session, need.foodbank_id);
   if (!foodbank) return null;
 
-  const cutoff = new Date(Date.now() - ARTICLES_MONTH_DAYS * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  const articleRows = await getArticlesForNeedEmail(session, foodbank.id, cutoff);
+  const cutoff = new Date(Date.now() - ARTICLES_MONTH_DAYS * DAY_MS).toISOString().slice(0, 10);
+  const [articleRows, previous, companies] = await Promise.all([
+    getArticlesForNeedEmail(session, foodbank.id, cutoff),
+    getPreviousPublishedNeed(session, foodbank.id, need.created),
+    getTopDonationPointCompanies(session, foodbank.id, MAX_COMPANIES),
+  ]);
 
-  // The emails are English-only: no wfbn/emails/* template loads {% i18n %},
-  // and localising them would visibly change mail 5,855 people already
-  // receive. fullNameLocaleAware is called with a fixed "en" rather than the
-  // request's locale for that reason.
+  // The emails are English-only: localising them would visibly change mail
+  // people already receive. fullNameLocaleAware is called with a fixed "en"
+  // rather than the request's locale for that reason.
   const fullName = fullNameLocaleAware(foodbank.name, foodbank.alt_name, "en");
+
+  const sentinelHeadline = SENTINEL_HEADLINES[need.change_text.trim()];
+  const items = sentinelHeadline ? [] : listItems(need.change_text);
 
   // need.foodbank_name_slug (needs.py:90-91) is slugify() over the
   // DENORMALISED foodbank_name column, not over the live foodbank.name --
@@ -89,27 +174,32 @@ export async function buildNeedEmailContext(
   return {
     full_name: fullName,
     foodbank_slug: foodbank.slug,
-    change_text: need.change_text,
-    excess_list: need.excess_change_text ? need.excess_change_text.split("\n") : [],
-    has_excess: !!need.excess_change_text,
+    headline: sentinelHeadline ? sentinelHeadline(fullName) : `${fullName} needs ${items.length} item${items.length === 1 ? "" : "s"}`,
+    ...describeChange(items, need, previous),
+    excess_text: capped(listItems(need.excess_change_text), MAX_EXCESS),
     utm,
-    articles: articleRows.map((article) => ({
+    articles: articleRows.slice(0, MAX_ARTICLES).map((article) => ({
       title_captialised: titleCapitalised(article.title),
       url_with_ref: safeUrlWithRef(article.url),
-      published_date: djangoDate(article.published_date, "N j, Y, P"),
+      published_date: formatDay(article.published_date),
     })),
-    // `!= 0` in BOTH templates (notification.txt line 16, notification.html
-    // line 25). The count is live and never NULL since 0028.
-    show_donation_points: foodbank.no_donation_points !== 0,
-    // gfadmin/views.py:2035 passes ONLY {need} -- never {subscriber} -- so
-    // the preview genuinely renders "...you subscribed to them at
-    // www.givefood.org.uk on  at ." with an empty unsubscribe key.
-    // Reproduced, not "fixed": that is what the shipped preview shows, and
-    // inventing a fake subscriber would make the preview lie about the one
-    // paragraph that is per-recipient in the real mail.
+    donation_points: foodbank.no_donation_points,
+    companies: companies.map(({ company, shops }) => ({ name: company, icon_slug: companyIconSlug(company), shops })),
+    contact: contactDetails(foodbank),
+    // The preview has no subscriber, and both templates leave the date out
+    // rather than inventing one.
     subscriber_created_date: subscriber ? formatSubscribedDate(subscriber.created) : "",
-    subscriber_created_time: subscriber ? formatSubscribedTime(subscriber.created) : "",
     unsub_key: subscriber ? subscriber.unsub_key : "",
+  };
+}
+
+function contactDetails(foodbank: NeedEmailFoodbankRow): NeedEmailContactContext {
+  const delivery = foodbank.delivery_address?.trim();
+  const ownAddress = foodbank.address_is_administrative ? "" : `${foodbank.address}\n${foodbank.postcode}`;
+  return {
+    address_lines: listItems(delivery || ownAddress),
+    phone: (delivery && foodbank.delivery_phone_number) || foodbank.phone_number || null,
+    email: foodbank.contact_email,
   };
 }
 
@@ -126,14 +216,6 @@ function safeUrlWithRef(url: string): string {
   }
 }
 
-// `{{ subscriber.created|date:"jS F Y" }}` and `|date:"g:i a"`. Not routed
-// through @givefood/templates' djangoDate: its DATE_FORMAT_TOKENS table
-// (packages/templates/src/filters.ts:99-124) has no F, g or a token yet,
-// and adding three tokens to a filter every ported template shares is a
-// change for the work package that actually needs them -- the send path.
-// Both functions are unreachable from the preview route, which always
-// passes subscriber = null; they exist so the send path has one correct
-// implementation waiting rather than inventing a second one.
 const MONTHS_FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 function parseStoredUtc(value: string): Date {
@@ -142,24 +224,17 @@ function parseStoredUtc(value: string): Date {
   return new Date(`${hasTime ? withT.replace(/Z$/, "") : `${withT}T00:00:00`}Z`);
 }
 
-function ordinalSuffix(day: number): string {
-  if (day >= 11 && day <= 13) return `${day}th`;
-  const last = day % 10;
-  if (last === 1) return `${day}st`;
-  if (last === 2) return `${day}nd`;
-  if (last === 3) return `${day}rd`;
-  return `${day}th`;
+/** "2 December", with the year when it is not this one. */
+function formatDay(stored: string): string {
+  const d = parseStoredUtc(stored);
+  if (Number.isNaN(d.getTime())) return "";
+  const day = `${d.getUTCDate()} ${MONTHS_FULL[d.getUTCMonth()]}`;
+  return d.getUTCFullYear() === new Date().getUTCFullYear() ? day : `${day} ${d.getUTCFullYear()}`;
 }
 
+/** "3 March 2024", or empty for a timestamp that will not parse. */
 export function formatSubscribedDate(created: string): string {
   const d = parseStoredUtc(created);
-  return `${ordinalSuffix(d.getUTCDate())} ${MONTHS_FULL[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
-}
-
-export function formatSubscribedTime(created: string): string {
-  const d = parseStoredUtc(created);
-  const hours24 = d.getUTCHours();
-  const hours12 = hours24 % 12 === 0 ? 12 : hours24 % 12;
-  const minutes = String(d.getUTCMinutes()).padStart(2, "0");
-  return `${hours12}:${minutes} ${hours24 < 12 ? "a.m." : "p.m."}`;
+  if (Number.isNaN(d.getTime())) return "";
+  return `${d.getUTCDate()} ${MONTHS_FULL[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }

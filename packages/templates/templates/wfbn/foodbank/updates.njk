@@ -49,6 +49,13 @@
 
           <div class="column is-6">
             <p>{{ message|linebreaksbr }}</p>
+            {% if confirm_unsubscribe %}
+            {# No action: the form posts back to this address, which holds the key. #}
+            <form method="post" class="mt-4">
+              <input type="hidden" name="from" value="page">
+              <button type="submit" class="button is-info">Unsubscribe</button>
+            </form>
+            {% endif %}
           </div>
 
       </div>

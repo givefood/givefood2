@@ -25,10 +25,9 @@ import type { AppEnv } from "../types";
 //
 // The same reasoning covers two PUBLIC routes, which are not an access-control
 // problem but are the same root cause. GET /needs/at/<slug>/updates/confirm/
-// and .../unsubscribe/ MUTATE (confirm a subscriber, delete a subscriber) and
-// send mail; a cache HIT would return the success page WITHOUT running the
-// Worker, so someone clicking Unsubscribe would be told it worked while the
-// row survived. And /write/to/<slug>/email/done/?email=... renders the
+// MUTATES (confirms a subscriber) and sends mail; a cache HIT would return the
+// success page WITHOUT running the Worker, so someone would be told it worked
+// while the row stayed unconfirmed. .../unsubscribe/ is keyed to one person. And /write/to/<slug>/email/done/?email=... renders the
 // visitor's own address back to them, which should not sit in a shared cache.
 //
 // `private` bars shared caches; `no-store` bars storing it anywhere at all;

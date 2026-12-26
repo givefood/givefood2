@@ -95,18 +95,62 @@ export interface NeedEmailFoodbankRow {
   name: string;
   alt_name: string | null;
   no_donation_points: number;
+  address: string;
+  postcode: string;
+  address_is_administrative: number;
+  delivery_address: string | null;
+  phone_number: string | null;
+  delivery_phone_number: string | null;
+  contact_email: string;
 }
 
-// The notification email templates touch exactly five food bank fields
-// (slug, and name/alt_name via full_name(), plus no_donation_points for the
-// "Find donation points" line). A narrow SELECT rather than reusing
-// getFoodbankBySlug/getFoodbanksByIds, both of which do `SELECT *` and carry
-// a second statement for latest_need -- neither of which this path needs.
+// Only the food bank fields the notification email reads: its name and slug,
+// and the contact details shown when it has no donation points. A narrow
+// SELECT rather than reusing getFoodbankBySlug/getFoodbanksByIds, both of
+// which do `SELECT *` and carry a second statement for latest_need.
 export async function getFoodbankForNeedEmail(session: Session, foodbankId: number): Promise<NeedEmailFoodbankRow | null> {
   return session
-    .prepare("SELECT id, slug, name, alt_name, no_donation_points FROM foodbank_full WHERE id = ?")
+    .prepare(
+      "SELECT id, slug, name, alt_name, no_donation_points, address, postcode, address_is_administrative, " +
+        "delivery_address, phone_number, delivery_phone_number, contact_email FROM foodbank_full WHERE id = ?",
+    )
     .bind(foodbankId)
     .first<NeedEmailFoodbankRow>();
+}
+
+export interface PreviousNeedRow {
+  change_text: string;
+  created: string;
+}
+
+// The published list before this one, which the email compares against to say
+// what is new. INDEXED BY because foodbankchange is large and a scan here
+// would run once per page of subscribers.
+export async function getPreviousPublishedNeed(session: Session, foodbankId: number, before: string): Promise<PreviousNeedRow | null> {
+  return session
+    .prepare(
+      "SELECT change_text, created FROM foodbankchange INDEXED BY change_foodbank_created_idx " +
+        "WHERE foodbank_id = ? AND created < ? AND published = 1 ORDER BY created DESC LIMIT 1",
+    )
+    .bind(foodbankId, before)
+    .first<PreviousNeedRow>();
+}
+
+export interface DonationPointCompanyCount {
+  company: string;
+  shops: number;
+}
+
+/** The companies with the most donation points for this food bank, biggest first. */
+export async function getTopDonationPointCompanies(session: Session, foodbankId: number, limit: number): Promise<DonationPointCompanyCount[]> {
+  const result = await session
+    .prepare(
+      "SELECT company, COUNT(*) AS shops FROM foodbankdonationpoint " +
+        "WHERE foodbank_id = ? AND company IS NOT NULL AND company <> '' GROUP BY company ORDER BY shops DESC, company LIMIT ?",
+    )
+    .bind(foodbankId, limit)
+    .all<DonationPointCompanyCount>();
+  return result.results;
 }
 
 export interface NeedEmailArticleRow {
@@ -121,8 +165,7 @@ export interface NeedEmailArticleRow {
 //  published_date__gte=timezone.now() - timedelta(days=28))
 //  .order_by("-published_date")`. Unbounded in Django and unbounded here:
 // it is one food bank's own RSS output over 28 days, which is inherently a
-// handful of rows, and a LIMIT would silently change what 5,855 subscribers
-// see in the "News from..." block.
+// handful of rows. The email shows the first few (needEmailContext.ts).
 //
 // COMPARED ON THE DATE PREFIX, not the whole timestamp. foodbankarticle
 // holds two different timestamp spellings: rows migrated from Postgres are
