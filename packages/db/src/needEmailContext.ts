@@ -36,7 +36,8 @@ export interface NeedEmailCompanyContext {
   name: string;
   /** Names the icon, static/img/co/256/<slug>.png. Null for a company with no icon. */
   icon_slug: string | null;
-  shops: number;
+  /** "9 shops", or the street when there is only one. */
+  where: string;
 }
 
 export interface NeedEmailContactContext {
@@ -97,6 +98,15 @@ const SENTINEL_HEADLINES: Record<string, (fullName: string) => string> = {
 // Companies offered in the admin that static/img/co/256 has no icon for. An
 // email client shows a broken image where a web page would show nothing.
 const COMPANIES_WITHOUT_ICON = new Set(["farmfoods", "mccolls"]);
+
+// The first line of a shop's address that helps someone find it. A few start
+// with the company again ("Tesco Stores Ltd") or a bare "Unit 3 & 4".
+function shopStreet(company: string, address: string): string {
+  const lines = listItems(address);
+  const bareNumber = /^(\d+[a-z]?|units? [a-z0-9]{1,3}( ?[&-] ?[a-z0-9]{1,3})?)$/i;
+  const useful = lines.find((line) => !line.toLowerCase().startsWith(company.toLowerCase()) && !bareNumber.test(line));
+  return useful ?? lines[0] ?? "1 shop";
+}
 
 export function companyIconSlug(company: string): string | null {
   const slug = djangoSlugify(company);
@@ -184,7 +194,11 @@ export async function buildNeedEmailContext(
       published_date: formatDay(article.published_date),
     })),
     donation_points: foodbank.no_donation_points,
-    companies: companies.map(({ company, shops }) => ({ name: company, icon_slug: companyIconSlug(company), shops })),
+    companies: companies.map(({ company, shops, address }) => ({
+      name: company,
+      icon_slug: companyIconSlug(company),
+      where: shops === 1 ? shopStreet(company, address) : `${shops} shops`,
+    })),
     contact: contactDetails(foodbank),
     // The preview has no subscriber, and both templates leave the date out
     // rather than inventing one.

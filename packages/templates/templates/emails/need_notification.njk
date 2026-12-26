@@ -39,7 +39,7 @@
 {% for pair in companies|batch(2) %}<tr>{% for company in pair %}<td width="50%" valign="top" style="padding: 0 8px 12px 0">
 <table role="presentation" border="0" cellpadding="0" cellspacing="0"><tr>
 {% if company.icon_slug %}<td width="48" valign="middle"><img src="https://www.givefood.org.uk/static/img/co/256/{{ company.icon_slug }}.png" width="36" height="36" alt="" style="display: block"></td>{% endif %}
-<td valign="middle" style="font-size: 16px; line-height: 22px"><strong>{{ company.name }}</strong><br>{{ company.shops }} shop{% if company.shops != 1 %}s{% endif %}</td>
+<td valign="middle" style="font-size: 16px; line-height: 22px"><strong>{{ company.name }}</strong><br>{{ company.where }}</td>
 </tr></table>
 </td>{% endfor %}{% if pair.length == 1 %}<td width="50%"></td>{% endif %}</tr>
 {% endfor %}</table>{% endif %}

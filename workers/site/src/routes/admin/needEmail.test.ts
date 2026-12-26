@@ -95,7 +95,7 @@ CREATE TABLE foodbank (
   phone_number TEXT, delivery_phone_number TEXT, contact_email TEXT NOT NULL DEFAULT 'info@example.org'
 );
 CREATE TABLE foodbanklocation (id INTEGER PRIMARY KEY, foodbank_id INTEGER NOT NULL);
-CREATE TABLE foodbankdonationpoint (id INTEGER PRIMARY KEY, foodbank_id INTEGER NOT NULL, company TEXT);
+CREATE TABLE foodbankdonationpoint (id INTEGER PRIMARY KEY, foodbank_id INTEGER NOT NULL, company TEXT, address TEXT NOT NULL);
 
 CREATE VIEW foodbank_full AS
   SELECT f.*,
@@ -272,7 +272,7 @@ function seedFoodbank(fb: { id: number; name: string; slug: string; altName?: st
     fb.slug,
   );
   for (let i = 1; i <= (fb.donationPoints ?? 3); i++) {
-    db.prepare("INSERT INTO foodbankdonationpoint (id, foodbank_id, company) VALUES (?, ?, 'Tesco')").run(fb.id * 100 + i, fb.id);
+    db.prepare("INSERT INTO foodbankdonationpoint (id, foodbank_id, company, address) VALUES (?, ?, 'Tesco', 'Station Road')").run(fb.id * 100 + i, fb.id);
   }
 }
 
@@ -342,7 +342,7 @@ const PREVIEW_STATEMENTS = [
   "SELECT id, published_date, title, url FROM foodbankarticle WHERE foodbank_id = ?1 AND substr(published_date, 1, 10) >= ?2 ORDER BY published_date DESC",
   "SELECT change_text, created FROM foodbankchange INDEXED BY change_foodbank_created_idx " +
     "WHERE foodbank_id = ? AND created < ? AND published = 1 ORDER BY created DESC LIMIT 1",
-  "SELECT company, COUNT(*) AS shops FROM foodbankdonationpoint " +
+  "SELECT company, COUNT(*) AS shops, MIN(address) AS address FROM foodbankdonationpoint " +
     "WHERE foodbank_id = ? AND company IS NOT NULL AND company <> '' GROUP BY company ORDER BY shops DESC, company LIMIT ?",
 ];
 

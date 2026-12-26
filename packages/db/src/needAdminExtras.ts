@@ -139,13 +139,15 @@ export async function getPreviousPublishedNeed(session: Session, foodbankId: num
 export interface DonationPointCompanyCount {
   company: string;
   shops: number;
+  /** One of its shops' addresses: the shop's own when there is only one. */
+  address: string;
 }
 
 /** The companies with the most donation points for this food bank, biggest first. */
 export async function getTopDonationPointCompanies(session: Session, foodbankId: number, limit: number): Promise<DonationPointCompanyCount[]> {
   const result = await session
     .prepare(
-      "SELECT company, COUNT(*) AS shops FROM foodbankdonationpoint " +
+      "SELECT company, COUNT(*) AS shops, MIN(address) AS address FROM foodbankdonationpoint " +
         "WHERE foodbank_id = ? AND company IS NOT NULL AND company <> '' GROUP BY company ORDER BY shops DESC, company LIMIT ?",
     )
     .bind(foodbankId, limit)
