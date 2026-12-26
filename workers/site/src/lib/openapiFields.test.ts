@@ -162,10 +162,12 @@ describe("the real API 2 spec", () => {
     expect(real.table("/constituency/{slug}/").rows.some((r) => r.name === "mp")).toBe(false);
   });
 
-  it("documents /donationpoints/ by its GeoJSON properties", () => {
+  // Its default format is GeoJSON, but the plain list has the same fields.
+  it("documents /donationpoints/ by its plain list", () => {
     const table = real.table("/donationpoints/");
 
-    expect(table.geojsonProperties).toBe(true);
+    expect(table.geojsonProperties).toBe(false);
+    expect(table.rows.map((r) => r.name)).toContain("lat_lng");
     expect(table.rows.map((r) => r.name)).toContain("company_slug");
   });
 });

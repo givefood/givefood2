@@ -127,7 +127,7 @@ const cacheHeader = (maxAge: number): Schema => ({
 });
 
 const XML_NOTE =
-  "The same data as the JSON response, as XML. A list is wrapped in a plural element, with one singular element per item (for example <needs><need>...</need></needs>), except that donation point items are named <None>. Null values and empty strings are both empty elements. Date-times have six fractional digits, or none when the microseconds are zero.";
+  "The same data as the JSON response, as XML. A list is wrapped in a plural element, with one singular element per item (for example <needs><need>...</need></needs>), except that donation points are named <None> in /foodbank/{slug}/ and /donationpoints/search/. Null values and empty strings are both empty elements. Date-times have six fractional digits, or none when the microseconds are zero.";
 const CSV_NOTE =
   "The same data as CSV, in UTF-8, with a header row and one row per item. Nested fields are joined with an underscore, so `politics.mp_party` is the column `politics_mp_party`. `lat_lng` is split into `latitude` and `longitude`. Date-times are to the second, with a space separator (2026-11-28 15:19:16). Null values are empty cells. Cells can contain line breaks, for example in addresses and lists of needs. New columns are added at the end.";
 const YAML_NOTE =
@@ -239,6 +239,27 @@ const foodbankRef = (withFacebook: boolean): Schema =>
     urls: obj({ self: url("API URL of the food bank."), html: url("Give Food page for the food bank.") }),
   });
 
+// The fields of /donationpoints/, the same in all its formats but for how
+// `web` says there is no website.
+const donationPointListProperties = (web: Schema): Record<string, Schema> => ({
+  name: str('Name of the donation point. For a delivery address, the food bank\'s name followed by " delivery address".'),
+  slug: ref("Slug"),
+  ...companyFields("when the donation point isn't at a chain, and always null for a delivery address."),
+  address: str(`${FULL_ADDRESS} For a delivery address, this is the food bank's main address: only the coordinates are the delivery address's.`),
+  url: url("Give Food page for the donation point, or for the food bank in the case of a delivery address."),
+  network: nullable("string", "Network of the food bank collected for."),
+  telephone: nullable("string", "Phone number. For a delivery address, the food bank's main phone number."),
+  web,
+  foodbank: str("Name of the food bank collected for."),
+  foodbank_full_name: str(`Full name of the food bank collected for: ${FULL_NAME_RULE}`),
+  foodbank_slug: ref("FoodbankSlug"),
+  foodbank_url: url("Give Food page for the food bank collected for."),
+  parliamentary_constituency: nullable(
+    "string",
+    "Name of the parliamentary constituency. For a delivery address, the food bank's main address's constituency.",
+  ),
+});
+
 function featureCollection(name: string, feature: Schema, description: string): Schema {
   return obj(
     {
@@ -268,7 +289,7 @@ export const API2_OPENAPI = {
     description: [
       "Give Food maintains the largest public database of UK food banks and the items they are asking to have donated. This API gives read-only access to it over HTTPS.",
       "",
-      "No key or sign-up is needed. Every endpoint answers GET, and all but /donationpoints/ take a `format` query parameter of `json` (the default), `xml` or `yaml`, plus `geojson` and `csv` where noted. /donationpoints/ is GeoJSON (the default) or CSV only. Paths end with a slash, as written here; without it the response is a 301 redirect to the slashed path.",
+      "No key or sign-up is needed. Every endpoint answers GET, and takes a `format` query parameter of `json` (the default), `xml` or `yaml`, plus `geojson` and `csv` where noted. Only /donationpoints/ has a different default, `geojson`. Paths end with a slash, as written here; without it the response is a 301 redirect to the slashed path.",
       "",
       "Every path is also served without the version, under https://www.givefood.org.uk/api/ (for example /api/foodbanks/). The `self` URLs in responses, and `json` in GeoJSON, always point at the /api/2/ form, whichever prefix served the request. The `html` and `url` URLs are Give Food web pages, not API URLs.",
       "",
@@ -441,10 +462,15 @@ export const API2_OPENAPI = {
         tags: ["Donation points"],
         summary: "List all donation points",
         description:
-          "Every donation point as GeoJSON, followed by one feature for each food bank that has a separate delivery address for donations. For a delivery address only the Point is at the delivery address; the other properties are the food bank's own. GeoJSON is the default here. With `format=csv`, one row for each of the same features, with their properties, `latitude` and `longitude` as columns; `foodbank_slug` matches `slug` in the /foodbanks/ CSV.",
-        parameters: [formatParam(["geojson", "csv"], "geojson", FORMAT_DESCRIPTION)],
+          "Every donation point, followed by one entry for each food bank that has a separate delivery address for donations. For a delivery address only the coordinates are the delivery address's; everything else is the food bank's own. The default format here is GeoJSON, a FeatureCollection with one Point per entry; use `format=json` for a plain list of the same fields with `lat_lng`. With `format=csv`, one row per entry; its `foodbank_slug` column matches `slug` in the /foodbanks/ CSV.",
+        parameters: [formatParam(["geojson", "json", "xml", "yaml", "csv"], "geojson", FORMAT_DESCRIPTION)],
         responses: {
-          "200": ok("All donation points.", ref("DonationPointsFeatureCollection"), SECONDS_IN_WEEK, ["csv"]),
+          "200": ok(
+            "All donation points.",
+            { oneOf: [ref("DonationPointsFeatureCollection"), arrayOf(ref("DonationPoint"))] },
+            SECONDS_IN_WEEK,
+            ["xml", "yaml", "csv"],
+          ),
           "400": BAD_REQUEST,
         },
       },
@@ -960,6 +986,18 @@ export const API2_OPENAPI = {
       ),
 
       // --- donation points ---------------------------------------------------
+      DonationPoint: obj(
+        {
+          ...donationPointListProperties({
+            type: ["string", "null"],
+            format: "uri",
+            description: "Website, with a ref=givefood.org.uk query parameter added, or null when there is none.",
+          }),
+          lat_lng: { $ref: "#/components/schemas/LatLng", description: "Latitude and longitude, separated by a comma. For a delivery address, those of the delivery address." },
+        },
+        undefined,
+        { description: "A donation point or food bank delivery address, as listed by /donationpoints/." },
+      ),
       DonationPointSearchResult: obj(
         {
           id: ref("Uuid"),
@@ -1163,30 +1201,15 @@ export const API2_OPENAPI = {
       DonationPointsFeatureCollection: featureCollection(
         "DonationPointsFeatureCollection",
         pointFeature(
-          obj({
-            name: str('Name of the donation point. For a delivery address, the food bank\'s name followed by " delivery address".'),
-            slug: ref("Slug"),
-            ...companyFields("when the donation point isn't at a chain, and always null for a delivery address."),
-            address: str(`${FULL_ADDRESS} For a delivery address, this is the food bank's main address: only the geometry is at the delivery address.`),
-            url: url("Give Food page for the donation point, or for the food bank in the case of a delivery address."),
-            network: nullable("string", "Network of the food bank collected for."),
-            telephone: nullable("string", "Phone number. For a delivery address, the food bank's main phone number."),
-            web: {
+          obj(
+            donationPointListProperties({
               anyOf: [{ type: "string", format: "uri" }, { type: "boolean", const: false }],
               description:
                 "Website, with a ref=givefood.org.uk query parameter added. `false`, not null, when a donation point has no website.",
-            },
-            foodbank: str("Name of the food bank collected for."),
-            foodbank_full_name: str(`Full name of the food bank collected for: ${FULL_NAME_RULE}`),
-            foodbank_slug: ref("FoodbankSlug"),
-            foodbank_url: url("Give Food page for the food bank collected for."),
-            parliamentary_constituency: nullable(
-              "string",
-              "Name of the parliamentary constituency. For a delivery address, the food bank's main address's constituency.",
-            ),
-          }),
+            }),
+          ),
         ),
-        "/donationpoints/: one Point per donation point, then one per food bank delivery address.",
+        "/donationpoints/, by default or with ?format=geojson: one Point per donation point, then one per food bank delivery address.",
       ),
       ConstituencyFeatureCollection: featureCollection(
         "ConstituencyFeatureCollection",

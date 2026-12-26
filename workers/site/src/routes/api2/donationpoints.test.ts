@@ -385,16 +385,6 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/", () => {
     expect(res.headers.get("Access-Control-Allow-Origin")).toBe("*");
   });
 
-  // format defaults to geojson here, unlike every other gfapi2 endpoint, and
-  // any other value is a bare 400 before ApiResponse's own (wider) table is
-  // reached. Pinned because the projection changes what the query returns and
-  // this is the guard that says the handler's contract did not move with it.
-  it("400s on any format other than geojson", async () => {
-    expect((await get("/api/2/donationpoints/?format=json")).status).toBe(400);
-    expect((await get("/api/2/donationpoints/?format=xml")).status).toBe(400);
-    expect((await get("/api/2/donationpoints/?format=geojson")).status).toBe(200);
-  });
-
   // THE PROJECTION ITSELF. Everything above is equally true of the `SELECT *`
   // this replaced -- that is exactly why this file was run green against it
   // first -- so a revert would be invisible without looking at the statement
@@ -741,10 +731,69 @@ describe("api2 donationpoints -- GET /api/2/donationpoints/?format=csv", () => {
     expect(records[2]).toMatchObject({ latitude: "51.26", longitude: "-2.19" });
   });
 
-  it("still 400s the other formats, and csv on the search", async () => {
-    for (const format of ["json", "xml", "yaml", "CSV", ""]) {
+  it("still 400s unknown formats, and csv on the search", async () => {
+    for (const format of ["JSON", "rss", "CSV", ""]) {
       expect((await get(`/api/2/donationpoints/?format=${format}`)).status, format).toBe(400);
     }
     expect((await get("/api/2/donationpoints/search/?lat_lng=51.07,-1.79&format=csv")).status).toBe(400);
+  });
+});
+
+// ?format=json, xml and yaml, added for the data repository. The same entries
+// and fields as the GeoJSON, flat, so all five formats can be used alike.
+describe("api2 donationpoints -- GET /api/2/donationpoints/?format=json, xml and yaml", () => {
+  type Geo = { features: { geometry: { coordinates: [number, number] }; properties: Record<string, unknown> }[] };
+
+  it("lists the GeoJSON's entries, in its order, with lat_lng, and null for no website", async () => {
+    const res = await get("/api/2/donationpoints/?format=json");
+    const items = (await res.json()) as Record<string, unknown>[];
+    const geo = (await (await get("/api/2/donationpoints/")).json()) as Geo;
+
+    expect(res.headers.get("Content-Type")).toBe("application/json");
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=300, s-maxage=604800");
+    expect(items.map((item) => item.name)).toEqual(["Tesco Extra", "Aldi Westbury", "Westbury delivery address"]);
+    expect(items).toEqual(
+      geo.features.map(({ geometry, properties }) => ({
+        ...properties,
+        web: properties.web === false ? null : properties.web,
+        lat_lng: [...geometry.coordinates].reverse().join(","),
+      })),
+    );
+    expect(items[1]!.web).toBeNull();
+  });
+
+  // GeoJSON was this endpoint's only format for years, so a request that names
+  // none must go on getting it.
+  it("still answers a request with no format in GeoJSON", async () => {
+    const bare = await (await get("/api/2/donationpoints/")).text();
+
+    expect(JSON.parse(bare).type).toBe("FeatureCollection");
+    expect(bare).toBe(await (await get("/api/2/donationpoints/?format=geojson")).text());
+  });
+
+  it("names each XML item <donationpoint>, not <None>", async () => {
+    const res = await get("/api/2/donationpoints/?format=xml");
+    const xml = await res.text();
+
+    expect(res.headers.get("Content-Type")).toBe("text/xml");
+    expect(xml).toContain("<donationpoints>\n    <donationpoint>\n        <name>Tesco Extra</name>");
+    expect(xml.match(/<donationpoint>/g)).toHaveLength(3);
+    expect(xml).toContain("<web/>");
+    expect(xml).not.toContain("<None>");
+  });
+
+  it("lists the same entries as YAML", async () => {
+    const res = await get("/api/2/donationpoints/?format=yaml");
+    const yaml = await res.text();
+
+    expect(res.headers.get("Content-Type")).toBe("text/yaml");
+    expect(yaml.match(/^- address:/gm)).toHaveLength(3);
+    expect(yaml).toContain("name: Westbury delivery address");
+    expect(yaml).toContain("web: null");
+  });
+
+  // The search's XML items keep Django's <None> (frozen bug B1).
+  it("leaves the search's XML element name alone", async () => {
+    expect(await (await get("/api/2/donationpoints/search/?lat_lng=51.07,-1.79&format=xml")).text()).toContain("<None>");
   });
 });

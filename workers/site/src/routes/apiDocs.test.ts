@@ -506,8 +506,9 @@ describe("api2Docs -- GET /api/2/docs/", () => {
   });
 
   // The format options and field tables come from routes/api2/openapi.ts, so
-  // each pane offers exactly the formats its endpoint accepts: GeoJSON at five,
-  // CSV at the five lists, and only those two at /donationpoints/. A hand-written list here is what let
+  // each pane offers exactly the formats its endpoint accepts: GeoJSON at five
+  // (first at /donationpoints/, where it is the default) and CSV at the five
+  // lists. A hand-written list here is what let
   // the old page drift from the API.
   it("offers each method exactly the formats the OpenAPI spec gives it", async () => {
     const html = await body("/api/2/docs/");
@@ -518,7 +519,7 @@ describe("api2Docs -- GET /api/2/docs/", () => {
       const param = (API2_OPENAPI.paths as Record<string, any>)[path].get.parameters.find((p: { name?: string }) => p.name === "format");
       expect(formatsIn(pane), pane).toEqual(param.schema.enum);
     }
-    expect(formatsIn("donationpoints")).toEqual(["geojson", "csv"]);
+    expect(formatsIn("donationpoints")).toEqual(["geojson", "json", "xml", "yaml", "csv"]);
     expect(html.match(/<option value="geojson">GeoJSON<\/option>/g)).toHaveLength(5);
     expect(html.match(/<option value="csv">CSV<\/option>/g)).toHaveLength(5);
   });
@@ -589,7 +590,7 @@ describe("api2Docs -- GET /api/2/docs/", () => {
     expect(html).not.toContain('name="item"');
     const badges = (pane: string) => [...paneHtml(html, pane).matchAll(/<span class="format_badge format_([a-z]+)">/g)].map((m) => m[1]);
     expect(badges("foodbank")).toEqual(["json", "xml", "yaml", "geojson"]);
-    expect(badges("donationpoints")).toEqual(["geojson", "csv"]);
+    expect(badges("donationpoints")).toEqual(["geojson", "json", "xml", "yaml", "csv"]);
     expect(paneHtml(html, "foodbank")).toContain("Cached for a day");
     expect(paneHtml(html, "needs")).toContain("Cached for an hour");
   });
