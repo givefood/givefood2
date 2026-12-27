@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearMatch, namesMatch } from "./matchPlace";
+import { clearMatch, clearVenueMatch, hasOwnListing, namesMatch, venueName } from "./matchPlace";
 
 // The names are real ones from Google Maps, 2026-12-26: the listings around
 // the first closure warnings this check exists to thin out.
@@ -79,5 +79,45 @@ describe("clearMatch", () => {
   it("refuses everything when we hold no pin", () => {
     expect(clearMatch({ ...norwich, latLng: null }, "skatepark", [right])).toBeNull();
     expect(clearMatch({ ...norwich, latLng: "" }, "skatepark", [right])).toBeNull();
+  });
+});
+
+describe("the venue", () => {
+  const erdington = own("foodbank", "Erdington", {
+    address: "Erdington Six Ways Baptist Church\r\nWood End Road\r\nErdington\r\nBirmingham",
+    latLng: "52.5214525,-1.8432635",
+  });
+  const church = { id: "church", displayName: { text: "Six Ways Erdington Baptist Church" }, businessStatus: "OPERATIONAL", location: { latitude: 52.52145, longitude: -1.8433 } };
+
+  it.each([
+    ["Erdington Six Ways Baptist Church\r\nWood End Road", "Erdington Six Ways Baptist Church"],
+    ["The Oasis Project\r\n28 Manor Street", "The Oasis Project"],
+    ["Unit 14\r\nHenderson Industrial Units", null],
+    ["13-15 Cadzow Street\r\nHamilton", null],
+    ["The Hub\r\nHigh Street", null],
+    ["", null],
+    [null, null],
+  ])("reads the venue of %j as %j", (address, expected) => {
+    expect(venueName(address)).toBe(expected);
+  });
+
+  it("finds Erdington's church under Google's order of its name", () => {
+    expect(clearVenueMatch(erdington, "gone", [church])).toBe("church");
+  });
+
+  it.each([
+    ["closed", { ...church, businessStatus: "CLOSED_PERMANENTLY" }],
+    ["far away", { ...church, location: { latitude: 52.53, longitude: -1.8433 } }],
+    ["something else in the same building", { ...church, displayName: { text: "Six Ways Erdington Baptist Church Nursery" } }],
+    ["another church", { ...church, displayName: { text: "Erdington Baptist Church" } }],
+  ])("refuses a venue that is %s", (_, candidate) => {
+    expect(clearVenueMatch(erdington, "gone", [candidate])).toBeNull();
+  });
+
+  it("knows the food bank's own listing whether it is open or closed", () => {
+    const listing = { ...church, displayName: { text: "Erdington Foodbank" }, businessStatus: "CLOSED_PERMANENTLY" };
+    expect(hasOwnListing(erdington, [church, listing])).toBe(true);
+    expect(hasOwnListing(erdington, [church])).toBe(false);
+    expect(hasOwnListing(erdington, [{ ...listing, location: { latitude: 52.6, longitude: -1.8433 } }])).toBe(false);
   });
 });

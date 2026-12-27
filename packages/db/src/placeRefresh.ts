@@ -53,6 +53,8 @@ export interface PlaceForRefresh {
   address: string | null;
   postcode: string | null;
   latLng: string | null;
+  // When the need shown on the food bank's page was made. Food banks only.
+  latestNeedCreated: string | null;
 }
 
 interface PlaceRow {
@@ -68,20 +70,24 @@ interface PlaceRow {
   address: string | null;
   postcode: string | null;
   lat_lng: string | null;
+  latest_need_created: string | null;
 }
 
 const PLACE_SQL: Record<PlaceOwnerTable, string> = {
   foodbank: `
     SELECT id, name, place_id, place_has_photo, id AS foodbank_id, slug AS foodbank_slug,
-           NULL AS own_slug, NULL AS opening_hours, NULL AS company, address, postcode, lat_lng
+           NULL AS own_slug, NULL AS opening_hours, NULL AS company, address, postcode, lat_lng,
+           (SELECT c.created FROM foodbankchange c WHERE c.id = foodbank.latest_need_id AND c.published = 1) AS latest_need_created
       FROM foodbank WHERE id = ?1`,
   foodbanklocation: `
     SELECT l.id, l.name, l.place_id, l.place_has_photo, l.foodbank_id, f.slug AS foodbank_slug,
-           l.slug AS own_slug, NULL AS opening_hours, NULL AS company, l.address, l.postcode, l.lat_lng
+           l.slug AS own_slug, NULL AS opening_hours, NULL AS company, l.address, l.postcode, l.lat_lng,
+           NULL AS latest_need_created
       FROM foodbanklocation l JOIN foodbank f ON f.id = l.foodbank_id WHERE l.id = ?1`,
   foodbankdonationpoint: `
     SELECT d.id, d.name, d.place_id, d.place_has_photo, d.foodbank_id, f.slug AS foodbank_slug,
-           d.slug AS own_slug, d.opening_hours, d.company, d.address, d.postcode, d.lat_lng
+           d.slug AS own_slug, d.opening_hours, d.company, d.address, d.postcode, d.lat_lng,
+           NULL AS latest_need_created
       FROM foodbankdonationpoint d JOIN foodbank f ON f.id = d.foodbank_id WHERE d.id = ?1`,
 };
 
@@ -104,6 +110,7 @@ export async function getPlaceForRefresh(session: Session, table: PlaceOwnerTabl
     address: row.address,
     postcode: row.postcode,
     latLng: row.lat_lng,
+    latestNeedCreated: row.latest_need_created,
   };
 }
 

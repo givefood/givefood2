@@ -16,7 +16,7 @@ import { pyNow } from "@givefood/models";
 import { foodbankTag, mediaTag } from "@givefood/urls";
 import type { Env } from "../../worker-configuration";
 import { isImage } from "../mediaBackfill/placePhoto";
-import { clearMatch, matchRadiusMetres, nameWords, namesMatch, type PlaceCandidate } from "./matchPlace";
+import { clearMatch, clearVenueMatch, hasOwnListing, matchRadiusMetres, nameWords, namesMatch, venueName, type PlaceCandidate } from "./matchPlace";
 
 // Keeps the Google Places data we hold from going stale: each place's photo,
 // a donation point's opening hours, and whether Google says the place has
@@ -33,8 +33,8 @@ import { clearMatch, matchRadiusMetres, nameWords, namesMatch, type PlaceCandida
 // locations ask for photos + status (Pro) and only donation points pay for
 // hours. The photo bytes are "Place Details Photos" (1,000, $7).
 // `displayName` is Pro as well, so it adds nothing to either mask. A place
-// whose listing has closed or gone costs one Text Search Pro (5,000, $32)
-// more, and one more details call if that finds it.
+// whose listing has closed or gone costs one or two Text Search Pro (5,000,
+// $32) more, and one more details call if they find it.
 //
 // So the spend is set by one number, PLACE_REFRESH_BATCH: how many places the
 // daily cron queues. 100 a day goes round all ~8,600 places with a place_id
@@ -128,18 +128,17 @@ export function searchText(place: Pick<PlaceForRefresh, "table" | "name" | "post
   return [`${place.name}${isFoodBank ? " food bank" : ""}`, place.postcode].filter(Boolean).join(", ");
 }
 
-// The place's right listing, when the one we are linked to has closed or
-// gone. A failed search throws like a failed details call: raising the
-// warning because Google was down is how a false one gets made.
-async function findCurrentListing(env: Env, place: PlaceForRefresh, linkedPlaceId: string): Promise<string | null> {
+// A failed search throws like a failed details call: raising the warning
+// because Google was down is how a false one gets made.
+async function searchNearby(env: Env, place: PlaceForRefresh, textQuery: string): Promise<PlaceCandidate[]> {
   const [latitude, longitude] = (place.latLng ?? "").split(",").map(Number);
   // No pin, nothing to check a listing against.
-  if (!latitude || longitude === undefined || Number.isNaN(longitude)) return null;
+  if (!latitude || longitude === undefined || Number.isNaN(longitude)) return [];
   const res = await fetch(SEARCH_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Goog-Api-Key": env.GMAP_PLACES_KEY, "X-Goog-FieldMask": SEARCH_FIELD_MASK },
     body: JSON.stringify({
-      textQuery: searchText(place),
+      textQuery,
       languageCode: "en",
       regionCode: "GB",
       pageSize: 10,
@@ -147,8 +146,36 @@ async function findCurrentListing(env: Env, place: PlaceForRefresh, linkedPlaceI
     }),
   });
   if (!res.ok) throw new Error(`Places search HTTP ${res.status} for ${place.table} ${place.id}`);
-  const body = (await res.json()) as { places?: PlaceCandidate[] };
-  return clearMatch(place, linkedPlaceId, body.places ?? []);
+  return ((await res.json()) as { places?: PlaceCandidate[] }).places ?? [];
+}
+
+const RECENT_NEED_MS = 365 * 24 * 60 * 60 * 1000;
+
+// An open church says nothing about the food bank inside it, so the venue
+// only settles it when nothing points to the food bank itself having closed:
+//   * the listing that closed was not the food bank's own;
+//   * Google has no listing here in the food bank's name, open or closed (an
+//     open one would have matched already, unless there were two);
+//   * we have published a need for it in the last year.
+// Only for food banks. A location or donation point has no need of its own.
+function venueCanSettleIt(place: PlaceForRefresh, linked: PlaceDetails | null, byName: PlaceCandidate[]): boolean {
+  if (place.table !== "foodbank" || !place.latestNeedCreated) return false;
+  if (linked?.displayName?.text && namesMatch(place, linked.displayName.text)) return false;
+  if (hasOwnListing(place, byName)) return false;
+  // Stored as UTC, "2026-12-27 02:51:21.989000".
+  const made = Date.parse(`${place.latestNeedCreated.slice(0, 19).replace(" ", "T")}Z`);
+  return Date.now() - made < RECENT_NEED_MS;
+}
+
+// The place's right listing, when the one we are linked to has closed or
+// gone: its own if it has one, or else its venue's.
+async function findCurrentListing(env: Env, place: PlaceForRefresh, linkedPlaceId: string, linked: PlaceDetails | null): Promise<string | null> {
+  const byName = await searchNearby(env, place, searchText(place));
+  const own = clearMatch(place, linkedPlaceId, byName);
+  if (own) return own;
+  const venue = venueName(place.address);
+  if (!venue || !venueCanSettleIt(place, linked, byName)) return null;
+  return clearVenueMatch(place, linkedPlaceId, await searchNearby(env, place, [venue, place.postcode].filter(Boolean).join(", ")));
 }
 
 function warningText(place: PlaceForRefresh, details: PlaceDetails | null): string {
@@ -226,7 +253,7 @@ export async function handlePlaceRefresh(message: PlaceRefreshMessage, env: Env)
   const tags = new Set<string>();
 
   if (!details || details.businessStatus === "CLOSED_PERMANENTLY") {
-    const found = await findCurrentListing(env, place, linkedPlaceId);
+    const found = await findCurrentListing(env, place, linkedPlaceId, details);
     const current = found ? await fetchDetails(env, found, place.table) : null;
     if (!found || current?.businessStatus !== "OPERATIONAL") {
       const url = `https://www.google.com/maps/place/?q=place_id:${linkedPlaceId}`;
