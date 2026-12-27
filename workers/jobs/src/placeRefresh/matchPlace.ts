@@ -83,15 +83,48 @@ function metresApart(latLng: string | null, location: PlaceCandidate["location"]
   return haversineMeters(lat ?? NaN, lng ?? NaN, location.latitude, location.longitude, R_EARTHDISTANCE);
 }
 
-// The one open listing that is clearly this place, or null. Two that both
-// fit is not clear either.
-export function clearMatch(own: OwnPlace, linkedPlaceId: string, candidates: PlaceCandidate[]): string | null {
+function isNear(own: OwnPlace, candidate: PlaceCandidate): boolean {
+  // NaN (a pin missing on either side) fails this comparison too.
+  return metresApart(own.latLng, candidate.location) <= matchRadiusMetres(own.table);
+}
+
+function onlyOpenMatch(own: OwnPlace, linkedPlaceId: string, candidates: PlaceCandidate[], fits: (listing: string) => boolean): string | null {
   const matches = new Set<string>();
   for (const c of candidates) {
     if (!c.id || c.id === linkedPlaceId || c.businessStatus !== "OPERATIONAL") continue;
-    // NaN (a pin missing on either side) fails this comparison too.
-    if (!(metresApart(own.latLng, c.location) <= matchRadiusMetres(own.table))) continue;
-    if (namesMatch(own, c.displayName?.text ?? "")) matches.add(c.id);
+    if (isNear(own, c) && fits(c.displayName?.text ?? "")) matches.add(c.id);
   }
   return matches.size === 1 ? [...matches][0]! : null;
+}
+
+// The one open listing that is clearly this place, or null. Two that both
+// fit is not clear either.
+export function clearMatch(own: OwnPlace, linkedPlaceId: string, candidates: PlaceCandidate[]): string | null {
+  return onlyOpenMatch(own, linkedPlaceId, candidates, (listing) => namesMatch(own, listing));
+}
+
+// Does Google have a listing here for the place itself, open or closed?
+export function hasOwnListing(own: OwnPlace, candidates: PlaceCandidate[]): boolean {
+  return candidates.some((c) => isNear(own, c) && namesMatch(own, c.displayName?.text ?? ""));
+}
+
+// The building a food bank runs from, when its address starts with one:
+// "Erdington Six Ways Baptist Church". Null for "Unit 14" or "12 High St".
+export function venueName(address: string | null): string | null {
+  const first = (address ?? "").split(/\r?\n/)[0]!.trim();
+  const words = nameWords(first);
+  return words.length >= 2 && !words.some((w) => /\d/.test(w)) ? first : null;
+}
+
+// Every word of the venue, in any order, and nothing the address doesn't
+// explain: Google has that church as "Six Ways Erdington Baptist Church",
+// and a "Christ Church Nursery" is not Christ Church.
+export function clearVenueMatch(own: OwnPlace, linkedPlaceId: string, candidates: PlaceCandidate[]): string | null {
+  const venue = nameWords(venueName(own.address) ?? "");
+  if (venue.length === 0) return null;
+  const known = new Set(nameWords(own.address ?? ""));
+  return onlyOpenMatch(own, linkedPlaceId, candidates, (listing) => {
+    const theirs = nameWords(listing);
+    return venue.every((w) => theirs.includes(w)) && theirs.every((w) => known.has(w));
+  });
 }

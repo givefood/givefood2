@@ -38,7 +38,7 @@ let sent: unknown[];
 let fetches: { url: string; mask: string | null }[];
 let details: Map<string, { status: number; body: unknown }>;
 let searches: Record<string, unknown>[];
-let found: { status: number; places: unknown[] };
+let found: { status: number; places: unknown[]; venue: unknown[] };
 let photoBytes: Uint8Array;
 let env: Env;
 
@@ -85,7 +85,7 @@ beforeEach(() => {
   fetches = [];
   details = new Map();
   searches = [];
-  found = { status: 200, places: [] };
+  found = { status: 200, places: [], venue: [] };
   photoBytes = new Uint8Array([0xff, 0xd8, 0xff, 1]);
 
   vi.stubGlobal("fetch", async (input: unknown, init?: RequestInit) => {
@@ -94,8 +94,10 @@ beforeEach(() => {
     fetches.push({ url, mask: headers.get("X-Goog-FieldMask") });
     if (url.includes("/media?")) return new Response(photoBytes, { status: 200 });
     if (url.endsWith("/places:searchText")) {
-      searches.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-      return new Response(JSON.stringify({ places: found.places }), { status: found.status });
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      searches.push(body);
+      const isVenue = String(body.textQuery).startsWith("St Mark's Church");
+      return new Response(JSON.stringify({ places: isVenue ? found.venue : found.places }), { status: found.status });
     }
     const id = decodeURIComponent(new URL(url).pathname.replace("/v1/places/", ""));
     const reply = details.get(id);
@@ -353,6 +355,70 @@ describe("handlePlaceRefresh", () => {
     await expect(handlePlaceRefresh({ type: "place-refresh", table: "foodbank", id: 1 }, env)).rejects.toThrow(/search HTTP 503/);
     expect(discrepancies()).toEqual([]);
     expect(refreshed("foodbank", 1)).toBeNull();
+  });
+
+  describe("when only the venue has an open listing", () => {
+    const at = { latitude: 51, longitude: -1 };
+    const venue = { id: "P-church", displayName: { text: "St Mark's Church" }, businessStatus: "OPERATIONAL", location: at };
+    const needMade = (daysAgo: number, published = 1) => {
+      const created = new Date(Date.now() - daysAgo * 86_400_000).toISOString().replace("T", " ").replace("Z", "000");
+      db.prepare(
+        `INSERT INTO foodbankchange (id, need_id, foodbank_id, change_text, input_method, published, created, modified)
+         VALUES (1, 'n1', 1, 'Beans', 'typed', ?, ?, ?)`,
+      ).run(published, created, created);
+      db.prepare("UPDATE foodbank SET latest_need_id = 1 WHERE id = 1").run();
+    };
+    const refresh = () => handlePlaceRefresh({ type: "place-refresh", table: "foodbank", id: 1 }, env);
+
+    beforeEach(() => {
+      db.prepare("UPDATE foodbank SET address = 'St Mark''s Church' || char(13, 10) || '1 High St' WHERE id = 1").run();
+      details.set("P-fb", { status: 404, body: "{}" });
+      details.set("P-church", { status: 200, body: venue });
+      found.venue = [venue];
+    });
+
+    it("links to the venue and stays quiet if the food bank published a need in the last year", async () => {
+      needMade(300);
+      await refresh();
+      expect(searches.map((q) => q.textQuery)).toEqual(["salisbury Foodbank, SP1 1AA", "St Mark's Church, SP1 1AA"]);
+      expect(row("foodbank", 1).place_id).toBe("P-church");
+      expect(discrepancies()).toEqual([]);
+    });
+
+    it.each([
+      ["has no need", () => {}],
+      ["last published a need over a year ago", () => needMade(400)],
+      ["has only an unpublished need", () => needMade(10, 0)],
+      [
+        "has its own listing, closed",
+        () => {
+          needMade(10);
+          found.places = [{ id: "P-own", displayName: { text: "Salisbury Foodbank" }, businessStatus: "CLOSED_PERMANENTLY", location: at }];
+        },
+      ],
+      [
+        "was linked to its own listing, now closed",
+        () => {
+          needMade(10);
+          details.set("P-fb", { status: 200, body: { id: "P-fb", displayName: { text: "Salisbury Foodbank" }, businessStatus: "CLOSED_PERMANENTLY" } });
+        },
+      ],
+    ])("still warns, without looking for the venue, if the food bank %s", async (_, arrange) => {
+      arrange();
+      await refresh();
+      expect(searches).toHaveLength(1);
+      expect(row("foodbank", 1).place_id).toBe("P-fb");
+      expect(discrepancies()).toHaveLength(1);
+    });
+
+    it("never uses the venue for a location", async () => {
+      needMade(10);
+      db.prepare("UPDATE foodbanklocation SET address = 'St Mark''s Church', postcode = 'SP1 1AA' WHERE id = 1").run();
+      details.set("P-loc", { status: 404, body: "{}" });
+      await handlePlaceRefresh({ type: "place-refresh", table: "foodbanklocation", id: 1 }, env);
+      expect(searches).toHaveLength(1);
+      expect(discrepancies()).toHaveLength(1);
+    });
   });
 
   it("does not search for a place whose listing is fine", async () => {
