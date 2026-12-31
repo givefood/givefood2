@@ -154,36 +154,26 @@ describe("parseFeed: RSS 2.0, the format almost every food bank feed uses", () =
     expect(first(items).title).toBe("St Mary’s Harvest & Food Drive – 2026");
   });
 
-  it("decodes NAMED punctuation entities, but NOT accented letters", () => {
-    // The `htmlEntities: true` flag covers both numeric and named entities,
-    // and the module comment names both ("&#8211;", "&#038;", "&rsquo;").
-    // Only the numeric half was pinned before, so an implementation that
-    // hand-rolled numeric decoding and dropped the flag would have passed.
-    //
-    // BUT THE FLAG IS NOT A FULL HTML ENTITY TABLE, and this test pins the
-    // boundary rather than the wish. Probed against fast-xml-parser directly:
-    //
-    //   decoded  amp lt gt quot apos nbsp rsquo lsquo ldquo rdquo mdash
-    //            ndash hellip pound euro copy trade deg frac12
-    //   literal  eacute egrave agrave ccedil uuml ouml aacute oacute ntilde
-    //
-    // Punctuation and symbols yes; ACCENTED LETTERS no. So a WordPress feed
-    // writing "Caf&eacute;" stores and renders "Caf&eacute;" verbatim. That
-    // is a real defect -- see the note below -- and it is asserted here as
-    // what the code DOES, not what it should do, so that fixing it is a
-    // deliberate change with a failing test rather than a silent one.
+  // #23. A raw &eacute; should decode in the same pass as &rsquo;.
+  it("decodes named accents alongside punctuation in RSS titles", () => {
     const items = parseFeed(
       rss(`<item><title>Ben&rsquo;s &ldquo;Big&rdquo; Collection &mdash; caf&eacute;</title><link>https://example.org/1/</link><pubDate>${PUB}</pubDate></item>`),
       "https://example.org/feed/",
     );
-    expect(first(items).title).toBe("Ben’s “Big” Collection — caf&eacute;");
+    expect(first(items).title).toBe("Ben’s “Big” Collection — café");
   });
 
-  // The fix, when someone takes it: @givefood/models already exports
-  // decodeHtmlEntities() with the full 106-name legacy table, built for
-  // exactly this problem on the needcheck side. feedParser does not use it.
-  // Numeric references are unaffected -- "&#233;" decodes correctly today --
-  // so only the named accented forms are at risk.
+  it("keeps RSS link text stable when an accent occurs in both fields", () => {
+    // The stored URL is the uniqueness key. Changing it would insert a
+    // duplicate on the next crawl, even if the headline stayed the same.
+    const items = parseFeed(
+      rss(`<item><title>Caf&eacute;</title><link>/post?x=Caf&eacute;</link><pubDate>${PUB}</pubDate></item>`),
+      "https://example.org/feed/",
+    );
+    expect(first(items).title).toBe("Café");
+    expect(first(items).link).toBe("https://example.org/post?x=Caf&eacute;");
+  });
+
   it("does decode the NUMERIC form of the same accented character", () => {
     const items = parseFeed(
       rss(`<item><title>Caf&#233; Collection</title><link>https://example.org/1/</link><pubDate>${PUB}</pubDate></item>`),
@@ -544,6 +534,21 @@ describe("parseFeed: RSS 1.0 (RDF)", () => {
     ]);
   });
 
+  it("keeps mixed RDF titles paired with their links before filtering", () => {
+    const items = parseFeed(
+      `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+        <item><title>Missing date</title><link>/unused</link></item>
+        <item><title>Cr&egrave;che</title><link>/post?q=&egrave;</link><dc:date>2026-03-26T15:52:06Z</dc:date></item>
+        <item><title><![CDATA[Caf&eacute;]]></title><link>/other</link><dc:date>2026-03-26T15:52:06Z</dc:date></item>
+      </rdf:RDF>`,
+      "https://example.org/feed/",
+    );
+    expect(items).toEqual([
+      { title: "Crèche", link: "https://example.org/post?q=&egrave;", publishedDate: PUB_AS_DATE },
+      { title: "Caf&eacute;", link: "https://example.org/other", publishedDate: PUB_AS_DATE },
+    ]);
+  });
+
   it("applies the same title/date/link guards to RDF items", () => {
     const items = parseFeed(
       `<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
@@ -578,6 +583,19 @@ describe("parseFeed: RSS 1.0 (RDF)", () => {
 });
 
 describe("parseFeed: Atom", () => {
+  it("decodes named letters once in Atom titles and preserves escaped link parameters", () => {
+    const items = parseFeed(
+      `<feed xmlns="http://www.w3.org/2005/Atom"><entry>
+        <title>&Eacute;t&eacute; with Se&ntilde;or M&uuml;ller &amp;eacute;</title>
+        <link href="https://example.org/post?x=Caf&eacute;&amp;amp;b=2"/>
+        <published>2026-03-26T15:52:06Z</published>
+      </entry></feed>`,
+      "https://example.org/feed/",
+    );
+    expect(first(items).title).toBe("Été with Señor Müller &eacute;");
+    expect(first(items).link).toBe("https://example.org/post?x=Caf&eacute;&amp;b=2");
+  });
+
   it("takes the URL from a link's href attribute, preferring rel=alternate", () => {
     // pickAtomLink's documented rule, copied from feedparser's own selection.
     // Getting this wrong stores an enclosure (a PDF, an image) as the article

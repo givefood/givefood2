@@ -57,10 +57,10 @@ knowingly diverges from Django, the test asserts what the code *does* and the
 comment says why. A test that fails is therefore always a regression, never a
 wishlist item. Two live examples:
 
-- `feedParser.test.ts` asserts that `caf&eacute;` stays literal, because
-  fast-xml-parser's `htmlEntities` decodes punctuation entities but not
-  accented letters. That is a real defect; asserting the wish would have left
-  the suite permanently red and told nobody anything.
+- `feedParser.test.ts` originally pinned the literal `caf&eacute;` in
+  ordinary title text. After #23 it expects `café` there. The same
+  reference inside CDATA stays literal, and a link containing it retains
+  its existing value because the URL identifies the stored article.
 - `textClean.test.ts` asserts the entity table holds **173** of HTML4's 252
   names, contradicting the module's own header comment.
 
