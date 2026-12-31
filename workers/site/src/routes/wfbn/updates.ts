@@ -24,6 +24,11 @@ import { generateSubUnsubKeys } from "../../lib/subscriberKeys";
 // actions via the :action route param, matching Django's single regex +
 // kwarg dispatch rather than three separate Hono routes.
 
+// What the page says, each a panel in wfbn/foodbank/updates.njk, which holds
+// the words. "form" is the sign-up box, for someone who just visits
+// /updates/subscribe/.
+type UpdatesStatus = "form" | "check_email" | "already_subscribed" | "confirmed" | "confirm_unsubscribe" | "unsubscribed";
+
 // The plain text half of the "confirm your email address" email. The HTML
 // half, emails/subscribe_confirm.njk, is given the same link.
 function confirmEmailText(siteDomain: string, fullName: string, foodbankSlug: string, subKey: string): { text: string; confirmUrl: string } {
@@ -76,15 +81,14 @@ export async function wfbnFoodbankUpdates(c: Context<AppEnv>): Promise<Response>
   const foodbank = await getFoodbankBySlug(session, slug);
   if (!foodbank) return c.notFound();
 
-  let message = "";
-  let confirmUnsubscribe = false;
+  let status: UpdatesStatus = "form";
+  let subscriberEmail = "";
 
-  if (action === "subscribe") {
-    // Django reads these off request.POST regardless of method (a GET
-    // returns None for both, which fails EMAIL_RE below exactly like an
-    // empty/invalid `validate_email(None)` does) -- parseBody() on a
-    // bodyless GET resolves to {}, same effect.
-    const body: Record<string, string | File> = c.req.method === "POST" ? await c.req.parseBody() : {};
+  // A GET of /updates/subscribe/ shows the sign-up box. Django answered it
+  // with an empty 403, a blank page to anyone following the address in
+  // llms.txt, or changing language on the page that follows signing up.
+  if (action === "subscribe" && c.req.method === "POST") {
+    const body: Record<string, string | File> = await c.req.parseBody();
     const emailRaw = typeof body.email === "string" ? body.email : "";
     const turnstileToken = typeof body["cf-turnstile-response"] === "string" ? body["cf-turnstile-response"] : "";
 
@@ -108,10 +112,11 @@ export async function wfbnFoodbankUpdates(c: Context<AppEnv>): Promise<Response>
     // (possibly mixed-case) `emailRaw`, only the stored row and the dupe
     // check use the lowercased form. Reproduced verbatim, not "fixed".
     const email = emailRaw.toLowerCase();
+    subscriberEmail = emailRaw;
     const existing = await getSubscriberByEmailAndFoodbank(session, email, foodbank.id);
 
     if (existing) {
-      message = "Sorry! That email address is already subscribed to that food bank.";
+      status = "already_subscribed";
     } else {
       const { subKey, unsubKey } = await generateSubUnsubKeys(c.env.SUBSCRIBER_SALT ?? "");
 
@@ -135,7 +140,7 @@ export async function wfbnFoodbankUpdates(c: Context<AppEnv>): Promise<Response>
         // MATCHES THE EMAIL INDEX SPECIFICALLY, not any "UNIQUE constraint
         // failed" (github #27). foodbanksubscriber has four unique indexes
         // able to raise that string, and only sub_email_fb_uniq means what
-        // the message below says. Telling someone who has never subscribed
+        // "already subscribed" says. Telling someone who has never subscribed
         // that they already have is a lie they act on -- they stop trying --
         // so anything else re-throws and 500s where the maintainer can see
         // it. The nonce in generateSubUnsubKeys should make a key collision
@@ -156,16 +161,14 @@ export async function wfbnFoodbankUpdates(c: Context<AppEnv>): Promise<Response>
       }
 
       if (!inserted) {
-        message = "Sorry! That email address is already subscribed to that food bank.";
+        status = "already_subscribed";
       } else {
         const fullName = fullNameLocaleAware(foodbank.name, foodbank.alt_name, locale);
         const { text, confirmUrl } = confirmEmailText(c.env.SITE_DOMAIN, fullName, foodbank.slug, subKey);
         const html = await render("emails/subscribe_confirm.njk", { foodbank_full_name: fullName, confirm_url: confirmUrl });
         await sendEmailShared(c, { to: emailRaw, subject: "Confirm your Give Food subscription", textBody: text, htmlBody: html });
 
-        message =
-          `Thanks, but we're not quite done yet.\n\n` +
-          `We've sent an email to ${emailRaw} with a link to click to confirm your subscription. You might have to look in your spam folder though.`;
+        status = "check_email";
       }
     }
   }
@@ -199,7 +202,7 @@ export async function wfbnFoodbankUpdates(c: Context<AppEnv>): Promise<Response>
       });
     }
 
-    message = "Great! Thank you for confirming your subscription.";
+    status = "confirmed";
   }
 
   if (action === "unsubscribe") {
@@ -212,8 +215,7 @@ export async function wfbnFoodbankUpdates(c: Context<AppEnv>): Promise<Response>
     // A GET only asks. Mail scanners open every link in an email, so a GET
     // that deleted would unsubscribe people who never clicked anything.
     if (c.req.method !== "POST") {
-      confirmUnsubscribe = true;
-      message = `Do you want to stop getting emails about ${fullNameLocaleAware(foodbank.name, foodbank.alt_name, locale)}?`;
+      status = "confirm_unsubscribe";
     } else {
       // An unreadable body must not stop somebody unsubscribing.
       const body: Record<string, unknown> = await c.req.parseBody().catch(() => ({}));
@@ -224,7 +226,7 @@ export async function wfbnFoodbankUpdates(c: Context<AppEnv>): Promise<Response>
       // Anything but our own button gets that answer.
       if (body.from !== "page") return new Response(null, { status: 200 });
 
-      message = "You have been unsubscribed.";
+      status = "unsubscribed";
     }
   }
 
@@ -247,8 +249,8 @@ export async function wfbnFoodbankUpdates(c: Context<AppEnv>): Promise<Response>
       foodbank,
       full_name: fullName,
       has_charity_details: CHARITY_DETAIL_COUNTRIES.has(foodbank.country),
-      message,
-      confirm_unsubscribe: confirmUnsubscribe,
+      status,
+      subscriber_email: subscriberEmail,
       latt: Number(latStr),
       long: Number(lngStr),
       prefix: null,

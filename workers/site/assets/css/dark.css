@@ -217,6 +217,17 @@ del {
     background:#1b1e22;
     border-color:#2b2f36;
 }
+.subscription {
+    background:#12293a;
+}
+.subscription .button:not(.is-info), .subscription .button:not(.is-info):hover {
+    border-color:#6cc0f5;
+    background:#14161a;
+    color:#6cc0f5;
+}
+.subscription .button:not(.is-info):hover {
+    background:#1d2024;
+}
 p.needs {
     border-left-color:#2b2f36;
 }

@@ -2,6 +2,7 @@
 {% block body_class %}page-wfbn{% endblock %}
 
 {% block head %}
+  <meta name="robots" content="noindex">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:site" content="@GiveFoodCharity">
   <meta property="og:title" content="{{ full_name }}">
@@ -43,18 +44,51 @@
 
       <div class="columns">
 
-          <div class="column is-2 menu-col">
+          {# Not on phones, where the menu is a button in the bar of the section
+             you're in: this page isn't in one, so the button was white on
+             white. The breadcrumb goes to the food bank. #}
+          <div class="column is-2 menu-col is-hidden-mobile">
             {% include "wfbn/foodbank/includes/menu.njk" %}
           </div>
 
           <div class="column is-6">
-            <p>{{ message|linebreaksbr }}</p>
-            {% if confirm_unsubscribe %}
-            {# No action: the form posts back to this address, which holds the key. #}
-            <form method="post" class="mt-4">
-              <input type="hidden" name="from" value="page">
-              <button type="submit" class="button is-info">Unsubscribe</button>
-            </form>
+            {% if status == "form" %}
+              {% include "wfbn/foodbank/includes/subscribe.njk" %}
+            {% else %}
+            <div class="subscription">
+              <svg class="subscription-icon" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewBox="0 0 24 24">
+              {%- if status == "confirmed" or status == "unsubscribed" %}<path d="m5 13 4.5 4.5L19 7"/>
+              {%- else %}<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3.5 7 8.5 6 8.5-6"/>{% endif -%}
+              </svg>
+              <div class="subscription-text">
+                {% if status == "check_email" %}
+                  <h2>Check your email</h2>
+                  <p>We've sent a link to <strong>{{ subscriber_email }}</strong>. Open it to start getting updates from {{ full_name }}.</p>
+                  <p class="subscription-hint">Can't find it? Have a look in your spam folder.</p>
+                {% elif status == "already_subscribed" %}
+                  <h2>You've already signed up</h2>
+                  <p><strong>{{ subscriber_email }}</strong> is already subscribed to updates from {{ full_name }}.</p>
+                {% elif status == "confirmed" %}
+                  <h2>You're signed up</h2>
+                  <p>We'll email you whenever {{ full_name }} changes what it's asking for.</p>
+                  <div class="buttons">
+                    <a href="{{ url('wfbn:foodbank', foodbank.slug) }}" class="button is-info">See what they need now</a>
+                    {% if foodbank.no_donation_points %}<a href="{{ url('wfbn:foodbank_donationpoints', foodbank.slug) }}" class="button">Find where to donate</a>{% endif %}
+                  </div>
+                {% elif status == "confirm_unsubscribe" %}
+                  <h2>Unsubscribe?</h2>
+                  <p>Do you want to stop getting emails about {{ full_name }}?</p>
+                  {# No action: the form posts back to this address, which holds the key. #}
+                  <form method="post">
+                    <input type="hidden" name="from" value="page">
+                    <button type="submit" class="button is-info">Unsubscribe</button>
+                  </form>
+                {% elif status == "unsubscribed" %}
+                  <h2>You've been unsubscribed</h2>
+                  <p>We won't send you any more emails about {{ full_name }}.</p>
+                {% endif %}
+              </div>
+            </div>
             {% endif %}
           </div>
 
