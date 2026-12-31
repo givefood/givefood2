@@ -10,8 +10,8 @@
 // `<body>Tea &amp; Coffee</body>` / `<a title="Tea &amp; Coffee">` under
 // `wrangler dev` and both returned the literal, un-decoded "&amp;" back.
 // decodeHtmlEntities() below therefore hand-implements decoding: numeric
-// references ("&#123;", "&#x1F600;") are handled generally via regex --
-// there are only two forms, not a table -- and named references use the
+// references use the same replacements and exclusions as Python's
+// html.unescape, including Windows-1252 punctuation. Named references use the
 // HTML4/XHTML Latin-1 + Symbols + Special entity sets (252 names, the
 // same table @Porsche-approved libraries like `he`/`html-entities` ship
 // as their default set), which is genuinely complete for ITS scope,
@@ -113,6 +113,34 @@ const LEGACY_NO_SEMICOLON = new Set([
   "yuml",
 ]);
 
+// HTML numeric references in the C1 range use the Windows-1252 mapping.
+// The five unassigned bytes retain their control characters. Each entry is
+// a single UTF-16 code unit, indexed from 0x80.
+const C1_REPLACEMENTS =
+  "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f" +
+  "\u0090‘’“”•–—˜™š›œ\u009džŸ";
+
+// Match Python's html.unescape for numeric references. It substitutes
+// U+FFFD for invalid scalars, but drops disallowed controls and Unicode
+// noncharacters, including the last two code points of each plane.
+function decodeNumericReference(codePoint: number): string {
+  if (codePoint === 0 || (codePoint >= 0xd800 && codePoint <= 0xdfff) || codePoint > 0x10ffff) {
+    return "\ufffd";
+  }
+  if (codePoint >= 0x80 && codePoint <= 0x9f) return C1_REPLACEMENTS.charAt(codePoint - 0x80);
+  if (
+    (codePoint >= 1 && codePoint <= 8) || codePoint === 0x0b ||
+    (codePoint >= 0x0e && codePoint <= 0x1f) || codePoint === 0x7f ||
+    (codePoint >= 0xfdd0 && codePoint <= 0xfdef) || (codePoint & 0xffff) >= 0xfffe
+  ) return "";
+
+  try {
+    return String.fromCodePoint(codePoint);
+  } catch {
+    return "\ufffd";
+  }
+}
+
 // Decodes HTML named and numeric character references only -- not a
 // general HTML parse. Anything that isn't an entity sequence, including
 // literal "<"/">", is left untouched (e.g. a shopping-list item like
@@ -123,18 +151,14 @@ const LEGACY_NO_SEMICOLON = new Set([
 // LONGEST prefix is in LEGACY_NO_SEMICOLON -- also verified: "&alpha x"
 // (no ";") stays literal (alpha isn't legacy), but "&notin x" decodes to
 // "¬in x" (not a failed match: "not" is legacy, "in" is leftover text).
-const ENTITY_RE = /&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z][a-zA-Z0-9]*)(;?)/g;
+const ENTITY_RE = /&(#[xX][0-9a-fA-F]+|#[0-9]+|[a-zA-Z][a-zA-Z0-9]*)(;?)/g;
 
 function decodeHtmlEntities(text: string): string {
   return text.replace(ENTITY_RE, (match, body: string, semicolon: string) => {
     if (body[0] === "#") {
       const codePoint = body[1] === "x" || body[1] === "X" ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
       if (Number.isNaN(codePoint)) return match;
-      try {
-        return String.fromCodePoint(codePoint);
-      } catch {
-        return match;
-      }
+      return decodeNumericReference(codePoint);
     }
     if (semicolon) {
       // NOT extended with LEGACY_NO_SEMICOLON's prefix-backoff for an

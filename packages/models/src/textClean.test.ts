@@ -172,8 +172,7 @@ describe("cleanFoodbankNeedText", () => {
   });
 
   it("decodes decimal, hex and astral numeric references", async () => {
-    // The module claims numeric refs need no table because "there are only two
-    // forms". Astral (>BMP) is the boundary: it needs fromCodePoint, not
+    // Astral (>BMP) is the boundary: it needs fromCodePoint, not
     // fromCharCode, or an emoji in a scraped list becomes two lone surrogates.
     expect(await cleanFoodbankNeedText("&#65;&#x41;&#x1F600;")).toBe("AA😀");
   });
@@ -307,8 +306,7 @@ describe("cleanFoodbankNeedText", () => {
     // these can reach the decoder: ENTITY_RE requires at least one digit after
     // "#" and at least one hex digit after "#x", so "&#;" and "&#x;" never
     // match at all -- which is also why the Number.isNaN(codePoint) guard
-    // inside decodeHtmlEntities is unreachable, the same way the body[1]==="X"
-    // arm is. All four match CPython.
+    // inside decodeHtmlEntities is unreachable. All four match CPython.
     expect(await cleanFoodbankNeedText("&")).toBe("&");
     expect(await cleanFoodbankNeedText("&#;")).toBe("&#;");
     expect(await cleanFoodbankNeedText("&#x;")).toBe("&#x;");
@@ -318,14 +316,7 @@ describe("cleanFoodbankNeedText", () => {
   });
 
   it("survives a numeric reference far larger than any code point without throwing", async () => {
-    // Boundary above the out-of-range test: 20 digits overflows to 1e20, a
-    // finite non-NaN number that fromCodePoint still rejects. The try/catch is
-    // the only thing keeping a RangeError out of the needcheck queue consumer,
-    // and a caller that "simplified" it away would fail exactly here.
-    // DIVERGENCE, same family as the &#1114112; case: CPython gives U+FFFD.
-    expect(await cleanFoodbankNeedText("&#99999999999999999999;")).toBe(
-      "&#99999999999999999999;",
-    );
+    expect(await cleanFoodbankNeedText("&#99999999999999999999;")).toBe("\ufffd");
   });
 
   it("treats the trailing semicolon as optional for HEX references too, not just decimal", async () => {
@@ -477,79 +468,47 @@ describe("cleanFoodbankNeedText", () => {
     expect(await cleanFoodbankNeedText("&notinxyz;")).toBe("&notinxyz;");
   });
 
-  it("does not throw on an out-of-range code point, returning the literal instead", async () => {
-    // The try/catch around fromCodePoint() is the only thing standing between
-    // a malformed scrape and a thrown RangeError inside an unattended queue
-    // consumer (needcheckRender.ts calls this on LLM output). DIVERGENCE:
-    // CPython substitutes U+FFFD for both of these.
-    expect(await cleanFoodbankNeedText("&#1114112;")).toBe("&#1114112;");
-    expect(await cleanFoodbankNeedText("&#x110000;")).toBe("&#x110000;");
+  // Previously "does not throw on an out-of-range code point, returning the literal instead".
+  it("replaces out-of-range numeric references without throwing in the queue consumer", async () => {
+    expect(await cleanFoodbankNeedText("&#1114112;")).toBe("\ufffd");
+    expect(await cleanFoodbankNeedText("&#x110000;")).toBe("\ufffd");
   });
 
-  it("documents the cp1252, NUL and uppercase-X numeric divergences from html.unescape()", async () => {
-    // These pin CURRENT behaviour, they are not endorsements. An earlier
-    // revision called this "three divergences" as though the list were closed.
-    // It is not: the two tests immediately below add surrogates and
-    // noncharacters, and the shared root cause is that this port implements
-    // fromCodePoint() where CPython implements a sanitising table. Numbering a
-    // list of gaps in a test title is how the fourth one goes unnoticed.
-    //
-    // 1. Windows-1252 payloads. CPython remaps C1 code points 0x80-0x9F to the
-    //    cp1252 characters browsers actually render -- "&#151;" is an em dash
-    //    in every browser and in Django. This port emits the raw C1 control.
-    expect(await cleanFoodbankNeedText("&#151;")).toBe("\u0097");
-    expect(await cleanFoodbankNeedText("&#151;")).not.toBe("—");
-    // 2. NUL. CPython gives U+FFFD; this port writes a real \0 into text that
-    //    is headed for D1 and for a rendered page.
-    expect(await cleanFoodbankNeedText("&#0;")).toBe("\u0000");
-    // 3. Uppercase "&#X41;". ENTITY_RE only allows a lowercase "x", so the
-    //    whole reference fails to match and stays literal; CPython gives "A".
-    //    (The `body[1] === "X"` arm inside decodeHtmlEntities is therefore
-    //    unreachable -- the regex can never hand it an uppercase X.)
-    expect(await cleanFoodbankNeedText("&#X41;")).toBe("&#X41;");
+  // Previously "documents the cp1252, NUL and uppercase-X numeric divergences from html.unescape()".
+  it("recovers punctuation in a shopping list and accepts uppercase hex", async () => {
+    const list = await cleanFoodbankNeedText("Baked beans &#151; 400g tins\n&#147;Uht&#148; milk &#X80;1");
+    expect(list).toBe("Baked beans — 400g tins\n“UHT” milk €1");
+    expect(needItemsKey(list)).toEqual(needItemsKey("Baked beans — 400g tins\n“UHT” milk €1"));
+    expect(await cleanFoodbankNeedText("&#0;")).toBe("\ufffd");
+    expect(await cleanFoodbankNeedText("&#X41; &#X41 &#X1F600;")).toBe("A A 😀");
+    expect(await cleanFoodbankNeedText("&#X; &amp;#151;")).toBe("&#X; &#151;");
   });
 
-  it("emits a LONE SURROGATE for &#xD800;, which is not valid UTF-8 at all (see suspected bugs)", async () => {
-    // The one numeric divergence with a consequence beyond a wrong glyph, and
-    // the file's earlier "three divergences" list missed it.
-    //
-    // CPython's _replace_charref returns U+FFFD for anything in 0xD800-0xDFFF.
-    // String.fromCodePoint does NOT throw on a surrogate -- it only rejects
-    // negatives, non-integers and > 0x10FFFF -- so the try/catch that saves the
-    // out-of-range case never fires here, and an unpaired surrogate goes into
-    // the return value. That string cannot be encoded as UTF-8: the D1 write,
-    // the JSON response and TextEncoder each mangle or reject it differently,
-    // so the corruption surfaces far from here and looks like a storage bug.
-    expect(await cleanFoodbankNeedText("&#xD800;")).toBe("\ud800");
-    expect(await cleanFoodbankNeedText("&#57343;")).toBe("\udfff"); // 0xDFFF, decimal form
-    // Proof it really is unpaired rather than half of an astral character, and
-    // that it cannot survive being written out as bytes: UTF-8 encoding
-    // substitutes U+FFFD (EF BF BD), so the value that reaches D1 is not the
-    // value this function returned.
-    const out = await cleanFoodbankNeedText("&#xD800;");
-    expect(out.length).toBe(1);
-    expect(out.codePointAt(0)).toBe(0xd800);
-    expect([...new TextEncoder().encode(out)]).toEqual([0xef, 0xbf, 0xbd]);
-    // Contrast with the astral case, which round-trips through UTF-8 intact --
-    // so this is specifically a surrogate problem, not a general one.
+  it("maps the entire C1 range as html.unescape does, including the five unassigned bytes", async () => {
+    // python3 -c 'import html; print(ascii(html.unescape("".join(f"&#{n};" for n in range(128, 160)))))'
+    const refs = Array.from({ length: 32 }, (_, i) => "&#" + (128 + i) + ";").join("");
+    expect(await cleanFoodbankNeedText(refs)).toBe("€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ");
+  });
+
+  // Previously "emits a LONE SURROGATE for &#xD800;, which is not valid UTF-8 at all (see suspected bugs)".
+  it("replaces both ends of the surrogate range before encoding to UTF-8", async () => {
+    const out = await cleanFoodbankNeedText("&#xD7FF;&#xD800;&#57343;&#xE000;");
+    expect(out).toBe("\ud7ff\ufffd\ufffd\ue000");
+    expect(new TextDecoder().decode(new TextEncoder().encode(out))).toBe(out);
     const emoji = await cleanFoodbankNeedText("&#x1F600;");
     expect(new TextDecoder().decode(new TextEncoder().encode(emoji))).toBe(emoji);
   });
 
-  it("keeps noncharacters and C0 controls that html.unescape() deletes outright", async () => {
-    // Fourth and fifth divergences in the same family. CPython drops anything
-    // in its _invalid_codepoints set -- U+FFFE/U+FFFF, the FDD0 block, and the
-    // C0/C1 controls -- returning an EMPTY string for them. This port returns
-    // the raw character, so a scrape carrying "&#127;" stores a DEL byte in the
-    // need text where Django would have stored nothing.
-    expect(await cleanFoodbankNeedText("[&#xFFFE;]")).toBe("[\ufffe]");
-    expect(await cleanFoodbankNeedText("[&#127;]")).toBe("[\u007f]");
-    // Escapes, not literal characters: a raw U+FFFE or DEL in a source file is
-    // invisible in review and vanishes silently to a careless find-and-replace,
-    // which is how an assertion like this rots into one that proves nothing.
-    // U+FFFD itself is not in CPython's invalid set and passes through both
-    // implementations, so the divergence is about the invalid ranges rather
-    // than about fromCodePoint generally.
+  // Previously "keeps noncharacters and C0 controls that html.unescape() deletes outright".
+  it("drops disallowed controls and noncharacters in every plane", async () => {
+    expect(await cleanFoodbankNeedText("[&#1;&#8;&#11;&#14;&#31;&#127;]")).toBe("[]");
+    expect(await cleanFoodbankNeedText("[&#9;&#12;&#13;]")).toBe("[\t\f\r]");
+    expect(await cleanFoodbankNeedText("&#xFDCF;&#xFDD0;&#xFDEF;&#xFDF0;")).toBe("\ufdcf\ufdf0");
+    for (let plane = 0; plane <= 16; plane++) {
+      const last = (plane + 1) * 0x10000 - 1;
+      const text = "&#" + (last - 2) + ";&#" + (last - 1) + ";&#" + last + ";";
+      expect(await cleanFoodbankNeedText(text)).toBe(String.fromCodePoint(last - 2));
+    }
     expect(await cleanFoodbankNeedText("&#65533;")).toBe("\ufffd");
   });
 
