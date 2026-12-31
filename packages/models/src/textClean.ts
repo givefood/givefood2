@@ -49,7 +49,7 @@ export async function cleanFoodbankNeedText(text: string): Promise<string> {
 // names in total, the W3C's own complete, closed table for this scope
 // (https://www.w3.org/TR/html4/sgml/entities.html), not a hand-curated
 // subset of the larger HTML5 table.
-const NAMED_ENTITIES: Record<string, string> = {
+export const NAMED_ENTITIES: Readonly<Record<string, string>> = {
   quot: '"', amp: "&", apos: "'", lt: "<", gt: ">",
   QUOT: '"', AMP: "&", GT: ">", LT: "<", COPY: "©", REG: "®",
   nbsp: " ", iexcl: "¡", cent: "¢", pound: "£", curren: "¤",

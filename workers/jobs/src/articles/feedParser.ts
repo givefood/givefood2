@@ -1,3 +1,4 @@
+import { NAMED_ENTITIES } from "@givefood/models";
 import { XMLParser } from "fast-xml-parser";
 
 // Ports the exact three fields Python's `feedparser` output feeds into
@@ -14,7 +15,7 @@ export interface FeedItem {
   publishedDate: Date | null;
 }
 
-const parser = new XMLParser({
+const parserOptions = {
   ignoreAttributes: false,
   attributeNamePrefix: "@_",
   cdataPropName: "__cdata",
@@ -31,7 +32,15 @@ const parser = new XMLParser({
   // affected before this flag was set, verified against feedparser's own
   // (fully HTML-entity-decoding) output for the same feeds.
   htmlEntities: true,
-});
+};
+const parser = new XMLParser(parserOptions);
+const titleParser = new XMLParser(parserOptions);
+
+// htmlEntities covers punctuation but misses Latin letters such as
+// &eacute;. Keep these additions out of the parser that reads link URLs.
+const letters = Object.entries(NAMED_ENTITIES).filter(([, value]) => /^\p{Script=Latin}$/u.test(value));
+for (const [name, letter] of letters) titleParser.addEntity(name, letter);
+const namedLetter = new RegExp(`&(?:${letters.map(([name]) => name).join("|")});`);
 
 // A parsed node's text is a plain string, a {__cdata} wrapper (an
 // all-CDATA element with no sibling markup), or a {"#text", ...attrs}
@@ -143,48 +152,65 @@ function parseDate(text: string | undefined): Date | null {
 //     crawler, once relative by this one -- because the url uniqueness
 //     index saw two different strings for the same article.
 export function parseFeed(xml: string, feedUrl: string): FeedItem[] {
-  let doc: Record<string, unknown>;
   try {
-    doc = parser.parse(xml) as Record<string, unknown>;
+    const expand = namedLetter.test(xml);
+    const items = itemsFrom((expand ? titleParser : parser).parse(xml));
+    // A Latin letter entity can only produce a non-ASCII character. If
+    // one might have changed a link or date, recover those fields before
+    // filtering. The URL is the uniqueness key for INSERT OR IGNORE.
+    const nonAscii = /[^\x00-\x7f]/;
+    const restore = expand && items.some(({ link, date }) => nonAscii.test(link) || nonAscii.test(date ?? ""));
+    const metadata = restore ? itemsFrom(parser.parse(xml)) : items;
+    return items.map((item, i) => {
+      const { link, date } = metadata[i] ?? item;
+      return { title: item.title, link: resolveLink(link, feedUrl), publishedDate: parseDate(date) };
+    }).filter(isUsable);
   } catch {
     return [];
   }
-  const absolute = (item: FeedItem): FeedItem => ({ ...item, link: resolveLink(item.link, feedUrl) });
+}
 
+interface RawItem {
+  title: string;
+  link: string;
+  date: string | undefined;
+}
+
+function itemsFrom(doc: Record<string, unknown>): RawItem[] {
   const rssChannel = (doc.rss as Record<string, unknown> | undefined)?.channel as Record<string, unknown> | undefined;
-  if (rssChannel) return asArray(rssChannel.item as Record<string, unknown> | Record<string, unknown>[]).map(rssItemToFeedItem).map(absolute).filter(isUsable);
+  if (rssChannel) return asArray(rssChannel.item as Record<string, unknown> | Record<string, unknown>[]).map(rssItemToFeedItem);
 
   // RSS 1.0 (RDF): <item> is a direct child of the root, not nested under
   // <channel> -- the one structural difference from RSS 2.0 that matters
   // for the three fields read here (fields themselves are the same names,
   // decoded identically by removeNSPrefix).
   const rdfRoot = doc.RDF as Record<string, unknown> | undefined;
-  if (rdfRoot) return asArray(rdfRoot.item as Record<string, unknown> | Record<string, unknown>[]).map(rssItemToFeedItem).map(absolute).filter(isUsable);
+  if (rdfRoot) return asArray(rdfRoot.item as Record<string, unknown> | Record<string, unknown>[]).map(rssItemToFeedItem);
 
   const atomFeed = doc.feed as Record<string, unknown> | undefined;
-  if (atomFeed) return asArray(atomFeed.entry as Record<string, unknown> | Record<string, unknown>[]).map(atomEntryToFeedItem).map(absolute).filter(isUsable);
+  if (atomFeed) return asArray(atomFeed.entry as Record<string, unknown> | Record<string, unknown>[]).map(atomEntryToFeedItem);
 
   return [];
 }
 
-function rssItemToFeedItem(item: Record<string, unknown>): FeedItem {
+function rssItemToFeedItem(item: Record<string, unknown>): RawItem {
   return {
     title: textOf(item.title) ?? "",
     link: textOf(item.link) ?? "",
     // pubDate (RSS 2.0/0.9x) takes precedence; dc:date (RSS 1.0/RDF, and
     // sometimes present as a namespaced extra on RSS 2.0 items too) is the
     // fallback -- matching feedparser's own field-priority order.
-    publishedDate: parseDate(textOf(item.pubDate) ?? textOf(item.date)),
+    date: textOf(item.pubDate) ?? textOf(item.date),
   };
 }
 
-function atomEntryToFeedItem(entry: Record<string, unknown>): FeedItem {
+function atomEntryToFeedItem(entry: Record<string, unknown>): RawItem {
   return {
     title: textOf(entry.title) ?? "",
     link: pickAtomLink(entry.link) ?? "",
     // feedparser prefers <published>, falling back to <updated> when an
     // entry (rarely) omits it.
-    publishedDate: parseDate(textOf(entry.published) ?? textOf(entry.updated)),
+    date: textOf(entry.published) ?? textOf(entry.updated),
   };
 }
 
