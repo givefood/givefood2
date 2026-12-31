@@ -90,6 +90,72 @@
         border:1px solid #D6DAE0;
         border-top:0;
     }
+    /* What happened to a subscription (wfbn/foodbank/updates.njk): check your
+       email, signed up, unsubscribed. */
+    .subscription {
+        display:flex;
+        gap:16px;
+        padding:20px;
+        background:#EAF9FF;
+        border-radius:3px;
+    }
+    .subscription-icon {
+        flex:none;
+        width:44px;
+        height:44px;
+        padding:10px;
+        background:#007BC7;
+        border-radius:50%;
+        color:#fff;
+    }
+    .subscription-text {
+        min-width:0;
+        overflow-wrap:anywhere;
+    }
+    .subscription h2 {
+        margin:0 0 6px 0;
+        padding:0;
+        border:0;
+        font-family:"Soehne Dreiviertelfett","Helvetica Neue",Helvetica,Arial,sans-serif;
+        font-size:1.375rem;
+        line-height:1.25;
+    }
+    .subscription p {
+        margin:0 0 16px 0;
+    }
+    .subscription p:last-child {
+        margin-bottom:0;
+    }
+    .subscription .subscription-hint {
+        font-size:0.875rem;
+    }
+    .subscription .button.is-info {
+        background:#007BC7;
+        color:#fff;
+    }
+    .subscription .button.is-info:hover {
+        background:#0068A8;
+    }
+    .subscription .button:not(.is-info) {
+        border:1px solid #007BC7;
+        background:#fff;
+        color:#0068A8;
+    }
+    .subscription .button:not(.is-info):hover {
+        background:#f3fbff;
+        border-color:#0068A8;
+    }
+    @media screen and (max-width: 768px) {
+        .subscription {
+            gap:12px;
+            padding:16px;
+        }
+        .subscription-icon {
+            width:36px;
+            height:36px;
+            padding:8px;
+        }
+    }
     #subscribe_browser_btn {
         margin-bottom:12px;
     }

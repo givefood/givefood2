@@ -422,17 +422,23 @@ function siteverifies(): URLSearchParams[] {
   return outbound.filter((o) => o.url === SITEVERIFY).map((o) => new URLSearchParams(o.body));
 }
 
-// updates.njk renders the message, and ONLY the message, into the one
-// `<div class="column is-6">` on the page. Sliced out rather than searched for
+// updates.njk puts what happened, and ONLY that, in one
+// `<div class="subscription-text">`. Sliced out rather than searched for
 // across the whole document, so an assertion about what the visitor is told
-// cannot be satisfied by the menu, the breadcrumb or the footer.
+// cannot be satisfied by the menu, the breadcrumb or the footer. Tags are
+// dropped and white space collapsed: this is the words, in order.
 function messageOf(html: string): string {
-  const match = /<div class="column is-6">\s*<p>([\s\S]*?)<\/p>/.exec(html);
+  const match = /<div class="subscription-text">([\s\S]*?)<\/div>/.exec(html);
   if (!match) throw new Error("no message block in the rendered page");
-  return match[1] as string;
+  return (match[1] as string)
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/ ([.,])/g, "$1")
+    .trim();
 }
 
-const ALREADY = "Sorry! That email address is already subscribed to that food bank.";
+const already = (email: string): string =>
+  `You've already signed up ${email} is already subscribed to updates from Salisbury Foodbank.`;
 
 // ===========================================================================
 // ROUTING -- none of it lives in updates.ts, all of it decides whether it runs
@@ -639,16 +645,27 @@ describe("subscribe refuses an address it cannot use", () => {
     });
   }
 
-  it("403s a bodyless GET, which is how the URL behaves when someone just visits it", async () => {
-    // Django reads `request.POST.get("email")` regardless of method -- None on
-    // a GET, which validate_email rejects (run under Django 5.2.6: both None
-    // and "" raise). parseBody() is skipped entirely on a GET here and the
-    // empty string fails EMAIL_RE identically. So /updates/subscribe/ typed
-    // into a browser is a 403, not a form.
-    const res = await get("/needs/at/salisbury/updates/subscribe/");
+  it("shows the sign-up box on a GET, and subscribes nobody", async () => {
+    // Django answered this with an empty 403 (request.POST has no email on a
+    // GET), a blank page to anyone who followed the address in llms.txt or
+    // changed language after signing up.
+    const res = await get("/needs/at/salisbury/updates/subscribe/?email=new@example.org");
+    const html = await res.text();
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(200);
+    expect(html).toContain('<form action="/human/" method="post">');
+    expect(html).toContain('<input type="hidden" name="target" value="/needs/at/salisbury/updates/subscribe/">');
+    expect(html).not.toContain('class="subscription"');
     expect(subscribers()).toHaveLength(3);
+    expect(siteverifies()).toEqual([]);
+    expect(mails()).toEqual([]);
+  });
+
+  it("keeps the sign-up box in the visitor's language", async () => {
+    const html = await (await get("/cy/needs/at/caerdydd/updates/subscribe/")).text();
+
+    expect(html).toContain('<form action="/cy/human/" method="post">');
+    expect(html).toContain('<input type="hidden" name="target" value="/cy/needs/at/caerdydd/updates/subscribe/">');
   });
 
   it("403s with an EMPTY body -- the parity claim -- typed text/plain rather than Django's text/html", async () => {
@@ -1011,7 +1028,7 @@ describe("the confirmation email", () => {
     expect(mails()).toEqual([]);
     expect(logs).toHaveBeenCalledWith("POSTMARK_TOKEN not set -- skipping email to new@example.org: Confirm your Give Food subscription");
     expect(subscriber(NEW_ID)).toBeDefined();
-    expect(messageOf(await res.text())).toContain("We&#39;ve sent an email to new@example.org");
+    expect(messageOf(await res.text())).toContain("We've sent a link to new@example.org");
   });
 
   it("still promises the email when Postmark REJECTS the send", async () => {
@@ -1030,17 +1047,15 @@ describe("the confirmation email", () => {
     expect(subscriber(NEW_ID)).toBeDefined();
   });
 
-  it("tells the visitor an email is coming, in Django's exact wording", async () => {
-    // The message is a two-paragraph string with a literal \n\n that
-    // updates.njk turns into <br><br>. Asserted as the whole rendered block:
+  it("tells the visitor an email is coming, and to look in their spam", async () => {
+    // Asserted as the whole rendered block:
     // the spam-folder sentence is the only thing standing between this and a
     // support email, and it has been lost in a template refactor before.
     const res = await subscribe("salisbury", { email: "new@example.org" });
 
     expect(messageOf(await res.text())).toBe(
-      "Thanks, but we&#39;re not quite done yet.<br><br>" +
-        "We&#39;ve sent an email to new@example.org with a link to click to confirm your subscription. " +
-        "You might have to look in your spam folder though.",
+      "Check your email We've sent a link to new@example.org. Open it to start getting updates from Salisbury Foodbank. " +
+        "Can't find it? Have a look in your spam folder.",
     );
   });
 });
@@ -1054,7 +1069,7 @@ describe("subscribing an address that is already subscribed", () => {
     const res = await subscribe("salisbury", { email: "pat@example.org" });
 
     expect(res.status).toBe(200);
-    expect(messageOf(await res.text())).toBe(ALREADY);
+    expect(messageOf(await res.text())).toBe(already("pat@example.org"));
     expect(subscribers()).toHaveLength(3);
     expect(mails()).toEqual([]);
     // The INSERT is never even prepared -- the pre-check is what Django's
@@ -1071,7 +1086,7 @@ describe("subscribing an address that is already subscribed", () => {
     // which is precisely the path Django's own TODO wanted removed.
     const res = await subscribe("salisbury", { email: "PAT@Example.Org" });
 
-    expect(messageOf(await res.text())).toBe(ALREADY);
+    expect(messageOf(await res.text())).toBe(already("PAT@Example.Org"));
     expect(subscribers()).toHaveLength(3);
   });
 
@@ -1110,7 +1125,7 @@ describe("subscribing an address that is already subscribed", () => {
     const res = await subscribe("salisbury", { email: "new@example.org" });
 
     expect(res.status).toBe(200);
-    expect(messageOf(await res.text())).toBe(ALREADY);
+    expect(messageOf(await res.text())).toBe(already("new@example.org"));
     // The competitor's row survives; nothing was written twice.
     expect(subscribers().map((r) => r.id)).toEqual([50, 51, 52, 900]);
     // And the loser sends no mail -- two confirmation emails for one
@@ -1170,7 +1185,7 @@ describe("subscribing an address that is already subscribed", () => {
     expect(added[0]!.sub_key).not.toBe(added[1]!.sub_key);
     expect(added[0]!.unsub_key).not.toBe(added[1]!.unsub_key);
     // Both were told the truth, and both got their confirmation mail.
-    expect(messageOf(await second.text())).toContain("not quite done yet");
+    expect(messageOf(await second.text())).toContain("Check your email");
     expect(mails()).toHaveLength(2);
   });
 
@@ -1196,7 +1211,8 @@ describe("subscribing an address that is already subscribed", () => {
 // ===========================================================================
 
 describe("confirm", () => {
-  const CONFIRM_MESSAGE = "Great! Thank you for confirming your subscription.";
+  const CONFIRM_MESSAGE =
+    "You're signed up We'll email you whenever Salisbury Foodbank changes what it's asking for. See what they need now Find where to donate";
 
   it("marks the subscriber confirmed and says so", async () => {
     const res = await get("/needs/at/salisbury/updates/confirm/?key=subkeypat0000001");
@@ -1426,9 +1442,9 @@ describe("unsubscribe", () => {
     const html = await res.text();
 
     expect(res.status).toBe(200);
-    expect(messageOf(html)).toBe("Do you want to stop getting emails about Salisbury Foodbank?");
+    expect(messageOf(html)).toBe("Unsubscribe? Do you want to stop getting emails about Salisbury Foodbank? Unsubscribe");
     // No action, so the form posts back to this address and keeps the key.
-    expect(html).toMatch(/<form method="post" class="mt-4">\s*<input type="hidden" name="from" value="page">\s*<button type="submit"[^>]*>Unsubscribe<\/button>/);
+    expect(html).toMatch(/<form method="post">\s*<input type="hidden" name="from" value="page">\s*<button type="submit"[^>]*>Unsubscribe<\/button>/);
     expect(subscribers()).toHaveLength(3);
     expect(sent.some((s) => s.sql.startsWith("DELETE"))).toBe(false);
   });
@@ -1438,7 +1454,7 @@ describe("unsubscribe", () => {
     const html = await res.text();
 
     expect(res.status).toBe(200);
-    expect(messageOf(html)).toBe("You have been unsubscribed.");
+    expect(messageOf(html)).toBe("You've been unsubscribed We won't send you any more emails about Salisbury Foodbank.");
     expect(html).not.toContain('name="from"');
     expect(subscriber(50)).toBeUndefined();
   });
@@ -1677,6 +1693,21 @@ describe("the rendered page", () => {
 
     expect(salisbury).toContain('href="/needs/at/salisbury/charity/"');
     expect(jersey).not.toContain("/charity/");
+  });
+
+  it("asks search engines to leave it out", async () => {
+    // The sign-up box is a near-empty copy of the food bank's page, and the
+    // other addresses hold a subscriber's key.
+    expect(await (await get(OK)).text()).toContain('<meta name="robots" content="noindex">');
+  });
+
+  it("offers donation points after confirming only where there are some", async () => {
+    const salisbury = messageOf(await (await get(OK)).text());
+    const caerdydd = messageOf(await (await get("/needs/at/caerdydd/updates/confirm/?key=subkeypatcy00001")).text());
+
+    expect(salisbury).toContain("Find where to donate");
+    expect(caerdydd).toContain("See what they need now");
+    expect(caerdydd).not.toContain("Find where to donate");
   });
 
   it("highlights no menu item, because 'subscribe' is not one of them", async () => {
