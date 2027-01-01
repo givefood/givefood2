@@ -1,0 +1,672 @@
+/* The 2026 annual report (public/ar/2026.njk), the first with charts. The
+   charts are plain HTML, not SVG or a chart library, so their labels stay
+   real text: they scale with the phone's text size setting, read out in
+   order to a screen reader, and need no JavaScript. Each chart is a <dl>
+   of columns or an <ol> of rows. The bars are pseudo-elements, their
+   length or height from an inline --v custom property between 0 and 1,
+   set by the template.
+
+   Colours: one hue, the site's link blue. --ar-bar is the default fill and
+   --ar-key picks out the one value a chart is about (2026's location
+   count, the latest Trussell total). Every bar carries its number as a label, so the
+   paler fill never has to be read on its own. dark.css sets the dark
+   steps. */
+
+/* The colours sit on the body itself, outside the scope below, so they
+   compile to one flat rule. Custom properties don't compete on
+   specificity with anything else, and dark.css overrides them with the
+   same selector. */
+.page-ar {
+    --ar-key: #007BC7;
+    --ar-bar: #A9CDE6;
+    --ar-rule: #DBDBDB;
+    --ar-muted: #6B6B6B;
+    --ar-card: #FFF;
+    --ar-foodbank: #FF5050;
+    --ar-location: #F7A724;
+    --ar-donation: #0087CF;
+}
+
+:where(.page-ar) {
+
+    main {
+        padding-bottom: 6rem;
+    }
+    /* Each heading comes first in its section, where Bulma gives it no space
+       above. */
+    section + section {
+        margin-top: 1.3rem;
+    }
+
+    /* The opening numbers beside the dot map. The dots in front of the first
+       two labels are the map's key, in the colours map.svg uses. */
+    .ar-hero {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 1rem;
+        margin-bottom: 2rem;
+    }
+    .ar-hero figure {
+        margin: 0;
+    }
+    .ar-hero img {
+        display: block;
+        width: 100%;
+        height: auto;
+    }
+    /* A <dl>, so each label comes before its number in the HTML, but the
+       number is shown first. !important: Bulma's .content margins outrank
+       :where(). */
+    .ar-stats {
+        margin: 0 !important;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 1.1rem;
+    }
+    .ar-stats div {
+        display: flex;
+        flex-direction: column-reverse;
+    }
+    .ar-stats dd {
+        margin: 0 !important;
+        font-weight: 600;
+        font-size: clamp(2.25rem, 4vw, 3rem);
+        line-height: 1.05;
+        letter-spacing: -0.02em;
+        font-variant-numeric: tabular-nums;
+    }
+    .ar-stats dt {
+        color: var(--ar-muted);
+    }
+    .ar-stats .is-place::before,
+    .ar-stats .is-donation::before {
+        content: "";
+        display: inline-block;
+        width: 0.6rem;
+        height: 0.6rem;
+        margin-right: 0.4rem;
+        border-radius: 50%;
+        background: var(--ar-foodbank);
+    }
+    /* Food banks and their locations are counted together but have a colour
+       each on the map, so this label gets both, one peeping out behind the
+       other. */
+    .ar-stats .is-place::before {
+        margin-right: 0.75rem;
+        box-shadow: 0.4rem 0 var(--ar-location);
+    }
+    .ar-stats .is-donation::before {
+        background: var(--ar-donation);
+    }
+
+    /* With room beside the text, the map runs up past the heading and the
+       logo to the top of the page. It is placed against .container, which
+       Bulma positions, and the numbers are given the height that is left. */
+    @media screen and (min-width: 769px) {
+        .ar-hero {
+            --map: min(23rem, 36vw);
+            display: block;
+            margin-bottom: 3rem;
+        }
+        .ar-hero figure {
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: var(--map);
+        }
+        .ar-stats {
+            justify-content: flex-start;
+            gap: clamp(1.5rem, 3.5vw, 2.75rem);
+            /* The map's 600:1184 shape, less the logo and heading above. */
+            min-height: calc(var(--map) * 1.973 - 9.5rem);
+        }
+        #summary {
+            max-width: 40%;
+        }
+    }
+
+    figure.ar-chart {
+        margin: 1.5rem 0 2rem;
+    }
+    .ar-chart figcaption {
+        font-weight: 600;
+        margin-bottom: 0.75rem;
+    }
+    .ar-note {
+        color: var(--ar-muted);
+        font-size: 0.875rem;
+        margin-top: 0.5rem;
+    }
+
+    /* Columns: a value, its bar and a label beneath. Each <dd> is a plot --h
+       tall with the bar as its ::after, and the <dt> comes first in the HTML
+       but sits under it. */
+    .ar-cols {
+        --h: 8rem;
+        position: relative;
+        margin: 0 !important;
+        display: flex;
+        gap: 0.4rem;
+        text-align: center;
+        font-size: 0.8rem;
+        font-variant-numeric: tabular-nums;
+    }
+    .ar-cols::after {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: var(--h);
+        border-top: 1px solid var(--ar-rule);
+    }
+    .ar-cols div {
+        flex: 1 1 0;
+        display: flex;
+        flex-direction: column-reverse;
+        justify-content: flex-end;
+    }
+    .ar-cols dt {
+        margin-top: 0.4rem;
+        color: var(--ar-muted);
+    }
+    .ar-cols dd {
+        --plot: var(--h);
+        margin: 0 !important;
+        height: var(--h);
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        gap: 0.2rem;
+        white-space: nowrap;
+    }
+    .ar-cols dd::after {
+        content: "";
+        height: calc(var(--v) * (var(--plot) - 1.5rem));
+        background: var(--ar-bar);
+        border-radius: 4px 4px 0 0;
+    }
+    .ar-cols .is-key dd {
+        font-weight: 600;
+    }
+    .ar-cols .is-key dd::after {
+        background: var(--ar-key);
+    }
+
+    /* Signed columns: rises above a zero line, falls below it, for the
+       change in food bank locations each year. --zero is where the line
+       sits, from the top; --v is each change as a share of the largest. */
+    .ar-cols.is-signed {
+        --h: 14rem;
+        --zero: calc(0.55 * var(--h));
+    }
+    .ar-cols.is-signed::after {
+        top: var(--zero);
+        border-color: var(--ar-muted);
+    }
+    .ar-cols.is-signed dd {
+        --plot: var(--zero);
+        box-sizing: border-box;
+        padding-bottom: calc(var(--h) - var(--zero));
+    }
+    .ar-cols.is-signed .is-down dd {
+        flex-direction: column-reverse;
+        padding: var(--zero) 0 0;
+    }
+    .ar-cols.is-signed .is-down dd::after {
+        border-radius: 0 0 4px 4px;
+    }
+
+    /* Rows: an item, then a bar the width of its value and the value. */
+    .ar-bars {
+        list-style: none !important;
+        margin: 0 !important;
+    }
+    .ar-bars li {
+        display: grid;
+        grid-template-columns: 9.5rem minmax(0, 1fr);
+        gap: 0.6rem;
+        align-items: center;
+        margin: 0 0 0.3rem !important;
+        font-size: 0.875rem;
+    }
+    .ar-bars span {
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+        font-variant-numeric: tabular-nums;
+        color: var(--ar-muted);
+    }
+    .ar-bars span::before {
+        content: "";
+        width: calc(var(--v) * (100% - 3.5rem));
+        height: 1.1rem;
+        background: var(--ar-key);
+        border-radius: 0 4px 4px 0;
+    }
+
+    /* An example question and answer from an AI assistant using the MCP
+       server. */
+    figure.ar-example {
+        margin: 1.5rem 0 1rem;
+    }
+    .ar-example figcaption {
+        margin-top: 0.5rem;
+        font-size: 0.8rem;
+        color: var(--ar-muted);
+    }
+    .ar-chat {
+        background: var(--ar-card);
+        border: 1px solid var(--ar-rule);
+        border-radius: 0.75rem;
+        padding: 1rem;
+        font-size: 0.9rem;
+    }
+    .ar-chat p {
+        margin: 0 0 0.6rem !important;
+    }
+    .ar-chat .ar-ask {
+        margin-left: auto;
+        max-width: 80%;
+        width: fit-content;
+        background: #007BC7;
+        color: #fff;
+        border-radius: 0.75rem 0.75rem 0.2rem 0.75rem;
+        padding: 0.5rem 0.8rem;
+    }
+    .ar-chat ul {
+        margin-top: 0.25rem !important;
+    }
+
+    /* The apps: a folded phone that opens and scrolls its list, a second one
+       that opens and gets alerts, then a row of other devices gliding past,
+       all moved by the reader's own scrolling. This first part is the still
+       version, the two folding phones open side by side above the rest; the
+       moving one is built on top of it further down, for browsers that can
+       and readers who don't mind. */
+    .ar-stage {
+        margin: 1.5rem 0;
+    }
+    .ar-phones {
+        display: grid;
+        grid-template-columns: 1.35fr 1fr;
+        gap: 1.5rem;
+        align-items: center;
+    }
+    /* A container, so the drawn list can be sized from the phone's width. */
+    .ar-fold {
+        position: relative;
+        min-width: 0;
+        container-type: inline-size;
+    }
+    .ar-fold .apps-fold {
+        max-width: none;
+    }
+
+    /* The Pixel's cover screenshot is a little narrower than half the open
+       phone. */
+    .is-pixel .apps-fold-cover img {
+        object-fit: cover;
+    }
+
+    /* The drawn list, laid over the one in the screenshot. --u is one pixel
+       of the screenshot (the frame takes 7px each side), so every size here
+       can be read straight off the picture. */
+    .ar-applist {
+        --u: calc((100cqw - 14px) / 1120);
+        position: absolute;
+        top: calc(178 * var(--u));
+        bottom: 0;
+        left: 0;
+        width: calc(376 * var(--u));
+        padding: 0 calc(19 * var(--u));
+        overflow: hidden;
+        background: #F2F1F6;
+        color: #111;
+        font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif;
+        font-size: calc(20 * var(--u));
+        line-height: 1.4;
+    }
+    .ar-appcard {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        margin: calc(5 * var(--u)) 0 calc(11 * var(--u));
+        padding: calc(16 * var(--u)) calc(18 * var(--u));
+        background: #FFF;
+        border-radius: calc(16 * var(--u));
+    }
+    .ar-appcard span {
+        overflow: hidden;
+        white-space: nowrap;
+    }
+    .ar-appcard .ar-name {
+        font-weight: 600;
+    }
+    .ar-appcard .ar-miles {
+        color: #6E6E74;
+        font-size: 0.9em;
+    }
+    .ar-appcard span:last-child {
+        grid-column: 1 / -1;
+        -webkit-mask-image: linear-gradient(to right, #000 85%, transparent);
+        mask-image: linear-gradient(to right, #000 85%, transparent);
+    }
+    /* The Pixel's second screen, a food bank's page, over its first. */
+    .ar-fold .ar-page {
+        position: absolute;
+        top: 0;
+        left: 0;
+    }
+
+    /* The other devices: all one height, whatever their shape. */
+    .ar-parade {
+        grid-column: 1 / -1;
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.75rem;
+    }
+    .ar-parade .apps-phone {
+        flex: none;
+        border-width: 3px;
+        border-radius: 14px;
+        box-shadow: 0 6px 16px rgba(0, 60, 100, .2);
+    }
+    .ar-parade img {
+        width: auto;
+        height: min(18rem, 46vw);
+        border-radius: 0;
+    }
+
+    /* The alerts, newest on top. Each is a fixed height, so the ones below
+       can move down by exactly one place when another arrives. */
+    .ar-alerts {
+        --place: 4.4rem;
+        position: absolute;
+        top: 22%;
+        right: -0.75rem;
+        width: min(100%, 17rem);
+        height: calc(3 * var(--place));
+    }
+    .ar-alerts .apps-notification {
+        top: 0;
+        left: 0;
+        right: 0;
+        height: calc(var(--place) - 0.5rem);
+        padding: 0.5rem 0.6rem 0 2.7rem;
+        font-size: 0.7rem;
+        line-height: 1.35;
+        overflow: hidden;
+    }
+    .ar-alerts .apps-notification strong, .ar-alerts .apps-notification span {
+        display: block;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+    .ar-alerts .apps-notification small {
+        font-size: 0.7rem;
+        line-height: 1.35;
+    }
+    .ar-alerts :nth-child(1) {
+        translate: 0 calc(2 * var(--place));
+    }
+    .ar-alerts :nth-child(2) {
+        translate: 0 var(--place);
+    }
+    .ar-alerts .apps-notification > * {
+        translate: none;
+    }
+
+    @media screen and (min-width: 1024px) {
+        .ar-stage {
+            margin-right: -33%;
+        }
+    }
+    @media screen and (max-width: 767px) {
+        .ar-phones {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+
+    /* The moving version. .ar-scene is made several screens tall and the
+       stage sticks inside it, so scrolling through the scene plays it instead
+       of moving the page. Everything runs on that one timeline, from the
+       moment the stage sticks (contain 0%) to the moment it lets go (contain
+       100%), and the keyframes below share its percentages:
+
+         2-14   the iPhone opens          49-53  it shows a food bank
+         16-30  its list scrolls          55-68  three alerts arrive
+         31-37  the phones swap over      72-97  the other devices glide by
+         38-47  the Pixel opens           97-100 a pause on the last ones */
+    @media screen and (prefers-reduced-motion: no-preference) {
+        @supports (animation-timeline: view()) and (animation-range: contain) {
+            .ar-scene {
+                --edge: 1.5rem;
+                --stage: min(100svh - 2rem, 40rem);
+                --phone: calc(var(--stage) - 6rem);
+                height: calc(var(--stage) + 300vh);
+                margin: 1.5rem 0;
+                view-timeline: --ar-scene;
+            }
+            /* The stage reaches a little past the column on each side and
+               fades out there, so devices come and go softly while those at
+               rest still line up with the text. */
+            .ar-stage {
+                position: sticky;
+                top: calc(50vh - var(--stage) / 2);
+                height: var(--stage);
+                margin: 0 calc(var(--edge) * -1);
+                padding: 3rem var(--edge);
+                overflow: hidden;
+                overflow: clip;
+                -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--edge), #000 calc(100% - var(--edge)), transparent);
+                mask-image: linear-gradient(to right, transparent, #000 var(--edge), #000 calc(100% - var(--edge)), transparent);
+            }
+            .ar-phones {
+                height: 100%;
+                grid-template-columns: minmax(0, 1fr);
+                container-type: inline-size;
+            }
+            .ar-fold, .ar-parade {
+                grid-area: 1 / 1;
+            }
+            /* As wide as the stage, or as its height allows. */
+            .ar-fold {
+                width: min(100%, var(--phone) * 1.42);
+            }
+            .ar-fold.is-pixel {
+                width: min(100%, var(--phone) * 0.96);
+            }
+            .ar-parade {
+                flex-wrap: nowrap;
+                justify-content: flex-start;
+                gap: 2rem;
+                width: max-content;
+            }
+            .ar-parade .apps-phone {
+                border-width: 6px;
+                border-radius: 30px;
+                box-shadow: 0 12px 30px rgba(0, 60, 100, .25);
+            }
+            .ar-parade .is-android-phone, .ar-parade .is-ipad {
+                border-radius: 24px;
+            }
+            .ar-parade img {
+                height: calc(var(--phone) - 12px);
+            }
+            .ar-alerts {
+                --place: 5.6rem;
+                top: 12%;
+                right: -3.5rem;
+                width: 21rem;
+            }
+            .ar-alerts .apps-notification {
+                padding-top: 0.75rem;
+                font-size: 0.85rem;
+            }
+
+            .ar-fold, .ar-fold .apps-fold-left, .ar-fold .apps-fold-flap, .ar-fold .apps-fold-right .apps-fold-screen::after,
+            .ar-applist > div, .ar-page, .ar-alerts .apps-notification, .ar-parade {
+                animation: linear both;
+                animation-timeline: --ar-scene;
+                animation-range: contain 0% contain 100%;
+            }
+            .is-iphone { animation-name: ar-iphone; }
+            .is-iphone .apps-fold-left { animation-name: ar-iphone-left; }
+            .is-iphone .apps-fold-flap { animation-name: ar-iphone-flap; }
+            .is-iphone .apps-fold-right .apps-fold-screen::after { animation-name: ar-iphone-shade; }
+            .ar-applist > div { animation-name: ar-iphone-list; }
+            .is-pixel { animation-name: ar-pixel; }
+            .is-pixel .apps-fold-left { animation-name: ar-pixel-left; }
+            .is-pixel .apps-fold-flap { animation-name: ar-pixel-flap; }
+            .is-pixel .apps-fold-right .apps-fold-screen::after { animation-name: ar-pixel-shade; }
+            .ar-page { animation-name: ar-pixel-page; }
+            .ar-parade { animation-name: ar-parade; }
+            .ar-alerts .apps-notification:nth-child(1) { animation-name: ar-alert-1; }
+            .ar-alerts .apps-notification:nth-child(2) { animation-name: ar-alert-2; }
+            .ar-alerts .apps-notification:nth-child(3) { animation-name: ar-alert-3; }
+
+            /* On a wide screen, out into the empty space on the right. */
+            @media (min-width: 1024px) {
+                .ar-stage {
+                    margin-right: calc(-33% - var(--edge));
+                }
+            }
+
+            /* On a small screen the iPhone opens wider than the stage, so its
+               list stays readable, and the map runs off the edge. */
+            @media (max-width: 1023px) {
+                .ar-scene {
+                    --edge: 0.75rem;
+                    --stage: min(100svh - 2rem, 32rem);
+                }
+                .ar-fold.is-iphone {
+                    --open-at: 0px;
+                    width: 145%;
+                }
+                .ar-alerts {
+                    right: 0;
+                    width: min(100%, 19rem);
+                }
+                .ar-alerts .apps-notification {
+                    padding-left: 2.7rem;
+                    font-size: 0.78rem;
+                }
+            }
+        }
+    }
+
+    .ar-maps {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.75rem;
+        margin: 1.5rem 0;
+    }
+    .ar-maps figure {
+        margin: 0 !important;
+        text-align: center;
+    }
+    .ar-maps img {
+        width: 100%;
+        aspect-ratio: 1;
+        object-fit: cover;
+    }
+    .ar-maps figcaption {
+        font-size: 0.875rem;
+    }
+
+    @media screen and (max-width: 768px) {
+        /* The map keeps its place beside the numbers, out to the screen edge. */
+        .ar-hero {
+            grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+            gap: 0.5rem;
+        }
+        .ar-hero figure {
+            margin-right: -0.5rem;
+        }
+        .ar-stats {
+            padding: 1rem 0;
+        }
+        .ar-stats dd {
+            font-size: 2rem;
+        }
+        .ar-bars li {
+            grid-template-columns: 7.5rem minmax(0, 1fr);
+        }
+        .ar-maps {
+            grid-template-columns: 1fr;
+        }
+        .ar-maps img {
+            aspect-ratio: 16 / 10;
+        }
+    }
+}
+
+@keyframes ar-iphone-left {
+    0%, 2% { visibility: hidden; transform: translateX(50%); animation-timing-function: ease-in-out; }
+    14%, 100% { visibility: visible; transform: none; }
+}
+@keyframes ar-iphone-flap {
+    0%, 2% { transform: translateX(50%) rotateY(-180deg); animation-timing-function: ease-in-out; }
+    14%, 100% { transform: translateX(0) rotateY(0deg); }
+}
+@keyframes ar-iphone-shade {
+    0%, 2% { opacity: 1; }
+    14%, 100% { opacity: 0; }
+}
+@keyframes ar-iphone-list {
+    0%, 16% { transform: none; }
+    30%, 100% { transform: translateY(-45%); }
+}
+/* 50cqw - 50% is the middle of the stage, whatever the phone's width. */
+@keyframes ar-iphone {
+    0%, 2% { translate: calc(50cqw - 50%); }
+    14%, 31% { translate: var(--open-at, calc(50cqw - 50%)); visibility: visible; animation-timing-function: ease-in; }
+    35%, 100% { translate: calc(-100% - 3rem); visibility: hidden; }
+}
+@keyframes ar-pixel {
+    0%, 33% { translate: calc(100cqw + 3rem); visibility: hidden; animation-timing-function: ease-out; }
+    37% { translate: calc(50cqw - 50%); visibility: visible; }
+    71% { translate: calc(50cqw - 50%); visibility: visible; animation-timing-function: ease-in; }
+    76%, 100% { translate: calc(-100% - 5rem); visibility: hidden; }
+}
+@keyframes ar-pixel-left {
+    0%, 38% { visibility: hidden; transform: translateX(50%); animation-timing-function: ease-in-out; }
+    47%, 100% { visibility: visible; transform: none; }
+}
+@keyframes ar-pixel-flap {
+    0%, 38% { transform: translateX(50%) rotateY(-180deg); animation-timing-function: ease-in-out; }
+    47%, 100% { transform: translateX(0) rotateY(0deg); }
+}
+@keyframes ar-pixel-shade {
+    0%, 38% { opacity: 1; }
+    47%, 100% { opacity: 0; }
+}
+@keyframes ar-pixel-page {
+    0%, 49% { opacity: 0; }
+    53%, 100% { opacity: 1; }
+}
+/* Each alert drops in at the top, then moves down a place for each one that
+   follows it. */
+@keyframes ar-alert-1 {
+    0%, 55% { opacity: 0; translate: 0 -2rem; scale: 0.9; animation-timing-function: ease-out; }
+    58%, 60% { opacity: 1; translate: 0 0; scale: 1; }
+    63%, 65% { translate: 0 var(--place); }
+    68%, 100% { opacity: 1; translate: 0 calc(2 * var(--place)); scale: 1; }
+}
+@keyframes ar-alert-2 {
+    0%, 60% { opacity: 0; translate: 0 -2rem; scale: 0.9; animation-timing-function: ease-out; }
+    63%, 65% { opacity: 1; translate: 0 0; scale: 1; }
+    68%, 100% { opacity: 1; translate: 0 var(--place); scale: 1; }
+}
+@keyframes ar-alert-3 {
+    0%, 65% { opacity: 0; translate: 0 -2rem; scale: 0.9; animation-timing-function: ease-out; }
+    68%, 100% { opacity: 1; translate: 0 0; scale: 1; }
+}
+/* In from the right until the last device reaches the right-hand edge. */
+@keyframes ar-parade {
+    0%, 72% { translate: calc(100cqw + 3rem); visibility: hidden; }
+    72.1% { visibility: visible; }
+    97%, 100% { translate: calc(100cqw - 100%); visibility: visible; }
+}

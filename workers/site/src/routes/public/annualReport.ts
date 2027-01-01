@@ -29,6 +29,7 @@ const YEAR_TEMPLATES: Record<string, string> = {
   "2023": "public/ar/2023.njk",
   "2024": "public/ar/2024.njk",
   "2025": "public/ar/2025.njk",
+  "2026": "public/ar/2026.njk",
 };
 
 export async function annualReportIndex(c: Context<AppEnv>): Promise<Response> {

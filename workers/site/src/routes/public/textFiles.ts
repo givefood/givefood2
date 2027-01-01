@@ -68,8 +68,8 @@ Give Food is a registered charity in England & Wales (1188192) that uses data to
 ## About the Charity
 
 - [About Give Food](${domain}/about-us/): Information about the charity, mission, and impact
-- [Annual Reports](${domain}/annual-reports/): Yearly reports on activities, innovations, and impact (2019-2025)
-- [2025 Annual Report](${domain}/2025/): Latest annual report
+- [Annual Reports](${domain}/annual-reports/): Yearly reports on activities, innovations, and impact (2019-2026)
+- [2026 Annual Report](${domain}/2026/): Latest annual report
 - [Donate](${domain}/donate/): Information on how to support Give Food
 - [Register a Food Bank](${domain}/register-foodbank/): Form for food banks to join the database
 - [Privacy Policy](${domain}/privacy/): How we handle data and user privacy

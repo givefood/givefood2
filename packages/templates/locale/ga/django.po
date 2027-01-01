@@ -1187,6 +1187,10 @@ msgstr ""
 "tharraingt ar neamhshlándáil bia áitiúil agus struchtúrach agus a "
 "sholáthraíonn uirlisí chun cabhrú le maolú a dhéanamh air."
 
+#: givefood/templates/public/ar/index.html
+msgid "Fewer food banks, new apps and AI assistants"
+msgstr "Níos lú banc bia, aipeanna nua agus cúntóirí AI"
+
 #: givefood/templates/public/ar/index.html:25
 msgid "Even more AI, translations and mobile apps"
 msgstr "Tuilleadh AI, aistriúcháin agus aipeanna soghluaiste fós"

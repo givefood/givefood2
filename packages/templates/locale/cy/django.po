@@ -1170,6 +1170,10 @@ msgstr ""
 "Elusen yn y DU yw Give Food sy’n defnyddio data i amlygu ansicrwydd bwyd "
 "lleol a strwythurol ac yna’n darparu offer i helpu i’w liniaru."
 
+#: givefood/templates/public/ar/index.html
+msgid "Fewer food banks, new apps and AI assistants"
+msgstr "Llai o fanciau bwyd, apiau newydd a chynorthwywyr AI"
+
 #: givefood/templates/public/ar/index.html:25
 msgid "Even more AI, translations and mobile apps"
 msgstr "Mwy fyth o AI, cyfieithiadau ac apiau symudol"
