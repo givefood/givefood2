@@ -65,7 +65,8 @@
                     <div><dt>items requested on them</dt><dd>47,011</dd></div>
                 </dl>
                 <figure>
-                    <img src="/static/img/ar/2026/map.svg" alt="Map of the UK with a red dot for every food bank, a yellow dot for each of their other locations and a smaller blue dot for every donation point" width="600" height="1184" class="no-corner">
+                    {# Static files are cached for 30 days: raise v if the map is redrawn. #}
+                    <img src="/static/img/ar/2026/map.svg?v=2" alt="Map of the UK with a red dot for every food bank and a smaller blue dot for every donation point" width="600" height="1184" class="no-corner">
                 </figure>
             </div>
         </section>
@@ -85,7 +86,6 @@
                     <div style="--v:0.97"><dt>2025</dt><dd>+193</dd></div>
                     <div class="is-key is-down" style="--v:0.76"><dt>2026</dt><dd>&minus;150</dd></div>
                 </dl>
-                <p class="ar-note">Locations counted each December: 2,329 in 2020, 2,422 in 2021, 2,620 in 2022, 2,787 in 2023, 2,916 in 2024, 3,109 in 2025 and 2,959 in 2026.</p>
             </figure>
 
             <p>The Trussell food banks see the same trend. They gave out 2.64 million emergency food parcels in 2025, 12% fewer than in 2024 and 18% fewer than the record in 2023, from 1,671 locations (1,712 the year before).</p>
@@ -215,7 +215,7 @@
         <section id="requests" aria-labelledby="requests-heading">
             <h2 id="requests-heading">What food banks asked for</h2>
 
-            <p>We found 5,498 shopping lists from food banks this year, asking for 47,011 items. These were the most requested.</p>
+            <p>We found 5,498 shopping lists from food banks this year, asking for 47,011 items. These were the <a href="/dashboard/most-requested-items/">most requested</a>.</p>
 
             <figure class="ar-chart">
                 <figcaption>Most requested items in 2026</figcaption>
@@ -231,7 +231,6 @@
                     <li style="--v:0.498">Cereal <span>628</span></li>
                     <li style="--v:0.485">Tinned fish <span>612</span></li>
                 </ol>
-                <p class="ar-note">Number of times each item appeared on a food bank's shopping list. See the <a href="/dashboard/most-requested-items/">most requested items</a> dashboard for the latest.</p>
             </figure>
 
             <p>Our data is used in research too. In January <a href="https://www.nature.com/articles/s41598-025-34850-2">a study</a> by researchers at University College London and the universities of Oxford, York and Aberdeen used our <a href="/dashboard/trusselltrust/most-requested-items/">Trussell most requested items</a> dashboard to show that biscuits have become a UK staple, as part of measuring the biodiversity impact of the crops in processed foods.</p>

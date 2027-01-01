@@ -1,7 +1,8 @@
 """Draws the 2026 annual report's hero map: the UK's outline with a dot for
-every food bank (red), food bank location (yellow) and donation point (blue).
-The colours, the order and the relative sizes are the ones the website's maps
-use (layers in workers/site/assets/js/maps.js, /static/img/mapmarkers/).
+every food bank (red) and a smaller one for every donation point (blue), in the
+colours of the website's map markers (/static/img/mapmarkers/). Food banks'
+other locations are red too, not the markers' yellow: the report counts the
+two together.
 
 Reads the public API 2 lists (no keys), so anyone can re-run it:
 
@@ -80,7 +81,7 @@ def coastline(atlas):
 
 
 def main(out):
-    foodbanks, locations = ([r["lat_lng"] for r in fetch(f"{API}/{path}/") if r.get("lat_lng")] for path in ("foodbanks", "locations"))
+    places = [r["lat_lng"] for path in ("foodbanks/", "locations/") for r in fetch(f"{API}/{path}") if r.get("lat_lng")]
     donation_points = fetch(f"{API}/donationpoints/")["features"]
     rings = [[project(*p) for p in ring] for ring in coastline(fetch(ATLAS))]
 
@@ -112,24 +113,22 @@ def main(out):
         }
         return "".join(f"M{x:g} {y:g}h0" for x, y in sorted(unique)), len(unique)
 
-    fb_path, fb_n = dots(tuple(map(float, s.split(","))) for s in foodbanks)
-    loc_path, loc_n = dots(tuple(map(float, s.split(","))) for s in locations)
+    fb_path, fb_n = dots(tuple(map(float, s.split(","))) for s in places)
     dp_path, dp_n = dots(reversed(f["geometry"]["coordinates"][:2]) for f in donation_points)
 
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {height}" width="{WIDTH}" height="{height}">
 <style>
-.land{{stroke:#353740}}.dp{{stroke:#0087CF}}.loc{{stroke:#F7A724}}.fb{{stroke:#FF5050}}
+.land{{stroke:#353740}}.dp{{stroke:#0087CF}}.fb{{stroke:#FF5050}}
 @media (prefers-color-scheme:dark){{.land{{stroke:#A0A3AB}}}}
 </style>
 <path class="land" fill="none" stroke-width="1.4" stroke-linejoin="round" d="{"".join(land)}"/>
 <path class="dp" fill="none" stroke-width="4.8" stroke-linecap="round" d="{dp_path}"/>
-<path class="loc" fill="none" stroke-width="6.4" stroke-linecap="round" d="{loc_path}"/>
-<path class="fb" fill="none" stroke-width="8" stroke-linecap="round" d="{fb_path}"/>
+<path class="fb" fill="none" stroke-width="6.8" stroke-linecap="round" d="{fb_path}"/>
 </svg>
 """
     with open(out, "w") as f:
         f.write(svg)
-    print(f"{fb_n} food bank dots, {loc_n} location dots, {dp_n} donation point dots, {len(svg) // 1024} KB, {WIDTH}x{height}")
+    print(f"{fb_n} food bank dots, {dp_n} donation point dots, {len(svg) // 1024} KB, {WIDTH}x{height}")
 
 
 if __name__ == "__main__":
