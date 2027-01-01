@@ -23,7 +23,6 @@
     --ar-muted: #6B6B6B;
     --ar-card: #FFF;
     --ar-foodbank: #FF5050;
-    --ar-location: #F7A724;
     --ar-donation: #0087CF;
 }
 
@@ -89,13 +88,6 @@
         border-radius: 50%;
         background: var(--ar-foodbank);
     }
-    /* Food banks and their locations are counted together but have a colour
-       each on the map, so this label gets both, one peeping out behind the
-       other. */
-    .ar-stats .is-place::before {
-        margin-right: 0.75rem;
-        box-shadow: 0.4rem 0 var(--ar-location);
-    }
     .ar-stats .is-donation::before {
         background: var(--ar-donation);
     }
@@ -112,7 +104,10 @@
         .ar-hero figure {
             position: absolute;
             top: 0;
-            right: 0;
+            /* 18rem into the column, which starts a third of the way across,
+               so the map stays by the numbers on a wide screen. On a narrower
+               one there isn't the room, and it stops at the right-hand edge. */
+            right: max(0px, 100% * 2 / 3 - 18rem - var(--map));
             width: var(--map);
         }
         .ar-stats {
