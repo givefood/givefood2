@@ -65,7 +65,8 @@
                     <div><dt>items requested on them</dt><dd>47,011</dd></div>
                 </dl>
                 <figure>
-                    <img src="/static/img/ar/2026/map.svg" alt="Map of the UK with a red dot for every food bank and a smaller blue dot for every donation point" width="600" height="1184" class="no-corner">
+                    {# Static files are cached for 30 days: raise v if the map is redrawn. #}
+                    <img src="/static/img/ar/2026/map.svg?v=2" alt="Map of the UK with a red dot for every food bank and a smaller blue dot for every donation point" width="600" height="1184" class="no-corner">
                 </figure>
             </div>
         </section>
